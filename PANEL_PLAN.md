@@ -1,6 +1,6 @@
 # `datrix panel` — plan
 
-Status: agreed design, nothing implemented yet.
+Status: phase 1 is done, phase 2 is next. Nothing is released yet.
 
 A local web panel started from the CLI. It reads `datrix.config.ts`, connects to
 whatever database the config points at, and lets the developer browse and edit
@@ -142,7 +142,7 @@ including the junction tables of `manyToMany` relations.
 
 Each phase ends with passing tests and something usable.
 
-1. **Server and skeleton** — package, CLI command, RPC, codec, security checks,
+1. **Server and skeleton** (done) — package, CLI command, RPC, codec, security checks,
    app shell with the schema list and connection info.
 2. **Read** — table view with paging, sorting, filters and column selection;
    record detail with relations; system tables.
@@ -156,6 +156,45 @@ Each phase ends with passing tests and something usable.
    the migration plan.
 7. **Editing existing schemas** — hardest part: schemas are handwritten
    TypeScript, and hooks, functions and comments must survive the edit.
+
+### Notes from phase 1
+
+Where things are, in `packages/panel`:
+
+- `src/shared/` — codec and RPC contract (`protocol.ts`), imported by both ends.
+  A new method is added there and in `src/rpc.ts`.
+- `src/server.ts` — HTTP and the token/`Host`/`Origin` checks. `src/guard.ts` —
+  argument checks and masking. `src/access.ts` — which schemas are read-only and
+  which fields are secret.
+- `web/src/lib/client.ts` — `datrix` with the `IRawCrud` signatures; errors are
+  `DatrixRpcError` with the serialized error in `details`.
+- `web/src/lib/queries.ts` — connection info and schemas, loaded before any page
+  renders. `web/src/pages/schema.tsx` (`/data/$model`) shows the structure of a
+  schema for now; phase 2 puts the records there.
+- `web/src/styles.css` — colors. `accent` is the hover surface, `highlight` cyan.
+
+Good to know:
+
+- A masked value is `SENSITIVE_MASK`. Writing it back is refused, so forms must
+  leave an unchanged secret field out. `null` is not masked.
+- `file` fields are relations to `media` in the registry; `relation.file` holds
+  their limits, if any were set.
+- `meta.info` reads the adapter config. The postgres config is a driver, so
+  `createPostgresAdapter` now adds a `target` (host, port, database) to it. A
+  custom driver without `target` is shown without host and database.
+- The Content-Security-Policy allows images from the panel itself only.
+  Thumbnails from other hosts need `img-src` in `src/server.ts` extended.
+- System tables show up in `meta.schemas` with `source` and `readOnly`.
+
+Running it: `pnpm build`, then `node packages/cli/dist/index.js panel` in a
+project where `@datrix/panel` resolves (a `node_modules/@datrix/panel` symlink is
+enough). For work on the web app, keep that running with `--no-open` and start
+`pnpm dev:web` in `packages/panel`; open `http://localhost:5180/#token=<token>`
+with the printed token (`PANEL_URL` if the port is not 4680).
+
+Tests: `pnpm vitest run packages/panel packages/cli`. `tests/project.ts` is a JSON
+project with authentication, a plugin table, hooks and secret fields. There is no
+automated browser test yet.
 
 ### Release checklist
 

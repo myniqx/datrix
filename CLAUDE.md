@@ -44,6 +44,7 @@ datrix is a TypeScript-first database management framework designed as a plugin 
              ←  @datrix/api
              ←  @datrix/api-upload
              ←  @datrix/cli
+             ←  @datrix/panel  (loaded by `datrix panel` from the user's project)
 ```
 
 No circular dependencies. Adapters and plugins depend on core and types, never the reverse.
@@ -64,6 +65,7 @@ Three layers with strict separation of responsibilities:
 - **`@datrix/adapter-*`** — Database-specific SQL generation. Postgres supports three populate strategies: JSON aggregation, LATERAL joins, batched IN queries.
 - **`@datrix/api`** — Auto-generated REST CRUD routes. JWT/session auth, RBAC, adapters for Next.js/Express/Fastify/Koa.
 - **`@datrix/cli`** — `datrix migrate`, `datrix generate types`, `datrix dev` commands. Export/import via zip-based data transfer.
+- **`@datrix/panel`** — Local web panel behind `datrix panel`: RPC server in `src/`, React app in `web/`. Design and phases in `PANEL_PLAN.md`.
 
 ### Schema System
 
