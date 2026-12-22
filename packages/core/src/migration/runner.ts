@@ -104,13 +104,11 @@ export class ForgeMigrationRunner implements MigrationRunner {
 			// Handle dry run - simulate migrations without executing
 			if (options?.dryRun) {
 				const simulatedResults: MigrationExecutionResult[] =
-					migrationsToRun.map(
-						(migration): MigrationExecutionResult => ({
-							migration,
-							status: "pending",
-							executionTime: 0,
-						}),
-					);
+					migrationsToRun.map((migration): MigrationExecutionResult => ({
+						migration,
+						status: "pending",
+						executionTime: 0,
+					}));
 				return simulatedResults;
 			}
 
@@ -181,10 +179,8 @@ export class ForgeMigrationRunner implements MigrationRunner {
 					try {
 						await this.executeOperation(tx, operation);
 					} catch (error) {
-						await tx.rollback();
+						const err = await this.rollbackSafe(tx, error);
 						const executionTime = Date.now() - startTime;
-						const err =
-							error instanceof Error ? error : new Error(String(error));
 						await this.recordSafe(migration, executionTime, "failed", err);
 						return { migration, status: "failed", executionTime, error: err };
 					}
@@ -199,9 +195,8 @@ export class ForgeMigrationRunner implements MigrationRunner {
 					return { migration, status: "failed", executionTime, error: err };
 				}
 			} catch (error) {
-				await tx.rollback();
+				const err = await this.rollbackSafe(tx, error);
 				const executionTime = Date.now() - startTime;
-				const err = error instanceof Error ? error : new Error(String(error));
 				await this.recordSafe(migration, executionTime, "failed", err);
 				return { migration, status: "failed", executionTime, error: err };
 			}
@@ -311,6 +306,24 @@ export class ForgeMigrationRunner implements MigrationRunner {
 			await this.history.record(migration, executionTime, status, error);
 		} catch {
 			// Swallow — recording failure should not mask the original error
+		}
+	}
+
+	/**
+	 * Roll back without letting a rollback problem hide the original error
+	 * (e.g. MySQL reports that its implicitly committed DDL cannot be undone).
+	 */
+	private async rollbackSafe(tx: Transaction, cause: unknown): Promise<Error> {
+		const original = cause instanceof Error ? cause : new Error(String(cause));
+		try {
+			await tx.rollback();
+			return original;
+		} catch (rollbackError) {
+			const detail =
+				rollbackError instanceof Error
+					? rollbackError.message
+					: String(rollbackError);
+			return new Error(`${original.message} (${detail})`, { cause: original });
 		}
 	}
 

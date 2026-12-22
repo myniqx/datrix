@@ -2,7 +2,12 @@ import type { ImportReader } from "@datrix/core";
 import type { SchemaDefinition } from "@datrix/core";
 import type { PostgresCoreAdapter } from "../adapter";
 import type { PgConnection, PgRunner } from "../driver";
-import { DATRIX_META_MODEL, getSchemaIdKind } from "@datrix/core";
+import {
+	DATRIX_META_MODEL,
+	getFieldReference,
+	getSchemaIdKind,
+} from "@datrix/core";
+import { buildForeignKeyClause } from "../foreign-key";
 
 const CHUNK_SIZE = 1000;
 
@@ -136,30 +141,14 @@ export class PostgresImporter {
 		const escapedTable = translator.escapeIdentifier(tableName);
 
 		for (const [fieldName, field] of Object.entries(schema.fields)) {
-			if (
-				(field.type !== "number" && field.type !== "uuid") ||
-				!field.references
-			)
-				continue;
+			const references = getFieldReference(field);
+			if (!references) continue;
 
-			const col = translator.escapeIdentifier(fieldName);
-			const refTable = translator.escapeIdentifier(field.references.table);
-			const refCol = translator.escapeIdentifier(
-				field.references.column ?? "id",
-			);
 			const constraintName = translator.escapeIdentifier(
 				`fk_${tableName}_${fieldName}`,
 			);
-
-			const onDelete = field.references.onDelete
-				? ` ON DELETE ${field.references.onDelete === "setNull" ? "SET NULL" : field.references.onDelete.toUpperCase()}`
-				: "";
-			const onUpdate = field.references.onUpdate
-				? ` ON UPDATE ${field.references.onUpdate.toUpperCase()}`
-				: "";
-
 			await connection.query(
-				`ALTER TABLE ${escapedTable} ADD CONSTRAINT ${constraintName} FOREIGN KEY (${col}) REFERENCES ${refTable} (${refCol})${onDelete}${onUpdate}`,
+				`ALTER TABLE ${escapedTable} ADD CONSTRAINT ${constraintName} ${buildForeignKeyClause(translator, fieldName, references)}`,
 			);
 		}
 	}

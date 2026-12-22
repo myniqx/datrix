@@ -3,10 +3,14 @@ import type { ExecuteValues } from "mysql2";
 import type { ImportReader } from "@datrix/core";
 import type { SchemaDefinition } from "@datrix/core";
 import type { MySQLAdapter } from "../adapter";
-import { DATRIX_META_MODEL, getSchemaIdKind } from "@datrix/core";
+import {
+	DATRIX_META_MODEL,
+	getFieldReference,
+	getSchemaIdKind,
+} from "@datrix/core";
 import {
 	escapeIdentifier,
-	mapReferentialAction,
+	buildForeignKeyClause,
 	clampGeneratedIdentifier,
 } from "../helpers";
 
@@ -111,9 +115,7 @@ export class MySQLImporter {
 		// escapeIdentifier (validation + quoting)
 		const escapedTable = escapeIdentifier(tableName);
 		const columns = Object.keys(rows[0]!);
-		const escapedColumns = columns
-			.map((c) => escapeIdentifier(c))
-			.join(", ");
+		const escapedColumns = columns.map((c) => escapeIdentifier(c)).join(", ");
 
 		for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
 			const batch = rows.slice(i, i + CHUNK_SIZE);
@@ -149,28 +151,14 @@ export class MySQLImporter {
 		const escapedTable = escapeIdentifier(tableName);
 
 		for (const [fieldName, field] of Object.entries(schema.fields)) {
-			if (
-				(field.type !== "number" && field.type !== "uuid") ||
-				!field.references
-			)
-				continue;
+			const references = getFieldReference(field);
+			if (!references) continue;
 
-			const col = escapeIdentifier(fieldName);
-			const refTable = escapeIdentifier(field.references.table);
-			const refCol = escapeIdentifier(field.references.column ?? "id");
 			const constraintName = escapeIdentifier(
 				clampGeneratedIdentifier(`fk_${tableName}_${fieldName}`),
 			);
-
-			const onDelete = field.references.onDelete
-				? ` ON DELETE ${mapReferentialAction(field.references.onDelete)}`
-				: "";
-			const onUpdate = field.references.onUpdate
-				? ` ON UPDATE ${mapReferentialAction(field.references.onUpdate)}`
-				: "";
-
 			await connection.execute(
-				`ALTER TABLE ${escapedTable} ADD CONSTRAINT ${constraintName} FOREIGN KEY (${col}) REFERENCES ${refTable} (${refCol})${onDelete}${onUpdate}`,
+				`ALTER TABLE ${escapedTable} ADD CONSTRAINT ${constraintName} ${buildForeignKeyClause(fieldName, references)}`,
 			);
 		}
 	}

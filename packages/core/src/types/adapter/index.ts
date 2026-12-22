@@ -162,16 +162,17 @@ export type AlterOperation =
 			readonly type: "modifyMetaField";
 			readonly field: string;
 			readonly newDefinition: FieldDefinition;
-	  };
+	  }
+	/** Record an index in `_datrix` only — the physical index is untouched */
+	| { readonly type: "addMetaIndex"; readonly index: IndexDefinition }
+	/** Forget an index in `_datrix` only — the physical index is untouched */
+	| { readonly type: "dropMetaIndex"; readonly indexName: string };
 
 /**
  * Connection state
  */
 export type ConnectionState =
-	| "disconnected"
-	| "connecting"
-	| "connected"
-	| "error";
+	"disconnected" | "connecting" | "connected" | "error";
 
 /**
  * Database adapter interface
@@ -187,6 +188,15 @@ export interface DatabaseAdapter<TConfig = object>
 	// Metadata
 	readonly name: string;
 	readonly config: TConfig;
+	/**
+	 * Which migration contract the adapter implements. Core refuses to migrate
+	 * with an adapter below `REQUIRED_MIGRATION_LEVEL`; queries still work.
+	 *
+	 * - absent: up to 0.3.1
+	 * - 2: index changes are recorded in `_datrix`, foreign keys follow column
+	 *   changes
+	 */
+	readonly migrationLevel?: number;
 
 	// Connection management
 	connect(schemas: ISchemaRegistry): Promise<void>;

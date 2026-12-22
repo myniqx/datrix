@@ -31,6 +31,7 @@ import {
 } from "@datrix/core";
 import { JsonTransaction } from "./transaction";
 import { DATRIX_META_MODEL, DATRIX_META_KEY_PREFIX } from "@datrix/core";
+import { applyMetaIndexOperation } from "@datrix/core";
 import { createMetaTable, validateTableName } from "./table-utils";
 import { JsonExporter } from "./export-import/exporter";
 import { JsonImporter } from "./export-import/importer";
@@ -51,6 +52,7 @@ import { atomicWriteFile } from "./fs-utils";
  */
 export class JsonAdapter implements DatabaseAdapter<JsonAdapterConfig> {
 	readonly name = "json";
+	readonly migrationLevel = 2;
 	readonly config: JsonAdapterConfig;
 	private state: ConnectionState = "disconnected";
 	private cache = new Map<string, CacheEntry>();
@@ -313,7 +315,9 @@ export class JsonAdapter implements DatabaseAdapter<JsonAdapterConfig> {
 			}
 			const tableName = key.slice(DATRIX_META_KEY_PREFIX.length);
 			try {
-				const schema = JSON.parse(record["value"] as string) as SchemaDefinition;
+				const schema = JSON.parse(
+					record["value"] as string,
+				) as SchemaDefinition;
 				byTable.set(tableName, schema);
 				byModel.set(schema.name, tableName);
 			} catch {
@@ -413,6 +417,7 @@ export class JsonAdapter implements DatabaseAdapter<JsonAdapterConfig> {
 	): Promise<void> {
 		const schema = await this.readTableSchema(tableName);
 		const fields = { ...schema.fields };
+		let indexes = schema.indexes ?? [];
 
 		for (const op of operations) {
 			switch (op.type) {
@@ -469,10 +474,18 @@ export class JsonAdapter implements DatabaseAdapter<JsonAdapterConfig> {
 					}
 					fields[op.field] = op.newDefinition;
 					break;
+				case "addMetaIndex":
+				case "dropMetaIndex":
+					indexes = applyMetaIndexOperation(tableName, indexes, op);
+					break;
 			}
 		}
 
-		const updatedSchema: SchemaDefinition = { ...schema, fields };
+		const updatedSchema: SchemaDefinition = {
+			...schema,
+			fields,
+			...((schema.indexes || indexes.length > 0) && { indexes }),
+		};
 		await this.upsertSchemaMeta(updatedSchema, skipWrite);
 	}
 
@@ -785,7 +798,8 @@ export class JsonAdapter implements DatabaseAdapter<JsonAdapterConfig> {
 				const message =
 					err instanceof Error && err.name === "SyntaxError"
 						? `Table file '${query.table}.json' is corrupted: ${err.message}`
-						: err instanceof Error && (err as NodeJS.ErrnoException).code === "ENOENT"
+						: err instanceof Error &&
+							  (err as NodeJS.ErrnoException).code === "ENOENT"
 							? `Table '${query.table}' not found`
 							: `Failed to read table '${query.table}': ${err instanceof Error ? err.message : String(err)}`;
 				throwQueryError({
@@ -871,7 +885,10 @@ export class JsonAdapter implements DatabaseAdapter<JsonAdapterConfig> {
 				if (skipWrite) {
 					// Transaction mode: commit the mutated copy into the tx cache
 					// (not the disk) — the transaction will write on commit.
-					if (this.activeTransactionCache && this.activeTransactionModifiedTables) {
+					if (
+						this.activeTransactionCache &&
+						this.activeTransactionModifiedTables
+					) {
 						this.activeTransactionCache.set(query.table, {
 							data: workingTableData,
 							mtime: Date.now(),
@@ -1247,7 +1264,10 @@ export class JsonAdapter implements DatabaseAdapter<JsonAdapterConfig> {
 			for (const r of metaFile.data) {
 				const record = r as Record<string, unknown>;
 				const key = record["key"];
-				if (typeof key !== "string" || !key.startsWith(DATRIX_META_KEY_PREFIX)) {
+				if (
+					typeof key !== "string" ||
+					!key.startsWith(DATRIX_META_KEY_PREFIX)
+				) {
 					continue;
 				}
 
@@ -1298,13 +1318,20 @@ export class JsonAdapter implements DatabaseAdapter<JsonAdapterConfig> {
 
 	/**
 	 * Add index with options (for transaction support)
-	 * Note: JSON adapter doesn't actually create indexes, but we track the operation
+	 * JSON files have no physical indexes — only `_datrix` is updated.
 	 */
 	async addIndexWithOptions(
-		_tableName: string,
-		_index: IndexDefinition,
-		_options?: SchemaOperationOptions,
-	): Promise<void> {}
+		tableName: string,
+		index: IndexDefinition,
+		options?: SchemaOperationOptions,
+	): Promise<void> {
+		if (tableName === DATRIX_META_MODEL) return;
+		await this.applyOperationsToMetaSchema(
+			tableName,
+			[{ type: "addMetaIndex", index }],
+			options?.skipWrite ?? false,
+		);
+	}
 
 	async dropIndex(tableName: string, indexName: string): Promise<void> {
 		return this.dropIndexWithOptions(tableName, indexName);
@@ -1312,13 +1339,20 @@ export class JsonAdapter implements DatabaseAdapter<JsonAdapterConfig> {
 
 	/**
 	 * Drop index with options (for transaction support)
-	 * Note: JSON adapter doesn't actually manage indexes, but we track the operation
+	 * JSON files have no physical indexes — only `_datrix` is updated.
 	 */
 	async dropIndexWithOptions(
-		_tableName: string,
-		_indexName: string,
-		_options?: SchemaOperationOptions,
-	): Promise<void> {}
+		tableName: string,
+		indexName: string,
+		options?: SchemaOperationOptions,
+	): Promise<void> {
+		if (tableName === DATRIX_META_MODEL) return;
+		await this.applyOperationsToMetaSchema(
+			tableName,
+			[{ type: "dropMetaIndex", indexName }],
+			options?.skipWrite ?? false,
+		);
+	}
 
 	async getTables(): Promise<readonly string[]> {
 		if (!this.isConnected()) {

@@ -41,11 +41,19 @@ import {
 	SchemaDefinition,
 } from "@datrix/core";
 import { DATRIX_META_MODEL, DATRIX_META_KEY_PREFIX } from "@datrix/core";
+import {
+	applyMetaIndexOperation,
+	getFieldReference,
+	getIndexName,
+	isSameReference,
+	pinIndexNames,
+} from "@datrix/core";
 import { PostgresPopulator } from "./populate";
 import { PgClient } from "./pg-client";
 import { PostgresExporter } from "./export-import/exporter";
 import { PostgresImporter } from "./export-import/importer";
 import { ExportWriter, ImportReader } from "@datrix/core";
+import { buildForeignKeyClause } from "./foreign-key";
 import { convertRowTypes, schemaNeedsConversion } from "./type-conversion";
 
 /**
@@ -53,6 +61,7 @@ import { convertRowTypes, schemaNeedsConversion } from "./type-conversion";
  */
 export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> {
 	readonly name = "postgres";
+	readonly migrationLevel = 2;
 	readonly config: PostgresCoreConfig;
 
 	private state: ConnectionState = "disconnected";
@@ -199,7 +208,9 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 						return {
 							...groupFields,
 							count:
-								typeof count === "string" ? parseInt(count, 10) : (count as number),
+								typeof count === "string"
+									? parseInt(count, 10)
+									: (count as number),
 						};
 					});
 					const metadata: QueryMetadata = {
@@ -211,8 +222,7 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 				}
 
 				const countRow = result.rows[0] as
-					| { count: string | number }
-					| undefined;
+					{ count: string | number } | undefined;
 				const count = countRow
 					? typeof countRow.count === "string"
 						? parseInt(countRow.count, 10)
@@ -381,26 +391,10 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 				);
 				columns.push(columnDef);
 
-				if (
-					!options?.isImport &&
-					(field.type === "number" || field.type === "uuid") &&
-					field.references
-				) {
-					const col = this.getTranslator().escapeIdentifier(fieldName);
-					const refTable = this.getTranslator().escapeIdentifier(
-						field.references.table,
-					);
-					const refCol = this.getTranslator().escapeIdentifier(
-						field.references.column ?? "id",
-					);
-					const onDelete = field.references.onDelete
-						? ` ON DELETE ${field.references.onDelete === "setNull" ? "SET NULL" : field.references.onDelete.toUpperCase()}`
-						: "";
-					const onUpdate = field.references.onUpdate
-						? ` ON UPDATE ${field.references.onUpdate.toUpperCase()}`
-						: "";
+				const references = getFieldReference(field);
+				if (!options?.isImport && references) {
 					foreignKeyConstraints.push(
-						`FOREIGN KEY (${col}) REFERENCES ${refTable} (${refCol})${onDelete}${onUpdate}`,
+						buildForeignKeyClause(this.getTranslator(), fieldName, references),
 					);
 				}
 			}
@@ -415,7 +409,7 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 
 			if (schema.indexes && schema.indexes.length > 0) {
 				for (const index of schema.indexes) {
-					await this.addIndex(schema.tableName!, index, schema, connection);
+					await this.createIndex(schema.tableName!, index, schema, queryRunner);
 				}
 			}
 
@@ -537,6 +531,11 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 					let changed = false;
 
 					let newTableName = schema.tableName;
+					let indexes = schema.indexes;
+					if (row.key === newKey && indexes) {
+						indexes = pinIndexNames(from, indexes);
+						changed = true;
+					}
 					if (row.key === newKey && schema.tableName === from) {
 						newTableName = to;
 						changed = true;
@@ -559,6 +558,7 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 						const updatedSchema: SchemaDefinition = {
 							...schema,
 							...(newTableName !== undefined && { tableName: newTableName }),
+							...(indexes !== undefined && { indexes }),
 							fields,
 						};
 						await queryRunner!.query(
@@ -623,6 +623,13 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 						statements.push(
 							`ALTER TABLE ${escapedTable} ADD COLUMN ${columnDef}`,
 						);
+
+						const references = getFieldReference(op.definition);
+						if (references) {
+							statements.push(
+								`ALTER TABLE ${escapedTable} ADD ${buildForeignKeyClause(this.getTranslator(), op.column, references)}`,
+							);
+						}
 						break;
 					}
 
@@ -636,6 +643,14 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 
 					case "modifyColumn": {
 						const oldDefinition = await getOldField(op.column);
+						const references = getFieldReference(op.newDefinition);
+						const referencesChanged = !isSameReference(
+							getFieldReference(oldDefinition),
+							references,
+						);
+						if (referencesChanged) {
+							await this.dropForeignKeys(tableName, op.column, queryRunner);
+						}
 						statements.push(
 							...this.buildModifyColumnStatements(
 								tableName,
@@ -645,6 +660,11 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 								op.newDefinition,
 							),
 						);
+						if (referencesChanged && references) {
+							statements.push(
+								`ALTER TABLE ${escapedTable} ADD ${buildForeignKeyClause(this.getTranslator(), op.column, references)}`,
+							);
+						}
 						break;
 					}
 
@@ -683,10 +703,38 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 	}
 
 	/**
-	 * Add index
+	 * Drop every single-column FOREIGN KEY constraint on a column. Looked up
+	 * by column: constraint names differ between CREATE TABLE and import.
+	 */
+	private async dropForeignKeys(
+		tableName: string,
+		column: string,
+		queryRunner: PgRunner,
+	): Promise<void> {
+		const translator = this.getTranslator();
+		const escapedTable = translator.escapeIdentifier(tableName);
+		const result = await queryRunner.query<{ name: string }>(
+			`SELECT con.conname AS "name"
+			 FROM pg_constraint con
+			 JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = con.conkey[1]
+			 WHERE con.contype = 'f'
+			   AND con.conrelid = to_regclass($1)
+			   AND array_length(con.conkey, 1) = 1
+			   AND a.attname = $2`,
+			[escapedTable, column],
+		);
+		for (const { name } of result.rows) {
+			await queryRunner.query(
+				`ALTER TABLE ${escapedTable} DROP CONSTRAINT ${translator.escapeIdentifier(name)}`,
+			);
+		}
+	}
+
+	/**
+	 * Add index and record it in `_datrix`
 	 */
 	async addIndex(
-		tableNameParam: string,
+		tableName: string,
 		index: IndexDefinition,
 		schema?: SchemaDefinition,
 		connection?: PgConnection,
@@ -696,11 +744,36 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 			throwNotConnected({ adapter: "postgres" });
 		}
 
+		if (tableName === DATRIX_META_MODEL) {
+			return this.createIndex(tableName, index, schema, queryRunner);
+		}
+
+		await this.createIndex(
+			tableName,
+			index,
+			schema ?? (await this.readSchemaMeta(tableName, queryRunner)),
+			queryRunner,
+		);
+		await this.applyOperationsToMetaSchema(
+			tableName,
+			[{ type: "addMetaIndex", index }],
+			queryRunner,
+		);
+	}
+
+	/**
+	 * Create the physical index
+	 */
+	private async createIndex(
+		tableNameParam: string,
+		index: IndexDefinition,
+		schema: SchemaDefinition | undefined,
+		queryRunner: PgRunner,
+	): Promise<void> {
 		try {
 			const tableName = tableNameParam;
 			const escapedTable = this.getTranslator().escapeIdentifier(tableName);
-			const indexName =
-				index.name ?? `idx_${tableName}_${index.fields.join("_")}`;
+			const indexName = getIndexName(tableName, index);
 			const escapedIndexName = this.getTranslator().escapeIdentifier(indexName);
 
 			const mappedFields = index.fields.map((fieldName) => {
@@ -720,7 +793,7 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 			const unique = index.unique ? "UNIQUE " : "";
 			const using = index.type ? ` USING ${index.type.toUpperCase()}` : "";
 			const sql = `CREATE ${unique}INDEX ${escapedIndexName} ON ${escapedTable}${using} (${fields})`;
-			await queryRunner!.query(sql);
+			await queryRunner.query(sql);
 		} catch (error) {
 			if (error instanceof DatrixAdapterError) throw error;
 			const message = error instanceof Error ? error.message : String(error);
@@ -734,10 +807,10 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 	}
 
 	/**
-	 * Drop index
+	 * Drop index and forget it in `_datrix`
 	 */
 	async dropIndex(
-		_tableName: string,
+		tableName: string,
 		indexName: string,
 		connection?: PgConnection,
 	): Promise<void> {
@@ -749,6 +822,14 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 		try {
 			const escapedIndexName = this.getTranslator().escapeIdentifier(indexName);
 			await queryRunner!.query(`DROP INDEX IF EXISTS ${escapedIndexName}`);
+
+			if (tableName !== DATRIX_META_MODEL) {
+				await this.applyOperationsToMetaSchema(
+					tableName,
+					[{ type: "dropMetaIndex", indexName }],
+					queryRunner!,
+				);
+			}
 		} catch (error) {
 			if (error instanceof DatrixAdapterError) throw error;
 			const message = error instanceof Error ? error.message : String(error);
@@ -948,6 +1029,7 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 			this.getTranslator().escapeIdentifier(DATRIX_META_MODEL);
 		const schema = await this.readSchemaMeta(tableName, queryRunner);
 		const fields = { ...schema.fields };
+		let indexes = schema.indexes ?? [];
 
 		for (const op of operations) {
 			switch (op.type) {
@@ -1004,10 +1086,18 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 					}
 					fields[op.field] = op.newDefinition;
 					break;
+				case "addMetaIndex":
+				case "dropMetaIndex":
+					indexes = applyMetaIndexOperation(tableName, indexes, op);
+					break;
 			}
 		}
 
-		const updatedSchema: SchemaDefinition = { ...schema, fields };
+		const updatedSchema: SchemaDefinition = {
+			...schema,
+			fields,
+			...((schema.indexes || indexes.length > 0) && { indexes }),
+		};
 		const updatedValue = JSON.stringify(updatedSchema);
 		await queryRunner.query(
 			`UPDATE ${escapedMetaTable} SET "value" = $1, "updatedAt" = NOW() WHERE "key" = $2`,

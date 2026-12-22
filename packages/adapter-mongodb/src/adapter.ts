@@ -72,6 +72,11 @@ import type {
 	SchemaDefinition,
 } from "@datrix/core";
 import { DATRIX_META_MODEL, DATRIX_META_KEY_PREFIX } from "@datrix/core";
+import {
+	applyMetaIndexOperation,
+	getIndexName,
+	pinIndexNames,
+} from "@datrix/core";
 import { getSchemaIdKind } from "@datrix/core";
 import type { IdValue } from "@datrix/core";
 
@@ -80,6 +85,7 @@ import type { IdValue } from "@datrix/core";
  */
 export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 	readonly name = "mongodb";
+	readonly migrationLevel = 2;
 	readonly config: MongoDBConfig;
 
 	private nativeClient: NativeMongoClient | undefined;
@@ -947,7 +953,7 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 			// Create indexes defined in schema
 			if (schema.indexes) {
 				for (const index of schema.indexes) {
-					await this.addIndex(schema.tableName!, index, schema);
+					await this.createIndex(schema.tableName!, index, schema);
 				}
 			}
 
@@ -1046,6 +1052,9 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 						const patchedSchema: SchemaDefinition = {
 							...renamedSchema,
 							tableName: to,
+							...(renamedSchema.indexes && {
+								indexes: pinIndexNames(from, renamedSchema.indexes),
+							}),
 						};
 						await metaCollection.updateOne(
 							{ key: newKey },
@@ -1197,11 +1206,35 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 		}
 	}
 
+	/**
+	 * Add index and record it in `_datrix`
+	 */
 	async addIndex(
-		tableNameParam: string,
+		tableName: string,
 		index: IndexDefinition,
 		schema?: SchemaDefinition,
 		_session?: ClientSession,
+	): Promise<void> {
+		if (tableName === DATRIX_META_MODEL) {
+			return this.createIndex(tableName, index, schema);
+		}
+		await this.createIndex(
+			tableName,
+			index,
+			schema ?? (await this.getTableSchema(tableName)) ?? undefined,
+		);
+		await this.applyOperationsToMetaSchema(tableName, [
+			{ type: "addMetaIndex", index },
+		]);
+	}
+
+	/**
+	 * Create the physical index
+	 */
+	private async createIndex(
+		tableNameParam: string,
+		index: IndexDefinition,
+		schema: SchemaDefinition | undefined,
 	): Promise<void> {
 		if (!this.db) {
 			throwNotConnected({ adapter: "mongodb" });
@@ -1209,8 +1242,7 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 
 		try {
 			const collection = this.db!.collection(tableNameParam);
-			const indexName =
-				index.name ?? `idx_${tableNameParam}_${index.fields.join("_")}`;
+			const indexName = getIndexName(tableNameParam, index);
 
 			// Map relation fields to their foreign keys
 			const mappedFields = index.fields.map((fieldName) => {
@@ -1245,6 +1277,9 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 		}
 	}
 
+	/**
+	 * Drop index and forget it in `_datrix`. A missing index is not an error.
+	 */
 	async dropIndex(
 		tableName: string,
 		indexName: string,
@@ -1256,7 +1291,18 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 
 		try {
 			const collection = this.db!.collection(tableName);
-			await collection.dropIndex(indexName);
+			try {
+				await collection.dropIndex(indexName);
+			} catch (error) {
+				// 27 = IndexNotFound
+				if ((error as { code?: unknown }).code !== 27) throw error;
+			}
+
+			if (tableName !== DATRIX_META_MODEL) {
+				await this.applyOperationsToMetaSchema(tableName, [
+					{ type: "dropMetaIndex", indexName },
+				]);
+			}
 		} catch (error) {
 			if (error instanceof DatrixAdapterError) throw error;
 			const message = error instanceof Error ? error.message : String(error);
@@ -1376,6 +1422,7 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 
 		const schema = JSON.parse(doc!["value"] as string) as SchemaDefinition;
 		const fields = { ...schema.fields };
+		let indexes = schema.indexes ?? [];
 
 		for (const op of operations) {
 			switch (op.type) {
@@ -1432,10 +1479,18 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 					}
 					fields[op.field] = op.newDefinition;
 					break;
+				case "addMetaIndex":
+				case "dropMetaIndex":
+					indexes = applyMetaIndexOperation(tableName, indexes, op);
+					break;
 			}
 		}
 
-		const updatedSchema: SchemaDefinition = { ...schema, fields };
+		const updatedSchema: SchemaDefinition = {
+			...schema,
+			fields,
+			...((schema.indexes || indexes.length > 0) && { indexes }),
+		};
 		const updatedValue = JSON.stringify(updatedSchema);
 		await metaCollection.updateOne(
 			{ key: metaKey },

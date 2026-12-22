@@ -5,7 +5,11 @@
  */
 
 import { throwQueryError } from "@datrix/core";
-import type { OrderByItem, DatrixEntry } from "@datrix/core";
+import type {
+	DatrixEntry,
+	ForeignKeyReference,
+	OrderByItem,
+} from "@datrix/core";
 
 const VALID_IDENTIFIER_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 const MAX_IDENTIFIER_LENGTH = 64;
@@ -97,6 +101,26 @@ export function mapReferentialAction(action: string): string {
 		});
 	}
 	return mapped;
+}
+
+/**
+ * Build `FOREIGN KEY (...) REFERENCES ... ON DELETE ... ON UPDATE ...`,
+ * usable in CREATE TABLE and `ALTER TABLE ... ADD`.
+ */
+export function buildForeignKeyClause(
+	column: string,
+	references: ForeignKeyReference,
+): string {
+	const col = escapeIdentifier(column);
+	const refTable = escapeIdentifier(references.table);
+	const refCol = escapeIdentifier(references.column ?? "id");
+	const onDelete = references.onDelete
+		? ` ON DELETE ${mapReferentialAction(references.onDelete)}`
+		: "";
+	const onUpdate = references.onUpdate
+		? ` ON UPDATE ${mapReferentialAction(references.onUpdate)}`
+		: "";
+	return `FOREIGN KEY (${col}) REFERENCES ${refTable} (${refCol})${onDelete}${onUpdate}`;
 }
 
 /**

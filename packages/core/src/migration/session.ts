@@ -37,6 +37,8 @@ import { ForgeMigrationGenerator } from "./generator";
 import { ForgeMigrationHistory } from "./history";
 import { ForgeMigrationRunner } from "./runner";
 import { assignIds } from "../schema/id";
+import { assertMigrationSupport } from "./compatibility";
+import { getFieldReference, getIndexName } from "./structure";
 import {
 	IdTypeChange,
 	IdTypeMigrationResult,
@@ -148,6 +150,8 @@ export class MigrationSession {
 		if (this.initialized) {
 			return;
 		}
+
+		assertMigrationSupport(this.adapter);
 
 		try {
 			// Initialize history table
@@ -1151,7 +1155,10 @@ export class MigrationSession {
 				break;
 
 			case "fk_model_change":
-				// Both keep_column and drop_and_recreate: keep original diffs for now
+				if (action === "drop_and_recreate") {
+					this.applyFkColumnRecreate(ambiguous);
+				}
+				// keep_column: the FK column diff only re-points the constraint
 				break;
 
 			case "relation_direction_flip":
@@ -1208,9 +1215,113 @@ export class MigrationSession {
 	}
 
 	/**
+	 * Replace the FK column of a re-targeted belongsTo with a drop + add,
+	 * so values pointing at the old model don't survive.
+	 */
+	private applyFkColumnRecreate(ambiguous: AmbiguousChange): void {
+		const { tableName } = ambiguous;
+		const relationName = ambiguous.id.slice(
+			`fk_model_change:${tableName}.`.length,
+		);
+		const relation = this.differences.find(
+			(d) =>
+				d.type === "fieldModified" &&
+				d.tableName === tableName &&
+				d.fieldName === relationName,
+		);
+		if (
+			relation?.type !== "fieldModified" ||
+			relation.newDefinition.type !== "relation"
+		) {
+			return;
+		}
+		const column = relation.newDefinition.foreignKey;
+
+		// Dropping a column drops its indexes too — rebuild the ones that stay
+		const removed = new Set(
+			this.differences.flatMap((d) =>
+				d.type === "indexRemoved" && d.tableName === tableName
+					? [d.indexName]
+					: [],
+			),
+		);
+		const keptIndexes = (
+			this.databaseSchemas.get(tableName)?.indexes ?? []
+		).filter(
+			(index) =>
+				(index.fields.includes(relationName) ||
+					(column !== undefined && index.fields.includes(column))) &&
+				!removed.has(getIndexName(tableName, index)),
+		);
+
+		this.differences = this.differences.flatMap((d): SchemaDiff[] => {
+			if (
+				d.type !== "fieldModified" ||
+				d.tableName !== tableName ||
+				d.fieldName !== column
+			) {
+				return [d];
+			}
+			return [
+				...keptIndexes.map((index): SchemaDiff => ({
+					type: "indexRemoved",
+					tableName,
+					indexName: getIndexName(tableName, index),
+				})),
+				{
+					type: "fieldRemoved",
+					tableName,
+					fieldName: d.fieldName,
+					definition: d.oldDefinition,
+				},
+				{
+					type: "fieldAdded",
+					tableName,
+					fieldName: d.fieldName,
+					definition: d.newDefinition,
+				},
+				...keptIndexes.map((index): SchemaDiff => ({
+					type: "indexAdded",
+					tableName,
+					index,
+				})),
+			];
+		});
+	}
+
+	/**
+	 * Whether a modified FK column would be unchanged if its old reference
+	 * already pointed at the new table name.
+	 */
+	private isReferenceRenameOnly(
+		diff: Extract<SchemaDiff, { type: "fieldModified" }>,
+		oldTable: string,
+	): boolean {
+		const { oldDefinition, newDefinition } = diff;
+		const oldRef = getFieldReference(oldDefinition);
+		const newRef = getFieldReference(newDefinition);
+		if (!oldRef || !newRef || oldRef.table !== oldTable) return false;
+		return !this.differ.isFieldModified(
+			{
+				...oldDefinition,
+				references: { ...oldRef, table: newRef.table },
+			} as FieldDefinition,
+			newDefinition,
+		);
+	}
+
+	/**
 	 * Apply table rename - replace drop+add with rename
 	 */
 	private applyTableRename(ambiguous: AmbiguousChange): void {
+		// `addedName` is the model name — the physical table may be named otherwise
+		const added = this.differences.find(
+			(d) => d.type === "tableAdded" && d.schema.name === ambiguous.addedName,
+		);
+		const newTable =
+			(added?.type === "tableAdded" ? added.schema.tableName : undefined) ??
+			ambiguous.addedName;
+
 		// Remove tableRemoved and tableAdded diffs
 		this.differences = this.differences.filter((d) => {
 			if (d.type === "tableRemoved" && d.tableName === ambiguous.removedName) {
@@ -1219,14 +1330,22 @@ export class MigrationSession {
 			if (d.type === "tableAdded" && d.schema.name === ambiguous.addedName) {
 				return false;
 			}
+			// FK columns whose only change is the renamed target: the constraint
+			// follows the rename in the database and renameTable patches `_datrix`
+			if (
+				d.type === "fieldModified" &&
+				this.isReferenceRenameOnly(d, ambiguous.removedName)
+			) {
+				return false;
+			}
 			return true;
 		});
 
-		// Add tableRenamed diff
-		this.differences.push({
+		// Rename first: other operations may add foreign keys to the new name
+		this.differences.unshift({
 			type: "tableRenamed",
 			from: ambiguous.removedName,
-			to: ambiguous.addedName,
+			to: newTable,
 		});
 	}
 

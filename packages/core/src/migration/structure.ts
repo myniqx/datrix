@@ -1,0 +1,96 @@
+/**
+ * Index / foreign key helpers shared by the differ and the adapters.
+ *
+ * Keeping naming and comparison rules in one place guarantees that what the
+ * differ considers "the same index" is also what adapters store in `_datrix`.
+ */
+
+import type { AlterOperation } from "../types/adapter";
+import type {
+	FieldDefinition,
+	ForeignKeyReference,
+	IndexDefinition,
+} from "../types/core/schema";
+
+type IndexLike = {
+	readonly name?: string;
+	readonly fields: readonly string[];
+	readonly unique?: boolean;
+	readonly type?: string;
+};
+
+/**
+ * Physical index name: the explicit one, or `idx_<table>_<fields>`.
+ */
+export function getIndexName(tableName: string, index: IndexLike): string {
+	return index.name ?? `idx_${tableName}_${index.fields.join("_")}`;
+}
+
+/**
+ * Identity of an index for schema comparison (name and field order excluded).
+ */
+export function getIndexSignature(index: IndexLike): string {
+	const fields = [...index.fields].sort().join(",");
+	const unique = index.unique ? "unique" : "normal";
+	const type = index.type ?? "btree";
+	return `${fields}:${unique}:${type}`;
+}
+
+/**
+ * Apply an index bookkeeping operation to a stored schema's index list.
+ */
+export function applyMetaIndexOperation(
+	tableName: string,
+	indexes: readonly IndexDefinition[],
+	op: Extract<AlterOperation, { type: "addMetaIndex" | "dropMetaIndex" }>,
+): readonly IndexDefinition[] {
+	if (op.type === "dropMetaIndex") {
+		return indexes.filter((i) => getIndexName(tableName, i) !== op.indexName);
+	}
+	const signature = getIndexSignature(op.index);
+	return [
+		...indexes.filter((i) => getIndexSignature(i) !== signature),
+		op.index,
+	];
+}
+
+/**
+ * Freeze generated index names before a table rename.
+ *
+ * Databases keep index names when a table is renamed, while the generated
+ * name is derived from the table name — without this a later drop would look
+ * for a name that never existed.
+ */
+export function pinIndexNames(
+	tableName: string,
+	indexes: readonly IndexDefinition[],
+): readonly IndexDefinition[] {
+	return indexes.map((i) => ({ ...i, name: getIndexName(tableName, i) }));
+}
+
+/**
+ * Foreign key reference of a column, if it has one.
+ */
+export function getFieldReference(
+	field: FieldDefinition | undefined,
+): ForeignKeyReference | undefined {
+	return field?.type === "number" || field?.type === "uuid"
+		? field.references
+		: undefined;
+}
+
+/**
+ * Whether two references produce the same foreign key constraint.
+ */
+export function isSameReference(
+	a: ForeignKeyReference | undefined,
+	b: ForeignKeyReference | undefined,
+): boolean {
+	if (!a || !b) return a === b;
+	return (
+		a.table === b.table &&
+		(a.column ?? "id") === (b.column ?? "id") &&
+		a.onDelete === b.onDelete &&
+		a.onUpdate === b.onUpdate
+	);
+}

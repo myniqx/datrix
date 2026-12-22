@@ -12,6 +12,12 @@ import {
 	SchemaDiffer,
 } from "../types/core/migration";
 import { FieldDefinition, SchemaDefinition } from "../types/core/schema";
+import {
+	getFieldReference,
+	getIndexName,
+	getIndexSignature,
+	isSameReference,
+} from "./structure";
 
 /**
  * Type guard for SchemaDefinition
@@ -813,6 +819,13 @@ export class ForgeSchemaDiffer implements SchemaDiffer {
 			return true;
 		}
 
+		// Foreign key target / referential actions
+		if (
+			!isSameReference(getFieldReference(oldField), getFieldReference(newField))
+		) {
+			return true;
+		}
+
 		// Type-specific checks with proper type narrowing
 		switch (oldField.type) {
 			case "string":
@@ -929,11 +942,24 @@ export class ForgeSchemaDiffer implements SchemaDiffer {
 
 		// Create index maps keyed by normalized signature
 		const oldIndexMap = new Map(
-			oldIndexes.map((idx) => [this.getIndexSignature(idx), idx]),
+			oldIndexes.map((idx) => [getIndexSignature(idx), idx]),
 		);
 		const newIndexMap = new Map(
-			newIndexes.map((idx) => [this.getIndexSignature(idx), idx]),
+			newIndexes.map((idx) => [getIndexSignature(idx), idx]),
 		);
+
+		// Find removed indexes — dropped before the additions, which may reuse the
+		// generated name (e.g. an index that becomes unique)
+		for (const [signature, index] of oldIndexMap) {
+			if (!newIndexMap.has(signature)) {
+				const indexName = getIndexName(tableName, index);
+				differences.push({
+					type: "indexRemoved",
+					tableName,
+					indexName,
+				});
+			}
+		}
 
 		// Find added indexes
 		for (const [signature, index] of newIndexMap) {
@@ -952,34 +978,7 @@ export class ForgeSchemaDiffer implements SchemaDiffer {
 			}
 		}
 
-		// Find removed indexes
-		for (const [signature, index] of oldIndexMap) {
-			if (!newIndexMap.has(signature)) {
-				const indexName =
-					index.name ?? `idx_${tableName}_${index.fields.join("_")}`;
-				differences.push({
-					type: "indexRemoved",
-					tableName,
-					indexName,
-				});
-			}
-		}
-
 		return differences;
-	}
-
-	/**
-	 * Get index signature for comparison
-	 */
-	private getIndexSignature(index: {
-		readonly fields: readonly string[];
-		readonly unique?: boolean;
-		readonly type?: string;
-	}): string {
-		const fields = [...index.fields].sort().join(",");
-		const unique = index.unique ? "unique" : "normal";
-		const type = index.type ?? "btree";
-		return `${fields}:${unique}:${type}`;
 	}
 }
 

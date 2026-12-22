@@ -23,6 +23,16 @@ export * from "./types/utils";
 export * from "./plugin/plugin";
 export * from "./migration";
 
+// Index / foreign key bookkeeping rules — shared by core and adapters
+export {
+	getIndexName,
+	getIndexSignature,
+	applyMetaIndexOperation,
+	pinIndexNames,
+	getFieldReference,
+	isSameReference,
+} from "./migration/structure";
+
 // ID utilities (int/uuid primary key strategies) — shared by core and adapters
 export {
 	type IdKind,
