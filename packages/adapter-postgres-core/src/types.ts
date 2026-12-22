@@ -16,12 +16,25 @@ export interface TranslateResult {
 	readonly needAggregation: boolean;
 }
 
+/** Connection target of a driver, without credentials */
+export interface PostgresTarget {
+	readonly host?: string;
+	readonly port?: number;
+	readonly database?: string;
+}
+
 /**
  * Driver supplied to the PostgreSQL adapter. Wraps the underlying
  * database client/pool the user wants to use (e.g. `pg`, `postgres.js`,
  * the Neon serverless driver). The adapter never imports `pg` directly.
  */
 export interface PostgresCoreConfig {
+	/**
+	 * Where the driver connects to, for display only (`datrix panel` shows it).
+	 * Must not contain credentials.
+	 */
+	readonly target?: PostgresTarget;
+
 	/** Pooled runner for non-transactional queries. */
 	readonly runner: PgRunner;
 

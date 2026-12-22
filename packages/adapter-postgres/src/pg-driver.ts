@@ -1,6 +1,10 @@
 import { Pool } from "pg";
 import type { PoolClient } from "pg";
-import type { PostgresCoreConfig, PgRunner, PgConnection } from "@datrix/adapter-postgres-core";
+import type {
+	PostgresCoreConfig,
+	PgRunner,
+	PgConnection,
+} from "@datrix/adapter-postgres-core";
 import type { PostgresConfig } from "./index";
 
 class PgConnectionWrapper implements PgConnection {
@@ -55,6 +59,11 @@ export function createPgDriver(config: PostgresConfig): PostgresCoreConfig {
 	const runner = new PgRunnerWrapper(pool);
 
 	return {
+		target: {
+			host: config.host,
+			port: config.port,
+			database: config.database,
+		},
 		runner,
 
 		async connect(): Promise<PgConnection> {

@@ -5,9 +5,5 @@
  */
 
 export { PostgresCoreAdapter, createPostgresCoreAdapter } from "./adapter";
-export type { PostgresCoreConfig } from "./types";
-export type {
-	PgRunner,
-	PgConnection,
-	PgQueryResult,
-} from "./driver";
+export type { PostgresCoreConfig, PostgresTarget } from "./types";
+export type { PgRunner, PgConnection, PgQueryResult } from "./driver";
