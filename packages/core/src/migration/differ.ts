@@ -106,6 +106,17 @@ function isPatternModified(oldPattern: unknown, newPattern: unknown): boolean {
 }
 
 /**
+ * Array items without the `sensitive` flag: it never reaches the database,
+ * so setting it on an existing array must not produce a migration.
+ */
+function comparableItems(items: FieldDefinition): unknown {
+	const { sensitive: _sensitive, ...rest } = items;
+	return rest.type === "array"
+		? { ...rest, items: comparableItems(rest.items) }
+		: rest;
+}
+
+/**
  * Schema differ implementation
  */
 export class ForgeSchemaDiffer implements SchemaDiffer {
@@ -858,7 +869,8 @@ export class ForgeSchemaDiffer implements SchemaDiffer {
 					return true;
 				}
 				if (
-					stableSerialize(oldField.items) !== stableSerialize(newField.items) ||
+					stableSerialize(comparableItems(oldField.items)) !==
+						stableSerialize(comparableItems(newField.items)) ||
 					oldField.minItems !== newField.minItems ||
 					oldField.maxItems !== newField.maxItems ||
 					("unique" in oldField &&

@@ -62,6 +62,13 @@ interface BaseFieldDefinition<TRoles extends string = string> {
 	 */
 	readonly hidden?: boolean;
 	/**
+	 * Marks a secret value such as a password hash or an API key. Tools that
+	 * show data (`datrix panel`) mask it and refuse to filter or sort by it.
+	 * Queries, `@datrix/api` responses and migrations are not affected — use
+	 * `permission.read` to hide a field from API clients.
+	 */
+	readonly sensitive?: boolean;
+	/**
 	 * Field-level permission configuration
 	 * - `read`: If denied, field is stripped from response
 	 * - `write`: If denied, returns 403 error
@@ -337,8 +344,7 @@ export type RelationManyToMany<T extends DatrixEntry> = RelationHasMany<T>;
  * Used internally by the query builder and validator.
  */
 export type RelationInput<T extends DatrixEntry> =
-	| RelationBelongsTo<T>
-	| RelationHasMany<T>;
+	RelationBelongsTo<T> | RelationHasMany<T>;
 
 /**
  * Relation input without generic — for use in untyped/fallback contexts.

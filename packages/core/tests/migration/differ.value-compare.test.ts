@@ -96,4 +96,27 @@ describe("SchemaDiffer - value-based comparison (regression)", () => {
 		);
 		expect(comparison.hasChanges).toBe(false);
 	});
+
+	it("should not report the sensitive flag as a modification", () => {
+		const plain: SchemaDefinition["fields"] = {
+			password: { type: "string", required: true },
+			keys: {
+				type: "array",
+				items: { type: "array", items: { type: "string" } },
+			},
+		};
+		const flagged: SchemaDefinition["fields"] = {
+			password: { type: "string", required: true, sensitive: true },
+			keys: {
+				type: "array",
+				sensitive: true,
+				items: {
+					type: "array",
+					items: { type: "string", sensitive: true },
+				},
+			},
+		};
+		expect(compareFields(plain, flagged).hasChanges).toBe(false);
+		expect(compareFields(flagged, plain).hasChanges).toBe(false);
+	});
 });

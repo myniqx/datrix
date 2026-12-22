@@ -210,10 +210,12 @@ export class ApiPlugin<TRole extends string = string>
 				password: {
 					type: "string",
 					required: true,
+					sensitive: true,
 				},
 				passwordSalt: {
 					type: "string",
 					required: true,
+					sensitive: true,
 				},
 				role: {
 					type: "string",
@@ -224,6 +226,7 @@ export class ApiPlugin<TRole extends string = string>
 				},
 				resetToken: {
 					type: "string",
+					sensitive: true,
 				},
 				resetTokenExpiry: {
 					type: "date",
@@ -308,8 +311,7 @@ export class ApiPlugin<TRole extends string = string>
 			>[];
 
 			let createdRows = rows.filter(
-				(row) =>
-					row?.["id"] != null && createdIds.has(row["id"] as DatrixId),
+				(row) => row?.["id"] != null && createdIds.has(row["id"] as DatrixId),
 			);
 
 			// select/noReturning can leave the email out of the result rows
