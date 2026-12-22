@@ -8,6 +8,7 @@
 import type { RelationField, SchemaDefinition } from "@datrix/core";
 import type { SchemaAccess } from "./access";
 import { PanelError } from "./errors";
+import type { MediaFiles } from "./media";
 import {
 	DATA_METHODS,
 	type DataMethod,
@@ -68,7 +69,10 @@ function asArray(value: unknown): readonly unknown[] {
 }
 
 export class Guard {
-	constructor(private readonly access: SchemaAccess) {}
+	constructor(
+		private readonly access: SchemaAccess,
+		private readonly media: MediaFiles,
+	) {}
 
 	/** Throws when the call is not allowed. Returns the schema it works on. */
 	check(method: DataMethod, args: readonly unknown[]): SchemaDefinition {
@@ -120,7 +124,10 @@ export class Guard {
 		return schema;
 	}
 
-	/** Copy of a result with the secret fields masked, relations included */
+	/**
+	 * Copy of a result with the secret fields masked, relations included. Media
+	 * records get the address of their file.
+	 */
 	mask(schema: SchemaDefinition, result: unknown): unknown {
 		if (Array.isArray(result)) {
 			return result.map((item) => this.mask(schema, item));
@@ -139,7 +146,7 @@ export class Guard {
 				masked[key] = target ? this.mask(target, value) : value;
 			}
 		}
-		return masked;
+		return this.media.isMedia(schema) ? this.media.addUrls(masked) : masked;
 	}
 
 	private relationTarget(

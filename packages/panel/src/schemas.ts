@@ -10,6 +10,7 @@ import {
 	type SchemaDefinition,
 } from "@datrix/core";
 import type { SchemaAccess } from "./access";
+import type { MediaFiles } from "./media";
 import type {
 	PanelField,
 	PanelFieldType,
@@ -113,6 +114,7 @@ function findLabelField(
 export function describeSchema(
 	schema: SchemaDefinition,
 	access: SchemaAccess,
+	media: MediaFiles,
 ): PanelSchema {
 	const sensitive = access.sensitiveFields(schema);
 	return {
@@ -120,6 +122,7 @@ export function describeSchema(
 		tableName: schema.tableName ?? schema.name,
 		source: access.source(schema),
 		readOnly: access.isReadOnly(schema),
+		media: media.isMedia(schema),
 		labelField: findLabelField(schema, sensitive),
 		fields: Object.entries(schema.fields).map(([name, field]) =>
 			describeField(name, field, sensitive.has(name)),

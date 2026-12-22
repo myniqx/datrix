@@ -8,6 +8,7 @@ import { SchemaAccess } from "./access";
 import { PanelError } from "./errors";
 import { Guard } from "./guard";
 import { getPanelInfo } from "./info";
+import type { MediaFiles } from "./media";
 import { describeSchema } from "./schemas";
 import {
 	DATA_METHODS,
@@ -19,14 +20,19 @@ type Handler = (args: readonly unknown[]) => unknown;
 
 export type RpcHandler = (request: unknown) => Promise<unknown>;
 
-export function createRpcHandler(datrix: Datrix): RpcHandler {
+export function createRpcHandler(
+	datrix: Datrix,
+	media: MediaFiles,
+): RpcHandler {
 	const access = new SchemaAccess(datrix);
-	const guard = new Guard(access);
+	const guard = new Guard(access, media);
 
 	const meta: { [K in keyof MetaResults]: () => MetaResults[K] } = {
 		"meta.info": () => getPanelInfo(datrix.getAdapter()),
 		"meta.schemas": () =>
-			datrix.getAllSchemas().map((schema) => describeSchema(schema, access)),
+			datrix
+				.getAllSchemas()
+				.map((schema) => describeSchema(schema, access, media)),
 	};
 
 	const methods = new Map<string, Handler>(Object.entries(meta));

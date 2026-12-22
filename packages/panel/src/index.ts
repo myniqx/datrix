@@ -9,6 +9,7 @@ import { join } from "node:path";
 import type { Datrix } from "@datrix/core";
 import { PanelError } from "./errors";
 import { getPanelInfo, getSecrets } from "./info";
+import { MediaFiles } from "./media";
 import { createRpcHandler } from "./rpc";
 import { createPanelServer, listen } from "./server";
 import type { PanelInfo } from "./shared/protocol";
@@ -51,11 +52,13 @@ export async function startPanel(
 ): Promise<PanelHandle> {
 	const adapter = datrix.getAdapter();
 	const token = randomBytes(32).toString("base64url");
+	const media = new MediaFiles(datrix);
 	const server = createPanelServer({
 		token,
-		rpc: createRpcHandler(datrix),
+		rpc: createRpcHandler(datrix, media),
 		files: await loadStaticFiles(options.webRoot ?? join(__dirname, "web")),
 		secrets: getSecrets(adapter),
+		imageOrigin: media.origin(),
 	});
 
 	const first = options.port ?? DEFAULT_PANEL_PORT;

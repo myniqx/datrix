@@ -78,6 +78,8 @@ export interface PanelSchema {
 	readonly tableName: string;
 	readonly source: SchemaSource;
 	readonly readOnly: boolean;
+	/** Uploaded files. Records with their `key` also get the `url` of the file. */
+	readonly media: boolean;
 	/** Field shown for a record in links and pickers */
 	readonly labelField: string;
 	readonly fields: readonly PanelField[];

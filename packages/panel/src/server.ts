@@ -28,10 +28,6 @@ const HOST = "127.0.0.1";
 const MAX_BODY_BYTES = 20 * 1024 * 1024;
 
 const SECURITY_HEADERS: Readonly<Record<string, string>> = {
-	// 'unsafe-inline' styles: positioning by the menu and tooltip library
-	"content-security-policy":
-		"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
-		"object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
 	"cross-origin-opener-policy": "same-origin",
 	"cross-origin-resource-policy": "same-origin",
 	"referrer-policy": "no-referrer",
@@ -39,12 +35,30 @@ const SECURITY_HEADERS: Readonly<Record<string, string>> = {
 	"x-frame-options": "DENY",
 };
 
+/**
+ * 'unsafe-inline' styles: positioning by the menu and tooltip library.
+ * `imageOrigin` is where uploaded files are, for their thumbnails.
+ */
+function contentSecurityPolicy(imageOrigin: string | null): string {
+	return [
+		"default-src 'self'",
+		"style-src 'self' 'unsafe-inline'",
+		`img-src 'self' data:${imageOrigin === null ? "" : ` ${imageOrigin}`}`,
+		"object-src 'none'",
+		"base-uri 'none'",
+		"form-action 'none'",
+		"frame-ancestors 'none'",
+	].join("; ");
+}
+
 export interface PanelServerOptions {
 	readonly token: string;
 	readonly rpc: RpcHandler;
 	readonly files: ReadonlyMap<string, StaticFile>;
 	/** Strings removed from error responses */
 	readonly secrets: readonly string[];
+	/** Origin of uploaded files that the pages may load images from */
+	readonly imageOrigin: string | null;
 }
 
 class HttpError extends Error {
@@ -127,7 +141,6 @@ function sendJson(
 ): void {
 	const body = encode(response);
 	res.writeHead(status, {
-		...SECURITY_HEADERS,
 		"content-type": "application/json; charset=utf-8",
 		"cache-control": "no-store",
 		// The rest of a refused upload is not read
@@ -190,7 +203,6 @@ function handleStatic(
 		);
 	}
 	res.writeHead(200, {
-		...SECURITY_HEADERS,
 		"content-type": file.contentType,
 		"content-length": file.body.length,
 		"cache-control": file.immutable
@@ -201,7 +213,12 @@ function handleStatic(
 }
 
 export function createPanelServer(options: PanelServerOptions): Server {
+	const headers = Object.entries({
+		...SECURITY_HEADERS,
+		"content-security-policy": contentSecurityPolicy(options.imageOrigin),
+	});
 	return createServer((req, res) => {
+		for (const [name, value] of headers) res.setHeader(name, value);
 		void (async () => {
 			try {
 				checkAddress(req);
