@@ -1,6 +1,6 @@
 # `datrix panel` — plan
 
-Status: phase 1 is done, phase 2 is next. Nothing is released yet.
+Status: phases 1 and 2 are done, phase 3 is next. Nothing is released yet.
 
 A local web panel started from the CLI. It reads `datrix.config.ts`, connects to
 whatever database the config points at, and lets the developer browse and edit
@@ -144,7 +144,7 @@ Each phase ends with passing tests and something usable.
 
 1. **Server and skeleton** (done) — package, CLI command, RPC, codec, security checks,
    app shell with the schema list and connection info.
-2. **Read** — table view with paging, sorting, filters and column selection;
+2. **Read** (done) — table view with paging, sorting, filters and column selection;
    record detail with relations; system tables.
 3. **Write** — create, edit and delete forms, field components, relation picker,
    server errors shown on fields.
@@ -169,8 +169,7 @@ Where things are, in `packages/panel`:
 - `web/src/lib/client.ts` — `datrix` with the `IRawCrud` signatures; errors are
   `DatrixRpcError` with the serialized error in `details`.
 - `web/src/lib/queries.ts` — connection info and schemas, loaded before any page
-  renders. `web/src/pages/schema.tsx` (`/data/$model`) shows the structure of a
-  schema for now; phase 2 puts the records there.
+  renders.
 - `web/src/styles.css` — colors. `accent` is the hover surface, `highlight` cyan.
 
 Good to know:
@@ -182,8 +181,6 @@ Good to know:
 - `meta.info` reads the adapter config. The postgres config is a driver, so
   `createPostgresAdapter` now adds a `target` (host, port, database) to it. A
   custom driver without `target` is shown without host and database.
-- The Content-Security-Policy allows images from the panel itself only.
-  Thumbnails from other hosts need `img-src` in `src/server.ts` extended.
 - System tables show up in `meta.schemas` with `source` and `readOnly`.
 
 Running it: `pnpm build`, then `node packages/cli/dist/index.js panel` in a
@@ -195,6 +192,83 @@ with the printed token (`PANEL_URL` if the port is not 4680).
 Tests: `pnpm vitest run packages/panel packages/cli`. `tests/project.ts` is a JSON
 project with authentication, a plugin table, hooks and secret fields. There is no
 automated browser test yet.
+
+### Notes from phase 2
+
+Where things are, in `packages/panel/web/src`:
+
+- `lib/view.ts` — state of a table view: `parseSearch` (shape of the URL
+  parameters), `resolveView` (what fits the schema, plus defaults) and
+  `listOptions` (the `findMany` call). `lib/filters.ts` — operators per field
+  type and the `where` clause. Both are plain functions, tested in
+  `tests/view.test.ts`.
+- `lib/records.ts` — queries. Every key starts with `["records", model]`:
+  invalidate `recordsKey(model)` after a write, and the models related to it.
+- `lib/schema.ts` — `recordLabel`, `parseId`, `linkFields` (what to select for a
+  link to a record; reuse it for the relation picker).
+- `components/fields/` — `field-cell.tsx` (list), `field-value.tsx` (record
+  page). The form inputs belong next to them.
+- `components/records/` — table, filters, column menu, paging, related records.
+- `pages/records.tsx` (`/data/$model`), `pages/record.tsx` (`/data/$model/$id`),
+  `pages/structure.tsx` (`/data/$model/structure`). Ids are numbers or UUIDs, so
+  a fixed path such as `/data/$model/new` cannot collide with a record.
+
+Decisions:
+
+- **Count:** rows and count are separate calls. One row more than the page is
+  loaded, so "next" works before the count is there. The count depends on the
+  filter only; page and order do not run it again. See the numbers below.
+- **Order:** the id is always the last criterion, otherwise pages could overlap.
+  Where null is placed is left to the database (first or last): `nulls` would
+  keep MySQL and descending PostgreSQL queries from using an index.
+- **Columns:** the label field, then the first fields of the schema, 8 at most.
+  hasMany and manyToMany are not shown by default, they need an extra query on a
+  column that may have no index. The chosen columns are in the URL and are also
+  remembered per schema in localStorage.
+- **"is not"** includes records without a value, on every database.
+- **Media:** the server adds `url` to media records and their variants
+  (`src/media.ts`), and the origin of the storage provider is allowed in
+  `img-src`. A relative `baseUrl` belongs to the user's app, so only an icon is
+  shown for it. `PanelSchema.media` marks the media schema. `url` is not a field:
+  do not send it back in a write.
+
+Fixed outside the panel, because system tables and relation filters failed:
+
+- core: `select` on a junction table asked for `createdAt` / `updatedAt`, which
+  it does not have.
+- adapters: `{ relation: { id } }` on hasOne / hasMany looked for the foreign key
+  in the wrong table (an error in SQL, no match in MongoDB; hasOne never matched
+  in the json adapter).
+- postgres: a relation filter together with a populated single relation failed
+  with "no equality operator for type json".
+
+Known and not fixed:
+
+- MongoDB: "is null" on a `json` or `array` field also finds arrays that
+  contain null.
+- "starts with" and "ends with" ignore case on PostgreSQL and MongoDB, but not on
+  MySQL and json.
+- core: `{ hasOneRelation: null }` looks for the foreign key in the wrong table.
+  The panel does not offer that filter.
+- core: tables whose foreign keys form a circle cannot be created on SQL
+  databases. A schema with both a single and a multiple `file` field is enough
+  (it points to media and media points back). Relevant for phase 4.
+
+Count on one million rows through Datrix, median of 5 runs, data in memory (a
+cold disk is slower):
+
+| Query | PostgreSQL 17 | MySQL 8.0 | MongoDB 8 |
+|---|---|---|---|
+| count, no filter | 27 ms | 84 ms | 171 ms |
+| count, `kind = x`, no index | 40 ms | 354 ms | 230 ms |
+| count, `kind` contains, no index | 133 ms | 409 ms | 533 ms |
+| count, date range, indexed (10 %) | 7 ms | 12 ms | 14 ms |
+| first page, by id | 1 ms | 2 ms | 2 ms |
+| first page, by a column without index | 40 ms | 482 ms | 510 ms |
+| page at offset 500,000 | 34 ms | 191 ms | 320 ms |
+
+An exact count is therefore kept, but it takes up to several hundred times as
+long as the page itself, which is why nothing waits for it.
 
 ### Release checklist
 
@@ -211,7 +285,3 @@ automated browser test yet.
 - Data methods return the same result as calling `datrix` directly, and hooks run.
 - Migrate and doctor against real databases, like the existing CLI tests.
 - Browser smoke test: list, create, edit, delete.
-
-## Open questions
-
-1. **Large tables:** is an exact `count` on every page acceptable?
