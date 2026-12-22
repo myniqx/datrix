@@ -301,7 +301,7 @@ async function findOpenConflicts(
 		conflicts = await session.findDataConflicts();
 	} catch (error) {
 		throw new CLIError(
-			`Failed to check existing data: ${formatError(error)}`,
+			`Failed to check existing data: ${formatError(error)}${mismatchHint(error)}`,
 			"EXECUTION_ERROR",
 			error,
 		);
@@ -392,6 +392,18 @@ async function askRecordId(
 }
 
 /**
+ * The plan is based on `_datrix`; these errors mean the database does not
+ * have the structure recorded there.
+ */
+function mismatchHint(error: unknown): string {
+	return /already exists|does not exist|duplicate (key|column) name|unknown column|can't drop/i.test(
+		formatError(error),
+	)
+		? ". The database may not match datrix's records — run 'datrix doctor' to check"
+		: "";
+}
+
+/**
  * Run pending migrations
  */
 async function runPendingMigrations(
@@ -460,7 +472,7 @@ async function runPendingMigrations(
 	} catch (error) {
 		spinner.fail("Migration failed");
 		throw new CLIError(
-			`Failed to apply migrations: ${formatError(error)}`,
+			`Failed to apply migrations: ${formatError(error)}${mismatchHint(error)}`,
 			"EXECUTION_ERROR",
 			error,
 		);

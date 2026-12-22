@@ -900,6 +900,14 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 						break;
 					}
 
+					case "setForeignKey": {
+						await this.dropForeignKeys(tableName, op.column, queryRunner!);
+						statements.push(
+							`ALTER TABLE ${escapedTable} ADD ${buildForeignKeyClause(op.column, op.references)}`,
+						);
+						break;
+					}
+
 					case "fillForeignKey": {
 						// A join, not a subquery: MySQL refuses to read the updated
 						// table in a subquery, which self-relations need

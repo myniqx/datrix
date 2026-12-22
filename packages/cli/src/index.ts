@@ -11,6 +11,7 @@ import type {
 	ParsedArgs,
 	MigrateCommandOptions,
 	GenerateCommandOptions,
+	DoctorCommandOptions,
 } from "./types";
 import { CLIError } from "./types";
 import { logger, formatError, bold, cyan } from "./utils/logger";
@@ -18,6 +19,7 @@ import { parseArgs, parseSize } from "./utils/args";
 import { CLI_VERSION } from "./utils/version";
 import { loadConfig } from "./utils/config-loader";
 import { migrateCommand, displayMigrationStatus } from "./commands/migrate";
+import { doctorCommand } from "./commands/doctor";
 import { generateCommand, isValidGenerateType } from "./commands/generate";
 import { exportCommand } from "./commands/export";
 import { importCommand } from "./commands/import";
@@ -44,6 +46,15 @@ ${bold("COMMANDS")}
                                   asked. Repeatable
       --json                      With --dry-run: print the open questions, their
                                   possible answers and the plan as JSON
+
+  ${cyan("doctor")}                        Compare the real database structure with
+                                  datrix's records. Exits with 1 when
+                                  unresolved problems are left
+    ${bold("Options:")}
+      --fix                       Repair the problems found
+      --null-orphans              With --fix: set foreign keys that point at
+                                  missing records to NULL (onDelete: "setNull"
+                                  relations only)
 
   ${cyan("generate schema <Name>")}        Generate schema template file
     ${bold("Options:")}
@@ -95,6 +106,8 @@ ${bold("EXAMPLES")}
   datrix migrate --status          # Show migration status
   datrix migrate --dry-run --json  # List open questions for scripts and CI
   datrix migrate --yes --resolve "users.name->fullName=rename"
+  datrix doctor                    # Check the database, change nothing
+  datrix doctor --fix              # Repair what can be repaired
   datrix generate schema User      # Generate User schema template
   datrix generate types            # Generate TypeScript types from schemas
   datrix export --include-files --output ./backup
@@ -117,13 +130,13 @@ function getConfigPath(options: ParsedArgs["options"]): string | undefined {
 }
 
 /**
- * Run the parsed command. The loaded Datrix instance is stored on `ref`
+ * Run the parsed command and return its exit code. The loaded Datrix instance is stored on `ref`
  * (even when the command later fails) so main() can always shut it down.
  */
 async function runCommand(
 	args: ParsedArgs,
 	ref: { datrix: Datrix | undefined },
-): Promise<void> {
+): Promise<number> {
 	switch (args.command) {
 		case "migrate": {
 			const datrix = await loadConfig(getConfigPath(args.options));
@@ -144,11 +157,22 @@ async function runCommand(
 
 			if (args.options["status"]) {
 				await displayMigrationStatus(session);
-				return;
+				return 0;
 			}
 
 			await migrateCommand(migrateOptions, session);
-			return;
+			return 0;
+		}
+
+		case "doctor": {
+			const datrix = await loadConfig(getConfigPath(args.options));
+			ref.datrix = datrix;
+
+			const doctorOptions: DoctorCommandOptions = {
+				fix: Boolean(args.options["fix"]),
+				nullOrphans: Boolean(args.options["null-orphans"]),
+			};
+			return (await doctorCommand(datrix, doctorOptions)) ? 0 : 1;
 		}
 
 		case "generate": {
@@ -184,7 +208,7 @@ async function runCommand(
 				});
 				ref.datrix = datrix;
 				await generateCommand("types", "", generateOptions, datrix);
-				return;
+				return 0;
 			}
 
 			const name = args.args[0];
@@ -201,7 +225,7 @@ async function runCommand(
 			}
 
 			await generateCommand(args.subcommand, name, generateOptions);
-			return;
+			return 0;
 		}
 
 		case "export": {
@@ -228,7 +252,7 @@ async function runCommand(
 				...(resume !== undefined ? { resume } : {}),
 				datrix,
 			});
-			return;
+			return 0;
 		}
 
 		case "import": {
@@ -259,7 +283,7 @@ async function runCommand(
 				resume,
 				datrix,
 			});
-			return;
+			return 0;
 		}
 
 		default: {
@@ -300,7 +324,7 @@ async function main(): Promise<void> {
 	let exitCode = 0;
 
 	try {
-		await runCommand(args, ref);
+		exitCode = await runCommand(args, ref);
 	} catch (error) {
 		logger.error("Fatal error:", formatError(error));
 

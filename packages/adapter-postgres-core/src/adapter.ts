@@ -683,6 +683,14 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 						break;
 					}
 
+					case "setForeignKey": {
+						await this.dropForeignKeys(tableName, op.column, queryRunner);
+						statements.push(
+							`ALTER TABLE ${escapedTable} ADD ${buildForeignKeyClause(this.getTranslator(), op.column, op.references)}`,
+						);
+						break;
+					}
+
 					case "fillForeignKey": {
 						const translator = this.getTranslator();
 						await queryRunner.query(

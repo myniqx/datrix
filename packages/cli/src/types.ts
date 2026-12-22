@@ -54,6 +54,14 @@ export interface MigrateCommandOptions extends BaseCommandOptions {
 }
 
 /**
+ * Doctor command options
+ */
+export interface DoctorCommandOptions extends BaseCommandOptions {
+	readonly fix?: boolean | undefined;
+	readonly nullOrphans?: boolean | undefined;
+}
+
+/**
  * Generate command options
  */
 export interface GenerateCommandOptions extends BaseCommandOptions {

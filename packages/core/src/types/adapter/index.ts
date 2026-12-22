@@ -169,6 +169,15 @@ export type AlterOperation =
 	/** Forget an index in `_datrix` only — the physical index is untouched */
 	| { readonly type: "dropMetaIndex"; readonly indexName: string }
 	/**
+	 * Make the column's FOREIGN KEY constraint match `references`, replacing
+	 * any existing one. No-op on adapters without native foreign keys.
+	 */
+	| {
+			readonly type: "setForeignKey";
+			readonly column: string;
+			readonly references: ForeignKeyReference;
+	  }
+	/**
 	 * Write `value` into every row whose foreign key points at a missing
 	 * record, plus the NULL ones with `includeEmpty`. Must run while the column
 	 * has no constraint. No-op on adapters without native foreign keys.
@@ -236,7 +245,8 @@ export interface RowSummary {
 
 /**
  * Reads the real database structure, as opposed to `getTableSchema`, which
- * returns what `_datrix` recorded. Used by the data check `datrix migrate` runs before changing anything.
+ * returns what `_datrix` recorded. Used by `datrix doctor` and by the data
+ * check `datrix migrate` runs before changing anything.
  */
 export interface StructureInspector {
 	/**
