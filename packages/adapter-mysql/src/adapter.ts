@@ -35,6 +35,7 @@ import {
 	GroupCountData,
 	QueryMetadata,
 	QueryResult,
+	StructureInspector,
 	Transaction,
 } from "@datrix/core";
 import {
@@ -49,6 +50,7 @@ import {
 	throwMetaFieldNotFound,
 	AdapterErrorCode,
 } from "@datrix/core";
+import { MySQLInspector } from "./inspector";
 import { validateQueryObject } from "@datrix/core";
 import {
 	FieldDefinition,
@@ -103,6 +105,13 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 		} else {
 			this.config = config;
 		}
+	}
+
+	get inspector(): StructureInspector {
+		if (!this.pool) {
+			throwNotConnected({ adapter: "mysql" });
+		}
+		return new MySQLInspector(this.pool!, this.config.database);
 	}
 
 	getTranslator(): MySQLQueryTranslator {
@@ -887,6 +896,21 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 						const toColumn = escapeIdentifier(op.to);
 						statements.push(
 							`ALTER TABLE ${escapedTable} RENAME COLUMN ${fromColumn} TO ${toColumn}`,
+						);
+						break;
+					}
+
+					case "fillForeignKey": {
+						// A join, not a subquery: MySQL refuses to read the updated
+						// table in a subquery, which self-relations need
+						const col = escapeIdentifier(op.column);
+						const refCol = escapeIdentifier(op.references.column ?? "id");
+						const onlyFilled = op.includeEmpty
+							? ""
+							: ` AND t.${col} IS NOT NULL`;
+						await client.execute(
+							`UPDATE ${escapedTable} t LEFT JOIN ${escapeIdentifier(op.references.table)} r ON r.${refCol} = t.${col} SET t.${col} = ? WHERE r.${refCol} IS NULL${onlyFilled}`,
+							[op.value],
 						);
 						break;
 					}

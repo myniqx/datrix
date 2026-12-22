@@ -24,15 +24,18 @@ const mockedIsInteractive = vi.mocked(isInteractive);
 interface FakeSessionOverrides {
 	readonly ambiguous?: unknown[];
 	readonly hasChanges?: boolean;
+	readonly conflicts?: unknown[];
 }
 
 function fakeSession(overrides: FakeSessionOverrides = {}): {
 	session: MigrationSession;
 	apply: ReturnType<typeof vi.fn>;
 	resolveAmbiguous: ReturnType<typeof vi.fn>;
+	resolveDataConflict: ReturnType<typeof vi.fn>;
 } {
 	const apply = vi.fn().mockResolvedValue([]);
 	const resolveAmbiguous = vi.fn();
+	const resolveDataConflict = vi.fn().mockResolvedValue(undefined);
 
 	const session = {
 		hasChanges: () => overrides.hasChanges ?? true,
@@ -44,10 +47,12 @@ function fakeSession(overrides: FakeSessionOverrides = {}): {
 			operations: [],
 		}),
 		resolveAmbiguous,
+		findDataConflicts: async () => overrides.conflicts ?? [],
+		resolveDataConflict,
 		apply,
 	} as unknown as MigrationSession;
 
-	return { session, apply, resolveAmbiguous };
+	return { session, apply, resolveAmbiguous, resolveDataConflict };
 }
 
 const ambiguousChange = {
@@ -153,5 +158,244 @@ describe("ambiguous-change prompt re-prompts on invalid input (issue 1.8)", () =
 			"drop_and_create",
 		);
 		expect(apply).toHaveBeenCalledOnce();
+	});
+});
+
+describe("data conflicts", () => {
+	const conflict = {
+		id: "orders.customerId",
+		column: "customerId",
+		targetTable: "customers",
+		emptyRows: { count: 0, sampleIds: [] },
+		orphanedRows: { count: 2, sampleIds: [1, 2] },
+		message: "2 row(s) ...",
+		possibleActions: ["set_null", "assign"],
+	};
+
+	it("stops before applying without a TTY, even with --yes", async () => {
+		mockedIsInteractive.mockReturnValue(false);
+		const { session, apply } = fakeSession({ conflicts: [conflict] });
+		await expect(migrateCommand({ yes: true }, session)).rejects.toThrow(
+			/Nothing was changed/,
+		);
+		expect(apply).not.toHaveBeenCalled();
+	});
+
+	it("stops when the rows can only be corrected by hand", async () => {
+		const { session, apply } = fakeSession({
+			conflicts: [{ ...conflict, possibleActions: [] }],
+		});
+		await expect(migrateCommand({}, session)).rejects.toThrow(
+			/orders\.customerId first/,
+		);
+		expect(apply).not.toHaveBeenCalled();
+		expect(mockedAsk).not.toHaveBeenCalled();
+	});
+
+	it("only reports in a dry run", async () => {
+		mockedIsInteractive.mockReturnValue(false);
+		const { session, apply } = fakeSession({ conflicts: [conflict] });
+		await migrateCommand({ dryRun: true }, session);
+		expect(apply).not.toHaveBeenCalled();
+	});
+
+	it("sets the rows to null", async () => {
+		const { session, apply, resolveDataConflict } = fakeSession({
+			conflicts: [conflict],
+		});
+		mockedAsk.mockResolvedValueOnce("1").mockResolvedValueOnce("y");
+		await migrateCommand({}, session);
+		expect(resolveDataConflict).toHaveBeenCalledWith(conflict, "set_null");
+		expect(apply).toHaveBeenCalledOnce();
+	});
+
+	it("asks for the record id again when it does not exist", async () => {
+		const { session, apply, resolveDataConflict } = fakeSession({
+			conflicts: [conflict],
+		});
+		resolveDataConflict.mockRejectedValueOnce(new Error("no record"));
+		mockedAsk
+			.mockResolvedValueOnce("2")
+			.mockResolvedValueOnce("99")
+			.mockResolvedValueOnce("5")
+			.mockResolvedValueOnce("y");
+		await migrateCommand({}, session);
+		expect(resolveDataConflict).toHaveBeenLastCalledWith(
+			conflict,
+			"assign",
+			"5",
+		);
+		expect(apply).toHaveBeenCalledOnce();
+	});
+
+	it("cancels", async () => {
+		const { session, apply, resolveDataConflict } = fakeSession({
+			conflicts: [conflict],
+		});
+		mockedAsk.mockResolvedValueOnce("3");
+		await migrateCommand({}, session);
+		expect(resolveDataConflict).not.toHaveBeenCalled();
+		expect(apply).not.toHaveBeenCalled();
+	});
+});
+
+describe("answers without a terminal (--resolve, --json)", () => {
+	const rename = {
+		id: "users.name->fullName",
+		type: "column_rename_or_replace",
+		warning: "Dropping loses data.",
+		possibleActions: [
+			{ type: "rename", description: "Rename" },
+			{ type: "drop_and_add", description: "Drop and add" },
+		],
+	};
+	const conflict = {
+		id: "orders.customerId",
+		column: "customerId",
+		targetTable: "customers",
+		emptyRows: { count: 0, sampleIds: [] },
+		orphanedRows: { count: 2, sampleIds: [1, 2] },
+		message: "2 row(s) ...",
+		possibleActions: ["set_null", "assign"],
+	};
+
+	/** Session whose questions disappear once answered, like the real one */
+	function answerable(ambiguous: { id: string }[], conflicts: unknown[] = []) {
+		const fake = fakeSession({ conflicts });
+		let open = ambiguous;
+		Object.defineProperty(fake.session, "ambiguous", { get: () => open });
+		fake.resolveAmbiguous.mockImplementation((id: string) => {
+			open = open.filter((a) => a.id !== id);
+		});
+		return fake;
+	}
+
+	async function preview(session: MigrationSession, resolve: string[] = []) {
+		const write = vi
+			.spyOn(process.stdout, "write")
+			.mockImplementation((_chunk, done) => {
+				(done as unknown as () => void)();
+				return true;
+			});
+		try {
+			await migrateCommand({ dryRun: true, json: true, resolve }, session);
+			expect(write).toHaveBeenCalledOnce();
+			return JSON.parse(write.mock.calls[0]![0] as string);
+		} finally {
+			write.mockRestore();
+		}
+	}
+
+	beforeEach(() => {
+		mockedIsInteractive.mockReturnValue(false);
+	});
+
+	it("applies with every question answered", async () => {
+		const { session, apply, resolveAmbiguous, resolveDataConflict } =
+			answerable([rename], [conflict]);
+		await migrateCommand(
+			{
+				yes: true,
+				resolve: ["users.name->fullName=rename", "orders.customerId=assign:7"],
+			},
+			session,
+		);
+		expect(resolveAmbiguous).toHaveBeenCalledWith(rename.id, "rename");
+		expect(resolveDataConflict).toHaveBeenCalledWith(conflict, "assign", "7");
+		expect(apply).toHaveBeenCalledOnce();
+	});
+
+	it.each([
+		[[], /--resolve "users\.name->fullName=drop_and_add"/],
+		[["users.name->fullName=nope"], /Invalid answer 'nope'/],
+		[["users.name->fullName=rename"], /orders\.customerId=assign:<id>/],
+		[
+			["users.name->fullName=rename", "orders.customerId=assign"],
+			/Invalid answer 'assign'/,
+		],
+		[
+			["users.name->fullName=rename", "orders.customerId=set_null:3"],
+			/Invalid answer 'set_null:3'/,
+		],
+		[["rename"], /Invalid --resolve value/],
+		[["a=1", "a=2"], /more than once/],
+	])("refuses to apply with %j", async (resolve, message) => {
+		const { session, apply } = answerable([rename], [conflict]);
+		await expect(
+			migrateCommand({ yes: true, resolve }, session),
+		).rejects.toThrow(message);
+		expect(apply).not.toHaveBeenCalled();
+	});
+
+	it("refuses an answer for rows that only fit manual work", async () => {
+		const { session, apply } = answerable(
+			[],
+			[{ ...conflict, possibleActions: [] }],
+		);
+		await expect(
+			migrateCommand(
+				{ yes: true, resolve: ["orders.customerId=set_null"] },
+				session,
+			),
+		).rejects.toThrow(/by hand/);
+		expect(apply).not.toHaveBeenCalled();
+	});
+
+	it("ignores an answer nothing asked for", async () => {
+		const { session, apply } = answerable([]);
+		await migrateCommand({ yes: true, resolve: ["x.y=rename"] }, session);
+		expect(apply).toHaveBeenCalledOnce();
+	});
+
+	it("still asks what was not answered in a terminal", async () => {
+		mockedIsInteractive.mockReturnValue(true);
+		mockedAsk.mockResolvedValueOnce("1").mockResolvedValueOnce("y");
+		const { session, resolveDataConflict } = answerable([rename], [conflict]);
+		await migrateCommand({ resolve: ["users.name->fullName=rename"] }, session);
+		expect(resolveDataConflict).toHaveBeenCalledWith(conflict, "set_null");
+	});
+
+	it("lists questions as JSON, step by step", async () => {
+		const { session, apply } = answerable([rename], [conflict]);
+		expect(await preview(session)).toMatchObject({
+			ready: false,
+			operations: null,
+			questions: [
+				{
+					id: rename.id,
+					kind: "ambiguous_change",
+					options: [
+						{ resolve: "users.name->fullName=rename" },
+						{ resolve: "users.name->fullName=drop_and_add" },
+					],
+				},
+			],
+		});
+		expect(
+			await preview(session, ["users.name->fullName=rename"]),
+		).toMatchObject({
+			ready: false,
+			questions: [
+				{ kind: "data_conflict", rows: { count: 2, sampleIds: [1, 2] } },
+			],
+		});
+		expect(
+			await preview(session, ["orders.customerId=set_null", "typo=1"]),
+		).toMatchObject({
+			ready: true,
+			questions: [],
+			unusedAnswers: ["typo=1"],
+			operations: [],
+		});
+		expect(apply).not.toHaveBeenCalled();
+		expect(mockedAsk).not.toHaveBeenCalled();
+	});
+
+	it("rejects --json without --dry-run", async () => {
+		const { session, apply } = answerable([]);
+		await expect(
+			migrateCommand({ json: true, yes: true }, session),
+		).rejects.toThrow(/--dry-run/);
+		expect(apply).not.toHaveBeenCalled();
 	});
 });

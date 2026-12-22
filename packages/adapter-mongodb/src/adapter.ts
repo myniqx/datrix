@@ -51,6 +51,7 @@ import type {
 	GroupCountData,
 	QueryMetadata,
 	QueryResult,
+	StructureInspector,
 	Transaction,
 } from "@datrix/core";
 import {
@@ -96,6 +97,28 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 
 	constructor(config: MongoDBConfig) {
 		this.config = config;
+	}
+
+	/**
+	 * MongoDB has no native foreign keys — only indexes can be inspected.
+	 */
+	get inspector(): StructureInspector {
+		if (!this.db) {
+			throwNotConnected({ adapter: "mongodb" });
+		}
+		const db = this.db!;
+		return {
+			async getIndexes(tableName) {
+				const indexes = await db.collection(tableName).indexes();
+				return indexes
+					.filter((i) => !i["partialFilterExpression"])
+					.map((i) => ({
+						name: i.name!,
+						fields: Object.keys(i.key),
+						unique: i.unique ?? false,
+					}));
+			},
+		};
 	}
 
 	private getTranslator(): MongoDBQueryTranslator {

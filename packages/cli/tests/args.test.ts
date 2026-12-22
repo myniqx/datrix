@@ -168,3 +168,24 @@ describe("parseSize — --pack-files validation (issue 3.11)", () => {
 		expect(() => parseArgs(["export", "--pack-files=abc"])).toThrow(CLIError);
 	});
 });
+
+describe("parseArgs — repeatable --resolve", () => {
+	it("collects every value, also with '=' in it", () => {
+		const parsed = parseArgs([
+			"migrate",
+			"--resolve",
+			"users.name->fullName=rename",
+			"--yes",
+			"--resolve=orders.customerId=assign:2",
+		]);
+		expect(parsed.options["resolve"]).toEqual([
+			"users.name->fullName=rename",
+			"orders.customerId=assign:2",
+		]);
+		expect(parsed.options["yes"]).toBe(true);
+	});
+
+	it("requires a value", () => {
+		expect(() => parseArgs(["migrate", "--resolve"])).toThrow(CLIError);
+	});
+});

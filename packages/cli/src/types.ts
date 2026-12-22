@@ -30,7 +30,7 @@ export interface ParsedArgs {
 	readonly command?: string | undefined;
 	readonly subcommand?: string | undefined;
 	readonly args: readonly string[];
-	readonly options: Record<string, string | boolean>;
+	readonly options: Record<string, string | boolean | readonly string[]>;
 }
 
 /**
@@ -47,6 +47,10 @@ export interface BaseCommandOptions {
 export interface MigrateCommandOptions extends BaseCommandOptions {
 	readonly dryRun?: boolean | undefined;
 	readonly yes?: boolean | undefined;
+	/** With dryRun: print questions and plan as JSON */
+	readonly json?: boolean | undefined;
+	/** Answers given up front: `<id>=<action>[:<value>]` */
+	readonly resolve?: readonly string[] | undefined;
 }
 
 /**

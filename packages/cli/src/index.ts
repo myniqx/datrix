@@ -40,6 +40,10 @@ ${bold("COMMANDS")}
       --status                    Show migration status
       --yes                       Apply without the confirmation prompt
                                   (required when stdin is not a TTY, e.g. CI)
+      --resolve <id>=<answer>     Answer a question up front instead of being
+                                  asked. Repeatable
+      --json                      With --dry-run: print the open questions, their
+                                  possible answers and the plan as JSON
 
   ${cyan("generate schema <Name>")}        Generate schema template file
     ${bold("Options:")}
@@ -89,6 +93,8 @@ ${bold("EXAMPLES")}
   datrix migrate                   # Run pending migrations
   datrix migrate --dry-run         # Preview without applying
   datrix migrate --status          # Show migration status
+  datrix migrate --dry-run --json  # List open questions for scripts and CI
+  datrix migrate --yes --resolve "users.name->fullName=rename"
   datrix generate schema User      # Generate User schema template
   datrix generate types            # Generate TypeScript types from schemas
   datrix export --include-files --output ./backup
@@ -105,9 +111,7 @@ ${bold("MORE INFO")}
 /**
  * Get config path from options
  */
-function getConfigPath(
-	options: Record<string, string | boolean>,
-): string | undefined {
+function getConfigPath(options: ParsedArgs["options"]): string | undefined {
 	const configValue = options["config"];
 	return typeof configValue === "string" ? configValue : undefined;
 }
@@ -130,6 +134,10 @@ async function runCommand(
 				verbose: Boolean(args.options["verbose"]),
 				dryRun: Boolean(args.options["dry-run"]),
 				yes: Boolean(args.options["yes"]),
+				json: Boolean(args.options["json"]),
+				resolve: Array.isArray(args.options["resolve"])
+					? args.options["resolve"]
+					: [],
 			};
 
 			const session = await datrix.beginMigrate();

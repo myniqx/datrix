@@ -2,8 +2,9 @@
  * Command-line argument parser
  *
  * Whitelist-based option parsing:
- * - Value-required options (`--config`, `--output`, `--resume`) always consume
- *   the next token, or take `--opt=value` syntax.
+ * - Value-required options (`--config`, `--output`, `--resume`, `--resolve`)
+ *   always consume the next token, or take `--opt=value` syntax. `--resolve`
+ *   may be repeated.
  * - Optional-value options (`--agree`, `--pack-files`) consume the next token
  *   only when it matches the option's expected value set/format.
  * - Every other `--option` is a boolean flag and never consumes a token.
@@ -20,7 +21,13 @@ const VALUE_REQUIRED_OPTIONS: ReadonlySet<string> = new Set([
 	"config",
 	"output",
 	"resume",
+	"resolve",
 ]);
+
+/**
+ * Value options that may be given more than once; collected into an array
+ */
+const REPEATABLE_OPTIONS: ReadonlySet<string> = new Set(["resolve"]);
 
 /**
  * Valid scoped values for --agree
@@ -141,7 +148,13 @@ export function parseArgs(args: readonly string[]): ParsedArgs {
 	const subcommand =
 		command === "generate" ? (args[1] ?? undefined) : undefined;
 	const restArgs: string[] = [];
-	const options: Record<string, string | boolean> = {};
+	const options: Record<string, string | boolean | readonly string[]> = {};
+	const setValue = (option: string, value: string): void => {
+		const previous = options[option];
+		options[option] = REPEATABLE_OPTIONS.has(option)
+			? [...(Array.isArray(previous) ? previous : []), value]
+			: value;
+	};
 
 	const start = !hasCommand ? 0 : command === "generate" ? 2 : 1;
 
@@ -162,7 +175,7 @@ export function parseArgs(args: readonly string[]): ParsedArgs {
 				const value = body.slice(eqIndex + 1);
 
 				if (VALUE_REQUIRED_OPTIONS.has(option)) {
-					options[option] = value;
+					setValue(option, value);
 				} else if (isOptionalValueOption(option)) {
 					validateOptionalValue(option, value);
 					options[option] = value;
@@ -187,7 +200,7 @@ export function parseArgs(args: readonly string[]): ParsedArgs {
 					);
 				}
 
-				options[option] = nextArg;
+				setValue(option, nextArg);
 				i++;
 				continue;
 			}

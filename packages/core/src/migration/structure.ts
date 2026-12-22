@@ -1,5 +1,5 @@
 /**
- * Index / foreign key helpers shared by the differ and the adapters.
+ * Index / foreign key helpers shared by the differ, the adapters and doctor.
  *
  * Keeping naming and comparison rules in one place guarantees that what the
  * differ considers "the same index" is also what adapters store in `_datrix`.

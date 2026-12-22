@@ -3,14 +3,19 @@
  *
  * Runs database migrations with support for:
  * - Running pending migrations
- * - Interactive resolution of ambiguous changes
+ * - Interactive resolution of ambiguous changes and data conflicts
  * - Dry-run mode (--dry-run)
  * - Status display (--status)
  */
 
 import path from "node:path";
 import fs from "node:fs/promises";
-import type { MigrationSession, MigrationPlan } from "@datrix/core";
+import type {
+	DataConflict,
+	MigrationSession,
+	MigrationPlan,
+	MigrationOperation,
+} from "@datrix/core";
 import type { MigrateCommandOptions } from "../types";
 import { CLIError } from "../types";
 import {
@@ -24,6 +29,13 @@ import {
 	cyan,
 } from "../utils/logger";
 import { ask, isInteractive } from "../utils/prompt";
+import {
+	Answers,
+	ambiguousQuestion,
+	conflictQuestion,
+	formatQuestions,
+	type Question,
+} from "./migrate-questions";
 import { ZipExportWriter } from "../export-import/zip-writer";
 import { ZipImportReader } from "../export-import/zip-reader";
 
@@ -52,7 +64,9 @@ async function runIdTypeChange(
 	logger.log("");
 	logger.log(yellow(`idType change detected: ${change.from} → ${change.to}`));
 	logger.log("");
-	logger.log("  Every primary key, foreign key and junction row will be rewritten.");
+	logger.log(
+		"  Every primary key, foreign key and junction row will be rewritten.",
+	);
 	logger.log(
 		change.to === "uuid"
 			? "  New ids: UUID v7 derived from each record's createdAt (order preserved)."
@@ -205,12 +219,41 @@ function displayPlan(plan: MigrationPlan, verbose: boolean): void {
 	logger.log("");
 }
 
+const MAX_ATTEMPTS = 3;
+
+/**
+ * Print numbered options and ask until one is chosen.
+ */
+async function choose<T extends { readonly description: string }>(
+	options: readonly T[],
+): Promise<T> {
+	options.forEach((option, i) => {
+		logger.log(`  ${i + 1}. ${option.description}`);
+	});
+	logger.log("");
+
+	const validRange = `1-${options.length}`;
+	for (let attempt = 1; ; attempt++) {
+		const answer = await ask(`Choose option (${validRange}): `);
+		const option = options[parseInt(answer, 10) - 1];
+		if (option) return option;
+
+		const message = `Invalid choice '${answer}'. Expected a number between ${validRange}.`;
+		if (attempt === MAX_ATTEMPTS) {
+			throw new CLIError(message, "EXECUTION_ERROR");
+		}
+		logger.log(yellow(`  ${message}`));
+	}
+}
+
 /**
  * Display ambiguous changes and ask for resolution
  */
 async function resolveAmbiguousChanges(
 	session: MigrationSession,
+	answers: Answers,
 ): Promise<void> {
+	answers.applyToAmbiguous(session);
 	const ambiguous = session.ambiguous;
 
 	if (ambiguous.length === 0) {
@@ -219,8 +262,8 @@ async function resolveAmbiguousChanges(
 
 	if (!isInteractive()) {
 		throw new CLIError(
-			"Ambiguous schema changes require interactive resolution, but stdin is not a TTY. " +
-				"Run 'datrix migrate' in an interactive terminal, or adjust the schemas so the changes are unambiguous.",
+			"Ambiguous schema changes need an answer, but stdin is not a TTY, so no interactive prompt is possible. Nothing was changed. " +
+				`Add one --resolve per question:\n${formatQuestions(ambiguous.map(ambiguousQuestion))}`,
 			"EXECUTION_ERROR",
 		);
 	}
@@ -241,49 +284,110 @@ async function resolveAmbiguousChanges(
 
 		logger.log("");
 
-		for (let i = 0; i < change.possibleActions.length; i++) {
-			const action = change.possibleActions[i];
-			if (action) {
-				logger.log(`  ${i + 1}. ${action.description}`);
-			}
-		}
-		logger.log("");
-
-		const validRange = `1-${change.possibleActions.length}`;
-		const maxAttempts = 3;
-		let choice = NaN;
-
-		for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-			const answer = await ask(`Choose option (${validRange}): `);
-			choice = parseInt(answer, 10);
-
-			if (
-				!isNaN(choice) &&
-				choice >= 1 &&
-				choice <= change.possibleActions.length
-			) {
-				break;
-			}
-
-			if (attempt === maxAttempts) {
-				throw new CLIError(
-					`Invalid choice '${answer}'. Expected a number between ${validRange}.`,
-					"EXECUTION_ERROR",
-				);
-			}
-
-			logger.log(
-				yellow(
-					`  Invalid choice '${answer}'. Expected a number between ${validRange}.`,
-				),
-			);
-		}
-
-		const selectedAction = change.possibleActions[choice - 1]!;
+		const selectedAction = await choose(change.possibleActions);
 		session.resolveAmbiguous(change.id, selectedAction.type);
 
 		logger.log(green(`  → Resolved as: ${selectedAction.description}`));
 		logger.log("");
+	}
+}
+
+async function findOpenConflicts(
+	session: MigrationSession,
+	answers: Answers,
+): Promise<readonly DataConflict[]> {
+	let conflicts: readonly DataConflict[];
+	try {
+		conflicts = await session.findDataConflicts();
+	} catch (error) {
+		throw new CLIError(
+			`Failed to check existing data: ${formatError(error)}`,
+			"EXECUTION_ERROR",
+			error,
+		);
+	}
+	return answers.applyToConflicts(session, conflicts);
+}
+
+/**
+ * Show schema changes the existing rows do not allow and ask how to correct
+ * the rows.
+ *
+ * @returns false when the user cancelled
+ */
+async function resolveDataConflicts(
+	session: MigrationSession,
+	answers: Answers,
+	dryRun: boolean,
+): Promise<boolean> {
+	const conflicts = await findOpenConflicts(session, answers);
+	if (conflicts.length === 0) return true;
+
+	logger.log("");
+	logger.log(yellow("Existing data does not allow these changes:"));
+	logger.log("");
+	for (const conflict of conflicts) {
+		logger.log(`  ${cyan(conflict.id)}: ${conflict.message}`);
+	}
+	logger.log("");
+	if (dryRun) return true;
+
+	const manual = conflicts.filter((c) => c.possibleActions.length === 0);
+	if (manual.length > 0) {
+		throw new CLIError(
+			`Correct the rows of ${manual.map((c) => c.id).join(", ")} first. Nothing was changed. ` +
+				"For a new required relation: migrate it as optional, fill it in, then make it required.",
+			"EXECUTION_ERROR",
+		);
+	}
+	if (!isInteractive()) {
+		throw new CLIError(
+			"Existing rows have to be corrected, but stdin is not a TTY. Nothing was changed. " +
+				`Add one --resolve per question, or correct the rows first:\n${formatQuestions(conflicts.map(conflictQuestion))}`,
+			"EXECUTION_ERROR",
+		);
+	}
+
+	for (const conflict of conflicts) {
+		logger.log(cyan(conflict.id));
+		logger.log("");
+		const { options: descriptions } = conflictQuestion(conflict);
+		const options = [
+			...conflict.possibleActions.map((action, i) => ({
+				action,
+				description: descriptions[i]!.description,
+			})),
+			{ action: "cancel" as const, description: "Cancel the migration" },
+		];
+		const { action, description } = await choose(options);
+
+		if (action === "cancel") return false;
+		if (action === "set_null") {
+			await session.resolveDataConflict(conflict, action);
+		} else {
+			await askRecordId(session, conflict);
+		}
+		logger.log(green(`  → Resolved as: ${description}`));
+		logger.log("");
+	}
+	return true;
+}
+
+async function askRecordId(
+	session: MigrationSession,
+	conflict: DataConflict,
+): Promise<void> {
+	for (let attempt = 1; ; attempt++) {
+		const answer = await ask(`Id of the '${conflict.targetTable}' record: `);
+		try {
+			await session.resolveDataConflict(conflict, "assign", answer);
+			return;
+		} catch (error) {
+			if (attempt === MAX_ATTEMPTS) {
+				throw new CLIError(formatError(error), "EXECUTION_ERROR", error);
+			}
+			logger.log(yellow(`  ${formatError(error)}`));
+		}
 	}
 }
 
@@ -294,6 +398,8 @@ async function runPendingMigrations(
 	session: MigrationSession,
 	options: MigrateCommandOptions,
 ): Promise<void> {
+	const answers = new Answers(options.resolve ?? []);
+
 	if (!session.hasChanges()) {
 		logger.log("");
 		logger.info("No pending migrations - database is up to date");
@@ -306,7 +412,19 @@ async function runPendingMigrations(
 		return;
 	}
 
-	await resolveAmbiguousChanges(session);
+	await resolveAmbiguousChanges(session, answers);
+
+	if (
+		!(await resolveDataConflicts(session, answers, options.dryRun ?? false))
+	) {
+		logger.log("");
+		logger.info("Migration cancelled");
+		return;
+	}
+
+	for (const answer of answers.unused) {
+		logger.warn(`--resolve "${answer}" matched no question and was ignored`);
+	}
 
 	const plan = session.getPlan();
 
@@ -371,12 +489,110 @@ async function runPendingMigrations(
 }
 
 /**
+ * Dry run for scripts: one JSON document on stdout, never a prompt.
+ *
+ * Data can only be checked once ambiguous changes are resolved, so answering
+ * may reveal further questions. `ready` tells when none are left.
+ */
+async function printJsonPreview(
+	session: MigrationSession,
+	options: MigrateCommandOptions,
+): Promise<void> {
+	const answers = new Answers(options.resolve ?? []);
+	const { idTypeChange } = session;
+	let questions: readonly Question[] = [];
+	let plan: MigrationPlan | null = null;
+
+	if (!idTypeChange) {
+		answers.applyToAmbiguous(session);
+		questions = session.ambiguous.map(ambiguousQuestion);
+		if (questions.length === 0) {
+			const conflicts = await findOpenConflicts(session, answers);
+			questions = conflicts.map(conflictQuestion);
+			plan = session.getPlan();
+		}
+	}
+
+	const preview = {
+		hasChanges: session.hasChanges(),
+		ready: questions.length === 0,
+		idTypeChange,
+		questions,
+		unusedAnswers: answers.unused,
+		operations: plan && plan.operations.flatMap(describeOperation),
+	};
+	await new Promise<void>((resolve) => {
+		process.stdout.write(`${JSON.stringify(preview, null, 2)}\n`, () =>
+			resolve(),
+		);
+	});
+}
+
+/** One flat entry per database change; `_datrix` bookkeeping is left out */
+function describeOperation(
+	operation: MigrationOperation,
+): Record<string, unknown>[] {
+	const { type } = operation;
+	switch (operation.type) {
+		case "createTable":
+			return [
+				{ type, table: operation.schema.tableName ?? operation.schema.name },
+			];
+		case "dropTable":
+			return [{ type, table: operation.tableName }];
+		case "renameTable":
+			return [{ type, from: operation.from, to: operation.to }];
+		case "createIndex":
+			return [
+				{
+					type,
+					table: operation.tableName,
+					fields: operation.index.fields,
+				},
+			];
+		case "dropIndex":
+			return [{ type, table: operation.tableName, index: operation.indexName }];
+		case "alterTable":
+			return operation.operations.flatMap((op): Record<string, unknown>[] => {
+				const table = operation.tableName;
+				switch (op.type) {
+					case "addColumn":
+					case "dropColumn":
+					case "modifyColumn":
+						return [{ type: op.type, table, column: op.column }];
+					case "renameColumn":
+						return [{ type: op.type, table, from: op.from, to: op.to }];
+					case "fillForeignKey":
+						return [
+							{ type: op.type, table, column: op.column, value: op.value },
+						];
+					default:
+						return [];
+				}
+			});
+		default:
+			return [{ type }];
+	}
+}
+
+/**
  * Migrate command handler
  */
 export async function migrateCommand(
 	options: MigrateCommandOptions,
 	session: MigrationSession,
 ): Promise<void> {
+	if (options.json) {
+		if (!options.dryRun) {
+			throw new CLIError(
+				"--json only works together with --dry-run.",
+				"MISSING_ARGUMENT",
+			);
+		}
+		await printJsonPreview(session, options);
+		return;
+	}
+
 	logger.log("");
 	logger.info("Datrix Migration Tool");
 	logger.log("");

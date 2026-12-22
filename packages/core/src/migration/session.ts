@@ -36,8 +36,15 @@ import { ForgeSchemaDiffer } from "./differ";
 import { ForgeMigrationGenerator } from "./generator";
 import { ForgeMigrationHistory } from "./history";
 import { ForgeMigrationRunner } from "./runner";
-import { assignIds } from "../schema/id";
+import { assignIds, getSchemaIdKind, normalizeIdValue } from "../schema/id";
+import type { IdValue } from "../types/core/entry";
 import { assertMigrationSupport } from "./compatibility";
+import {
+	DataConflict,
+	DataConflictAction,
+	applyConflictResolutions,
+	findDataConflict,
+} from "./data-conflicts";
 import { getFieldReference, getIndexName } from "./structure";
 import {
 	IdTypeChange,
@@ -131,6 +138,7 @@ export class MigrationSession {
 	private differences: SchemaDiff[] = [];
 	private _ambiguous: AmbiguousChange[] = [];
 	private _idTypeChange: IdTypeChange | null = null;
+	private conflictResolutions: Map<string, IdValue | null> = new Map();
 	private initialized = false;
 
 	constructor(datrix: IDatrix) {
@@ -1108,6 +1116,124 @@ export class MigrationSession {
 	}
 
 	/**
+	 * Find schema changes the existing rows do not allow, e.g. a required
+	 * relation added to a table that already has rows. Read-only.
+	 *
+	 * Call it once ambiguous changes are resolved. Conflicts already resolved
+	 * with `resolveDataConflict()` are left out; `apply()` refuses to start
+	 * while any other remains. Always empty on databases without foreign keys.
+	 */
+	async findDataConflicts(): Promise<readonly DataConflict[]> {
+		if (this.hasUnresolvedAmbiguous()) {
+			throw new MigrationSystemError(
+				"Cannot check existing data with unresolved ambiguous changes",
+				"MIGRATION_ERROR",
+			);
+		}
+
+		const foreignKeys = this.adapter.inspector?.foreignKeys;
+		if (!foreignKeys) return [];
+
+		const conflicts: DataConflict[] = [];
+		for (const diff of this.differences) {
+			if (diff.type !== "fieldAdded" && diff.type !== "fieldModified") {
+				continue;
+			}
+			const newDefinition =
+				diff.type === "fieldAdded" ? diff.definition : diff.newDefinition;
+			const references = getFieldReference(newDefinition);
+			if (
+				!references ||
+				this.conflictResolutions.has(`${diff.tableName}.${diff.fieldName}`)
+			) {
+				continue;
+			}
+
+			const target = this.currentTableName(references.table);
+			const conflict = await findDataConflict(foreignKeys, {
+				tableName: diff.tableName,
+				column: diff.fieldName,
+				...(diff.type === "fieldModified" && {
+					oldDefinition: diff.oldDefinition,
+				}),
+				newDefinition,
+				schema: this.findSchemaByTable(diff.tableName),
+				currentTarget: (await this.adapter.tableExists(target)) ? target : null,
+			});
+			if (conflict) conflicts.push(conflict);
+		}
+		return conflicts;
+	}
+
+	/**
+	 * Decide what happens to the rows of a data conflict. The rows are changed
+	 * by `apply()`, together with the column.
+	 *
+	 * @param recordId - For `assign`: id of an existing record in the
+	 *   conflict's target table
+	 */
+	async resolveDataConflict(
+		conflict: DataConflict,
+		action: "set_null",
+	): Promise<void>;
+	async resolveDataConflict(
+		conflict: DataConflict,
+		action: "assign",
+		recordId: IdValue,
+	): Promise<void>;
+	async resolveDataConflict(
+		conflict: DataConflict,
+		action: DataConflictAction,
+		recordId?: IdValue,
+	): Promise<void> {
+		if (!conflict.possibleActions.includes(action)) {
+			throw new MigrationSystemError(
+				`Invalid action '${action}' for data conflict '${conflict.id}'`,
+				"MIGRATION_ERROR",
+			);
+		}
+		if (action === "set_null") {
+			this.conflictResolutions.set(conflict.id, null);
+			return;
+		}
+
+		const targetSchema = this.findSchemaByTable(conflict.targetTable);
+		const id = targetSchema
+			? normalizeIdValue(recordId, getSchemaIdKind(targetSchema))
+			: undefined;
+		const found =
+			id !== undefined &&
+			(await this.adapter.inspector!.foreignKeys!.findRows(
+				this.currentTableName(conflict.targetTable),
+				{ kind: "id", id },
+				1,
+			));
+		if (id === undefined || !found || found.count === 0) {
+			throw new MigrationSystemError(
+				`'${conflict.targetTable}' has no record with id '${recordId}'`,
+				"VALIDATION_ERROR",
+			);
+		}
+		this.conflictResolutions.set(conflict.id, id);
+	}
+
+	private findSchemaByTable(tableName: string): SchemaDefinition | undefined {
+		return [...this.currentSchemas.values()].find(
+			(schema) => (schema.tableName ?? schema.name) === tableName,
+		);
+	}
+
+	/** Name a table has right now, before a pending rename */
+	private currentTableName(tableName: string): string {
+		for (const diff of this.differences) {
+			if (diff.type === "tableRenamed" && diff.to === tableName) {
+				return diff.from;
+			}
+		}
+		return tableName;
+	}
+
+	/**
 	 * Apply resolution - update differences based on chosen action
 	 */
 	private applyResolution(
@@ -1417,7 +1543,10 @@ export class MigrationSession {
 			);
 		}
 
-		const operations = this.generator.generateOperations(this.differences);
+		const operations = applyConflictResolutions(
+			this.generator.generateOperations(this.differences),
+			this.conflictResolutions,
+		);
 
 		return {
 			tablesToCreate: this.tablesToCreate,
@@ -1450,6 +1579,16 @@ export class MigrationSession {
 			return [];
 		}
 
+		const conflicts = await this.findDataConflicts();
+		if (conflicts.length > 0) {
+			throw new MigrationSystemError(
+				`Existing data does not allow this migration, nothing was changed. ` +
+					conflicts.map((c) => `${c.tableName}: ${c.message}`).join(". ") +
+					`. Run "datrix migrate" interactively to resolve, or correct the rows first.`,
+				"MIGRATION_ERROR",
+			);
+		}
+
 		// Generate migration
 		const baseMigration = this.generator.generate(this.differences, {
 			name: `migration_${Date.now()}`,
@@ -1459,7 +1598,10 @@ export class MigrationSession {
 
 		// Inject data transfer operations for resolved migrate_to_junction / migrate_first
 		const enrichedOperations = this.injectDataTransferOperations(
-			baseMigration.operations,
+			applyConflictResolutions(
+				baseMigration.operations,
+				this.conflictResolutions,
+			),
 		);
 
 		const migration: Migration = {

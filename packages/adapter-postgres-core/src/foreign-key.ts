@@ -22,3 +22,20 @@ export function buildForeignKeyClause(
 		: "";
 	return `FOREIGN KEY (${col}) REFERENCES ${refTable} (${refCol})${onDelete}${onUpdate}`;
 }
+
+/**
+ * Condition on table alias `t`: the foreign key points at a missing record
+ * (or, with `includeEmpty`, is NULL).
+ */
+export function buildUnmatchedCondition(
+	translator: PostgresQueryTranslator,
+	column: string,
+	references: ForeignKeyReference,
+	includeEmpty: boolean,
+): string {
+	const col = translator.escapeIdentifier(column);
+	const refTable = translator.escapeIdentifier(references.table);
+	const refCol = translator.escapeIdentifier(references.column ?? "id");
+	const missing = `NOT EXISTS (SELECT 1 FROM ${refTable} r WHERE r.${refCol} = t.${col})`;
+	return includeEmpty ? missing : `t.${col} IS NOT NULL AND ${missing}`;
+}

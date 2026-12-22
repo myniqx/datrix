@@ -11,6 +11,7 @@ import { QueryObject, WhereClause } from "../core/query-builder";
 import {
 	FieldDefinition,
 	DatrixEntry,
+	ForeignKeyReference,
 	IndexDefinition,
 	ISchemaRegistry,
 	SchemaDefinition,
@@ -166,13 +167,97 @@ export type AlterOperation =
 	/** Record an index in `_datrix` only — the physical index is untouched */
 	| { readonly type: "addMetaIndex"; readonly index: IndexDefinition }
 	/** Forget an index in `_datrix` only — the physical index is untouched */
-	| { readonly type: "dropMetaIndex"; readonly indexName: string };
+	| { readonly type: "dropMetaIndex"; readonly indexName: string }
+	/**
+	 * Write `value` into every row whose foreign key points at a missing
+	 * record, plus the NULL ones with `includeEmpty`. Must run while the column
+	 * has no constraint. No-op on adapters without native foreign keys.
+	 */
+	| {
+			readonly type: "fillForeignKey";
+			readonly column: string;
+			readonly references: ForeignKeyReference;
+			readonly value: IdValue | null;
+			readonly includeEmpty: boolean;
+	  };
 
 /**
  * Connection state
  */
 export type ConnectionState =
 	"disconnected" | "connecting" | "connected" | "error";
+
+/**
+ * Index as it physically exists in the database
+ */
+export interface PhysicalIndex {
+	readonly name: string;
+	readonly fields: readonly string[];
+	readonly unique: boolean;
+}
+
+/**
+ * Foreign key constraint as it physically exists in the database.
+ * An absent action means the database default (NO ACTION).
+ */
+export interface PhysicalForeignKey {
+	readonly name: string;
+	readonly column: string;
+	readonly references: {
+		readonly table: string;
+		readonly column: string;
+		readonly onDelete?: string | undefined;
+		readonly onUpdate?: string | undefined;
+	};
+}
+
+/**
+ * Selects rows by the state of a column
+ */
+export type RowFilter =
+	| { readonly kind: "all" }
+	| { readonly kind: "id"; readonly id: IdValue }
+	| { readonly kind: "null"; readonly column: string }
+	| { readonly kind: "notNull"; readonly column: string }
+	/** The foreign key points at a missing record */
+	| {
+			readonly kind: "orphan";
+			readonly column: string;
+			readonly references: ForeignKeyReference;
+	  };
+
+/**
+ * Number of matching rows and a few of their ids
+ */
+export interface RowSummary {
+	readonly count: number;
+	readonly sampleIds: readonly IdValue[];
+}
+
+/**
+ * Reads the real database structure, as opposed to `getTableSchema`, which
+ * returns what `_datrix` recorded. Used by the data check `datrix migrate` runs before changing anything.
+ */
+export interface StructureInspector {
+	/**
+	 * Plain column indexes of a table. Primary keys and partial/expression
+	 * indexes are excluded.
+	 */
+	getIndexes(tableName: string): Promise<readonly PhysicalIndex[]>;
+
+	/** Column names of a table. Absent when the storage has no fixed columns */
+	getColumns?(tableName: string): Promise<readonly string[]>;
+
+	/** Absent when the database has no native foreign keys */
+	readonly foreignKeys?: {
+		list(tableName: string): Promise<readonly PhysicalForeignKey[]>;
+		findRows(
+			tableName: string,
+			filter: RowFilter,
+			sampleSize: number,
+		): Promise<RowSummary>;
+	};
+}
 
 /**
  * Database adapter interface
@@ -194,7 +279,8 @@ export interface DatabaseAdapter<TConfig = object>
 	 *
 	 * - absent: up to 0.3.1
 	 * - 2: index changes are recorded in `_datrix`, foreign keys follow column
-	 *   changes
+	 *   changes, `addMetaIndex` / `dropMetaIndex` / `setForeignKey` /
+	 *   `fillForeignKey` are handled (or ignored without foreign keys)
 	 */
 	readonly migrationLevel?: number;
 
@@ -211,6 +297,8 @@ export interface DatabaseAdapter<TConfig = object>
 	getTables(): Promise<readonly string[]>;
 	getTableSchema(tableName: string): Promise<SchemaDefinition | null>;
 	tableExists(tableName: string): Promise<boolean>;
+	/** Absent when the storage has no physical indexes or constraints */
+	readonly inspector?: StructureInspector;
 
 	// Export / Import
 	exportData(writer: ExportWriter): Promise<void>;

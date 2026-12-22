@@ -19,6 +19,7 @@ import {
 	GroupCountData,
 	QueryMetadata,
 	QueryResult,
+	StructureInspector,
 	Transaction,
 } from "@datrix/core";
 import {
@@ -53,7 +54,8 @@ import { PgClient } from "./pg-client";
 import { PostgresExporter } from "./export-import/exporter";
 import { PostgresImporter } from "./export-import/importer";
 import { ExportWriter, ImportReader } from "@datrix/core";
-import { buildForeignKeyClause } from "./foreign-key";
+import { buildForeignKeyClause, buildUnmatchedCondition } from "./foreign-key";
+import { PostgresInspector } from "./inspector";
 import { convertRowTypes, schemaNeedsConversion } from "./type-conversion";
 
 /**
@@ -74,6 +76,10 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 
 	constructor(config: PostgresCoreConfig) {
 		this.config = config;
+	}
+
+	get inspector(): StructureInspector {
+		return new PostgresInspector(this.config.runner, this.getTranslator());
 	}
 
 	/**
@@ -673,6 +679,15 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 						const toColumn = this.getTranslator().escapeIdentifier(op.to);
 						statements.push(
 							`ALTER TABLE ${escapedTable} RENAME COLUMN ${fromColumn} TO ${toColumn}`,
+						);
+						break;
+					}
+
+					case "fillForeignKey": {
+						const translator = this.getTranslator();
+						await queryRunner.query(
+							`UPDATE ${escapedTable} t SET ${translator.escapeIdentifier(op.column)} = $1 WHERE ${buildUnmatchedCondition(translator, op.column, op.references, op.includeEmpty)}`,
+							[op.value],
 						);
 						break;
 					}
