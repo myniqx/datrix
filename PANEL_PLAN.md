@@ -1,6 +1,6 @@
 # `datrix panel` — plan
 
-Status: phases 1 and 2 are done, phase 3 is next. Nothing is released yet.
+Status: phases 1 to 3 are done, phase 4 is next. Nothing is released yet.
 
 A local web panel started from the CLI. It reads `datrix.config.ts`, connects to
 whatever database the config points at, and lets the developer browse and edit
@@ -146,7 +146,7 @@ Each phase ends with passing tests and something usable.
    app shell with the schema list and connection info.
 2. **Read** (done) — table view with paging, sorting, filters and column selection;
    record detail with relations; system tables.
-3. **Write** — create, edit and delete forms, field components, relation picker,
+3. **Write** (done) — create, edit and delete forms, field components, relation picker,
    server errors shown on fields.
 4. **Migrate and doctor** — plan view, questions, data conflicts, apply; issue
    list and fix. First release.
@@ -250,6 +250,14 @@ Known and not fixed:
   MySQL and json.
 - core: `{ hasOneRelation: null }` looks for the foreign key in the wrong table.
   The panel does not offer that filter.
+- MongoDB: `unique: true` on a field creates no unique index, duplicates are
+  accepted. Only unique entries in the `indexes` of a schema are enforced.
+- core: the first relation that needs a foreign key column defines it. When a
+  hasMany is processed before the required belongsTo on the other side, the
+  column is nullable with `setNull` instead of required with `cascade`. The
+  delete dialog shows what the column really does.
+- core: `disconnect` on hasOne and hasMany clears the foreign key of the given
+  records even if they belong to another record by now.
 - core: tables whose foreign keys form a circle cannot be created on SQL
   databases. A schema with both a single and a multiple `file` field is enough
   (it points to media and media points back). Relevant for phase 4.
@@ -269,6 +277,57 @@ cold disk is slower):
 
 An exact count is therefore kept, but it takes up to several hundred times as
 long as the page itself, which is why nothing waits for it.
+
+### Notes from phase 3
+
+Where things are, in `packages/panel/web/src`:
+
+- `lib/form.ts` — the form without React: a `Draft` per field, `formData` (what
+  is sent), `changedFields`, hints from the schema. `lib/form-errors.ts` — which
+  field an error belongs to, including unique violations, which every database
+  words differently. `lib/picker.ts` — search for a relation. `lib/delete.ts` —
+  effects of deleting. Tested in `tests/form.test.ts`.
+- `components/form/` — `record-form.tsx` (saving, errors, warning before
+  leaving), `field-row.tsx`, `value-control.tsx` (inputs by type),
+  `relation-control.tsx`, `record-picker.tsx`.
+- `components/records/delete-dialog.tsx`, `pages/record-form.tsx`
+  (`/data/$model/new` and `/data/$model/$id/edit`).
+- Server: `relation.writable`, `relation.unlinkable` and `referencedBy` in
+  `meta.schemas`.
+
+For phase 4:
+
+- `components/ui/alert-dialog.tsx` is the confirmation to use; the delete dialog
+  shows how the database is named. `toFormErrors(error, schema, []).form` turns
+  any error into text.
+- `refreshRecords(client)` reloads all records; call it after a migration or a
+  fix as well. The schemas are cached forever (`lib/queries.ts`).
+- `Button` has `type="button"` by default, submit buttons need `type="submit"`.
+
+Decisions:
+
+- **Not set, null, empty:** three different drafts. "Not set" is not sent and
+  exists only for new records. What cannot be typed is in the menu of the field.
+  Removing all text goes back to no value if there was none before; otherwise it
+  is an empty text, or null for other types.
+- **Hints never block saving.** A hook may still fill in a required field, so
+  only text that is no value at all (half a date, broken JSON) stops the form.
+- **Links** of hasMany and manyToMany are sent as `connect` / `disconnect` only,
+  never `set`. Existing links are loaded page by page.
+- A link that the other record requires cannot be removed here, only moved.
+- Relations stored in a system table (`writable: false`) are not in the form, and
+  neither is a foreign key column next to its relation.
+- `allowedTypes` and `maxSize` of a file field limit what the picker offers. Core
+  does not check them.
+- The delete dialog counts direct references only; cascades of cascades are
+  mentioned but not counted.
+
+Deviation: the JSON editor is a text area with live validation and formatting,
+not a code editor component, which would add several hundred kB.
+
+Checked by hand-written browser scripts (not in the repository) on json,
+PostgreSQL 17, MySQL 8.0 and MongoDB 8, with integer and UUID ids. There is
+still no automated browser test.
 
 ### Release checklist
 
