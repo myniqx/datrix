@@ -1,5 +1,15 @@
 # @datrix/core
 
+## 0.3.2
+
+### Patch Changes
+
+- **Fixed:** index changes and relations on existing tables. The differ now detects changed foreign key references and drops an index before recreating it; adapters record index changes and maintain the constraint (requires `@datrix/adapter-*` 0.3.2).
+- **Fixed:** changing the model of a relation with `drop_and_recreate` kept the old column values; renaming a table used the model name instead of `tableName`; a failed rollback hid the original migration error.
+- Added `MigrationSession.findDataConflicts()` / `resolveDataConflict()`: finds rows that do not fit a new or changed relation before anything is changed. `apply()` (and `migration.auto`) throws while a conflict is unresolved.
+- Added `diagnose(datrix)` and `fixIssues(issues, options)`, the API behind `datrix doctor`: compare columns, indexes and foreign keys with the structure recorded in `_datrix`.
+- Adapter contract: added `migrationLevel`, the optional `inspector`, and the `addMetaIndex`, `dropMetaIndex`, `setForeignKey` and `fillForeignKey` alter operations. `beginMigrate()` and `diagnose()` refuse adapters below level 2; queries still work.
+
 ## 0.3.1
 
 ### Patch Changes

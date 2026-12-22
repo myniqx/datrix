@@ -8,6 +8,39 @@ order: 7
 
 All `@datrix/*` packages are released together and, since 0.3.0, share one version number. Install matching versions; each package requires `@datrix/core` of the same minor version or newer.
 
+## 0.3.2
+
+_2026-12-22_
+
+Fixes index and relation changes on tables that already exist, and adds tools to find and repair what earlier versions left behind.
+
+### Upgrading
+
+1. Update **all** `@datrix/*` packages together. Core refuses to migrate with an older adapter; queries keep working.
+2. Run [`datrix doctor`](/docs/cli#datrix-doctor), then `datrix doctor --fix` if it finds problems.
+3. Run `datrix migrate`. A relation change that was recorded but never reached the database can now show up as a question about existing rows.
+
+### Fixed
+
+- **Index changes on existing tables were not recorded.** The index was created or dropped, but `_datrix` kept the old list, so the next `datrix migrate` repeated the change and could fail with `relation "idx_..." already exists`. All adapters were affected.
+- **Relations added to an existing table had no foreign key** on PostgreSQL and MySQL / MariaDB. Changes to `onDelete`, `onUpdate` or the target model did not reach the constraint either.
+- Changing the model of a relation with "drop and recreate" kept the old column values.
+- Making an index unique failed because the new index was created before the old one was dropped.
+- Renaming a table with an explicit `tableName`, and dropping an index after a table rename.
+- A failed migration reports the original error instead of the rollback error.
+
+### cli
+
+- **New: [`datrix doctor`](/docs/cli#datrix-doctor)** compares columns, indexes and foreign keys in the database with Datrix's records, and repairs them with `--fix`.
+- **`datrix migrate` checks existing rows** before changing anything. A required relation on a table with rows, or foreign keys pointing at missing records, become a question instead of a database error halfway. See [Existing data that does not fit](/docs/cli#existing-data-that-does-not-fit).
+- **New: `--resolve` and `--dry-run --json`** answer these questions without a terminal. See [Answering without a terminal](/docs/cli#answering-without-a-terminal).
+
+### core
+
+- `session.findDataConflicts()` and `session.resolveDataConflict()`; `apply()`, and `migration.auto` with it, stops before changing anything while a conflict is unresolved.
+- `diagnose()` and `fixIssues()`, the API behind `datrix doctor`.
+- Custom adapters have to declare `migrationLevel: 2` once they record index changes and maintain foreign keys; without it, core refuses to migrate.
+
 ## 0.3.1
 
 _2026-11-22_

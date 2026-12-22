@@ -240,6 +240,20 @@ async insert(query: QueryObject): Promise<Result<...>> {
 4. **Handle Database Errors** - Translate database errors to Datrix errors
 5. **Connection Management** - Pool handling, reconnection, etc.
 
+### Migration Contract
+
+`adapter.migrationLevel` (literal in the adapter, never imported from core)
+states which migration contract an adapter implements; `beginMigrate()` and
+`diagnose()` refuse anything below `REQUIRED_MIGRATION_LEVEL`
+(`migration/compatibility.ts`). Raise both when core starts to depend on new
+adapter behavior in migrations: peer dependency ranges let an older adapter run
+with a newer core. Level 2 requires:
+
+- `addIndex` / `dropIndex` also update the index list in `_datrix`.
+- `addColumn` / `modifyColumn` create or replace the column's foreign key.
+- `addMetaIndex`, `dropMetaIndex`, `setForeignKey`, `fillForeignKey` are handled
+  (the last two are no-ops without native foreign keys).
+
 ### What Adapters SHOULD NOT Do
 
 1. ❌ Validate required fields (Executor does this)

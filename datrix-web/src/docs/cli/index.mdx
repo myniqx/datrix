@@ -28,9 +28,11 @@ datrix migrate --dry-run   # preview plan without applying
 datrix migrate --status    # show pending change counts only
 datrix migrate --verbose   # show field/index details in the plan
 datrix migrate --yes       # skip the confirmation prompt (New in 0.2.0)
+datrix migrate --yes --resolve "users.name->fullName=rename"   # answer a question up front (New in 0.3.2)
+datrix migrate --dry-run --json                                # print open questions and plan as JSON (New in 0.3.2)
 ```
 
-`--yes` is required for non-interactive environments (CI): without a TTY and without `--yes`, `migrate` fails immediately instead of hanging on the confirmation prompt. Ambiguous changes still require a TTY to resolve interactively, or `session.resolveAmbiguous()` in code.
+`--yes` is required for non-interactive environments (CI): without a TTY and without `--yes`, `migrate` fails immediately instead of hanging on the confirmation prompt. Questions a migration raises (ambiguous changes, existing data that does not fit) need an answer even with `--yes`; without a TTY, pass them with [`--resolve`](#answering-without-a-terminal).
 
 ### What happens
 
@@ -40,6 +42,9 @@ datrix migrate --yes       # skip the confirmation prompt (New in 0.2.0)
 	</Step>
 	<Step title="Diff schemas">
 		Diffs each schema against the live table structure
+	</Step>
+	<Step title="Ask">
+		Asks about ambiguous changes and about existing rows that do not fit
 	</Step>
 	<Step title="Print plan">
 		Color-coded: + create, - drop, ~ alter (if there are pending changes)
@@ -56,7 +61,7 @@ When a field is removed and a new one is added at the same time, Datrix cannot t
 ```
 Ambiguous changes detected:
 
-user.name->fullName
+users.name->fullName
   ⚠ Renaming will preserve data. Dropping will lose it.
 
   1. Rename column 'name' to 'fullName' (data preserved)
@@ -65,7 +70,78 @@ user.name->fullName
 Choose option (1-2):
 ```
 
-Call `session.resolveAmbiguous(id, type)` in code if you want to resolve programmatically instead of interactively.
+To answer without a prompt, use [`--resolve`](#answering-without-a-terminal), or `session.resolveAmbiguous(id, type)` in code.
+
+### Existing data that does not fit
+
+**New in 0.3.2.** Some changes are valid as a schema but not for the rows a table already holds. Before touching the database, `migrate` checks every relation that gets a new constraint or becomes required:
+
+- a **required relation** is added to a table that has rows, or an optional one with empty rows becomes required
+- the **target model**, `onDelete` or `onUpdate` changes while rows point at a record the target table does not have
+
+If rows do not fit, you choose how to correct them:
+
+```
+Existing data does not allow these changes:
+
+  orders.customerId: 'customerId' is required, but 100 row(s) (ids: 1, 2, 3, 4, 5, ...) would have no value
+
+orders.customerId
+
+  1. Use one existing 'customers' record for these 100 row(s)
+  2. Cancel the migration
+
+Choose option (1-2):
+```
+
+Optional relations can also be set to `NULL`. When rows need different values, cancel and do it in three steps: migrate the relation as optional, fill it in, then make it required.
+
+Without a TTY, pass the answer with [`--resolve`](#answering-without-a-terminal); otherwise `migrate` stops and changes nothing. In code, use `session.findDataConflicts()` and `session.resolveDataConflict(conflict, "set_null" | "assign", recordId)`; `session.apply()` refuses to start while a conflict is left. MongoDB and JSON have no foreign keys, so nothing is checked there.
+
+### Answering without a terminal
+
+**New in 0.3.2.** Scripts, CI jobs and coding agents can answer the same questions with `--resolve "<id>=<answer>"`, once per question. Quote the value: ids can contain `>`.
+
+```bash
+datrix migrate --yes \
+  --resolve "users.name->fullName=rename" \
+  --resolve "orders.customerId=assign:2"
+```
+
+`--dry-run --json` lists the open questions with their possible answers, ready to copy. It never prompts and changes nothing:
+
+```json
+{
+  "hasChanges": true,
+  "ready": false,
+  "idTypeChange": null,
+  "questions": [
+    {
+      "id": "orders.customerId",
+      "kind": "data_conflict",
+      "message": "'customerId' is required, but 2 row(s) (ids: 1, 2) would have no value",
+      "rows": { "count": 2, "sampleIds": [1, 2] },
+      "options": [
+        {
+          "resolve": "orders.customerId=assign:<id>",
+          "description": "Use one existing 'customers' record for these 2 row(s)"
+        }
+      ]
+    }
+  ],
+  "unusedAnswers": [],
+  "operations": [
+    { "type": "addColumn", "table": "orders", "column": "customerId" }
+  ]
+}
+```
+
+- **Repeat until `ready` is `true`.** Rows can only be checked once ambiguous changes are answered, so an answer can reveal a further question. `operations` is `null` until then.
+- **Missing or invalid answers** stop the migration before anything is changed; the error lists the possible answers.
+- **Answers no question asked for** are ignored with a warning, so the same command works on a database that is already migrated or has no affected rows.
+- **Empty `options`** means the rows have to be corrected by hand.
+
+In a terminal, `--resolve` also works; only the remaining questions are asked.
 
 ### Changing idType
 
@@ -123,6 +199,32 @@ export default defineConfig(() => ({
   },
 }))
 ```
+
+---
+
+## datrix doctor
+
+**New in 0.3.2.** `migrate` compares your schemas with the structure Datrix recorded in its `_datrix` table. If the database itself differs from those records (after a manual `ALTER TABLE`, or because of a bug in an older version), `migrate` cannot see it. `doctor` compares the records with the real database.
+
+```bash
+datrix doctor                        # report only, changes nothing
+datrix doctor --fix                  # repair the problems found
+datrix doctor --fix --null-orphans   # also clear foreign keys that point at missing records
+```
+
+| Check | Finds | `--fix` |
+| --- | --- | --- |
+| Column records | A column that exists but is not recorded, or the reverse (e.g. a migration that failed halfway on MySQL) | Records the column as the schema declares it, or removes the record |
+| Index records | An index that exists but is not recorded, or the reverse | Corrects the record; the index itself is not touched |
+| Foreign key constraints | A relation without a constraint, or with a different target / `onDelete` / `onUpdate` | Creates or replaces the constraint |
+
+- **Rows pointing at missing records** prevent a foreign key from being created. `doctor` lists their count and sample ids and leaves them alone. With `--null-orphans`, the column is set to `NULL` on those rows, only for optional `onDelete: "setNull"` relations. Other relations have to be corrected manually.
+- **Your own indexes and columns** (ones not declared in a schema) are never changed.
+- **Pending schema changes** are not problems; they stay with `datrix migrate`.
+- **Exit code** is `1` while unresolved problems are left, so `doctor` can be used in CI.
+- MongoDB has no native foreign keys, so only indexes are checked. The JSON adapter has nothing to check.
+
+**Coming from 0.3.1 or older?** Indexes and relations added to existing tables were not fully applied: `migrate` could stop with `relation "idx_..." already exists`, and the foreign key was missing. Update all `@datrix/*` packages, then run `datrix doctor`.
 
 ---
 

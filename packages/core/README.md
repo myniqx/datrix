@@ -348,13 +348,27 @@ Direct API use is possible but not the intended workflow:
 ```typescript
 const session = await datrix.beginMigrate()
 
-if (session.hasAmbiguous) {
-  // Resolve rename vs. drop+add for each ambiguous change
-  session.resolveAmbiguous("user.name->lastname", "rename")
+// Rename vs. drop+add and similar decisions
+for (const change of session.ambiguous) {
+  session.resolveAmbiguous(change.id, change.possibleActions[0].type)
+}
+
+// Existing rows that do not fit a new relation
+for (const conflict of await session.findDataConflicts()) {
+  // "set_null", or "assign" with the id of an existing record;
+  // conflict.possibleActions lists what is allowed
+  await session.resolveDataConflict(conflict, "assign", 2)
 }
 
 await session.apply()
 ```
+
+`apply()` throws before changing anything while one of these is unresolved.
+`beginMigrate()` and `diagnose()` refuse `@datrix/adapter-*` packages older than
+0.3.2, which do not apply index and foreign key changes completely.
+
+`diagnose(datrix)` and `fixIssues(issues)` are the API behind `datrix doctor`:
+they compare the real database structure with the one recorded in `_datrix`.
 
 Changing `idType` on existing data is reported separately as
 `session.idTypeChange` (`{ from, to }`) and applied with

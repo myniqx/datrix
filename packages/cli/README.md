@@ -16,6 +16,19 @@ datrix <command> [options]
 
 ## Commands
 
+### `doctor`
+
+Compares the real database structure (columns, indexes, foreign keys) with what Datrix recorded in `_datrix`. Reports only, unless `--fix` is given.
+
+```bash
+datrix doctor
+datrix doctor --fix                  # Repair the problems found
+datrix doctor --fix --null-orphans   # Also set foreign keys pointing at missing records to NULL
+                                     # (optional onDelete: "setNull" relations only)
+```
+
+Exits with `1` while unresolved problems are left.
+
 ### `migrate`
 
 Runs pending database migrations based on your current schema definitions.
@@ -25,6 +38,8 @@ datrix migrate
 datrix migrate --dry-run   # Preview what would be applied without executing
 datrix migrate --status    # Show current migration status
 datrix migrate --yes       # Skip the confirmation prompt
+datrix migrate --dry-run --json   # Open questions, possible answers and plan as JSON
+datrix migrate --yes --resolve "users.name->fullName=rename" --resolve "orders.customerId=assign:2"
 ```
 
 | Option | Description |
@@ -32,6 +47,12 @@ datrix migrate --yes       # Skip the confirmation prompt
 | `--dry-run` | Show what would be done without applying changes |
 | `--status` | Display pending and applied migrations |
 | `--yes` | Apply without asking (required when stdin is not a TTY) |
+| `--resolve "<id>=<answer>"` | Answer a question up front instead of being asked. Repeatable |
+| `--json` | With `--dry-run`: print open questions, their possible answers and the plan as JSON |
+
+#### Questions
+
+`migrate` asks when a change is ambiguous (rename or drop + add) and when existing rows do not fit it (a required relation added to a table with rows, or foreign keys pointing at records the target table does not have). Without a terminal, answer with `--resolve`; `--dry-run --json` lists the exact values. An answer can reveal a further question, so repeat until `ready` is `true`. While an answer is missing or invalid, nothing is changed.
 
 #### Changing `idType`
 

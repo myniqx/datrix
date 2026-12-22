@@ -1,5 +1,14 @@
 # @datrix/cli
 
+## 0.3.2
+
+### Patch Changes
+
+- Added `datrix doctor`: finds columns, indexes and foreign keys that differ from the records in `_datrix`. `--fix` repairs them, `--null-orphans` also clears foreign keys pointing at missing records. Exits with `1` while problems are left.
+- `datrix migrate` checks existing rows before changing anything and asks how to correct the ones that do not fit (`NULL`, one existing record, or cancel).
+- Added `--resolve "<id>=<answer>"` (repeatable) to answer migration questions without a terminal, and `--dry-run --json` to list them with their possible answers.
+- `migrate` points to `datrix doctor` when the database does not match Datrix's records.
+
 ## 0.3.1
 
 ### Patch Changes

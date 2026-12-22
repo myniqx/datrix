@@ -1,5 +1,15 @@
 # @datrix/adapter-postgres
 
+## 0.3.2
+
+### Patch Changes
+
+- **Fixed:** index changes on existing tables are now recorded in `_datrix`. Before, every following migration repeated them. This could fail with `relation "idx_..." already exists`.
+- **Fixed:** relations added to an existing table now get their `FOREIGN KEY` constraint, and changes to `onDelete`, `onUpdate` or the target model replace it.
+- Generated index names are kept when a table is renamed, so the index can still be dropped later.
+- Added `inspector` (real columns, indexes and foreign keys) for `datrix doctor` and the data check of `datrix migrate`.
+- Declares `migrationLevel: 2`; `@datrix/core` 0.3.2 refuses to migrate with older versions of this package.
+
 ## 0.3.1
 
 ### Patch Changes

@@ -46,6 +46,9 @@ npx datrix migrate --dry-run
 | Flag | Description |
 |------|-------------|
 | `--dry-run` | Preview changes without applying |
+| `--yes` | Apply without the confirmation prompt (required without a terminal) |
+| `--resolve "<id>=<answer>"` | Answer a question up front, see [Answering without a terminal](/docs/cli#answering-without-a-terminal) |
+| `--dry-run --json` | Print open questions and the plan as JSON |
 | `--verbose` | Show field-level details in the plan |
 | `--config <path>` | Path to config file (default: `./datrix.config.ts`) |
 
@@ -57,11 +60,15 @@ When Datrix detects a change that could be interpreted as either a rename or a d
 ```
 Ambiguous changes detected:
 
-user.name → user.fullName
+users.name->fullName
+
   1. Rename column (preserves data)
   2. Drop and add (loses data)
 
 Choose option (1-2):
 ```
+
+Datrix also asks before applying a change that rows already in the table do not fit, such as a
+required relation added to a table with rows. See [Existing data that does not fit](/docs/cli#existing-data-that-does-not-fit).
 
 For full migration details — programmatic usage, rollbacks, and advanced options — see [CLI](/docs/cli).

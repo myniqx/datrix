@@ -452,10 +452,19 @@ is possible but not the intended workflow — prefer the CLI for migrations.
 ```typescript
 const session = await datrix.beginMigrate()
 
-if (session.hasAmbiguous) {
-  session.resolveAmbiguous("user.name->lastname", "rename")
+for (const change of session.ambiguous) {
+  session.resolveAmbiguous(change.id, change.possibleActions[0].type)
+}
+
+for (const conflict of await session.findDataConflicts()) {
+  // "set_null", or "assign" with the id of an existing record;
+  // conflict.possibleActions lists what is allowed
+  await session.resolveDataConflict(conflict, "assign", 2)
 }
 
 const plan = session.getPlan()
 await session.apply()
 ```
+
+`apply()` throws before changing anything while an ambiguous change or a
+[data conflict](/docs/cli#existing-data-that-does-not-fit) is unresolved.

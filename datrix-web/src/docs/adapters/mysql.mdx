@@ -74,7 +74,7 @@ Two strategies are selected automatically based on query depth and complexity:
 
 Migration operations map to native SQL DDL (`CREATE TABLE`, `ALTER TABLE`, `CREATE INDEX`, etc.).
 
-**DDL rollback warning:** DDL statements trigger implicit commits in both MySQL and MariaDB. If a migration contains DDL operations and fails partway, the structural changes already executed cannot be rolled back. This is a MySQL/MariaDB limitation, not a Datrix limitation.
+**DDL rollback warning:** DDL statements trigger implicit commits in both MySQL and MariaDB. If a migration contains DDL operations and fails partway, the structural changes already executed cannot be rolled back. This is a MySQL/MariaDB limitation, not a Datrix limitation. [`datrix doctor`](/docs/cli#datrix-doctor) finds and repairs columns, indexes and foreign keys such a migration left behind.
 
 ---
 

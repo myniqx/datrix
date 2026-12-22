@@ -63,7 +63,7 @@ Migration operations map strictly to native SQL DDL commands (`CREATE TABLE`, `A
 
 **Warning on Rollbacks:** DDL statements (`CREATE TABLE`, `ALTER TABLE`, etc.) trigger **implicit commits** in both MySQL and MariaDB. This means if a migration contains DDL and DML operations and fails halfway, the structural changes cannot be rolled back via the transaction. This is a fundamental MySQL/MariaDB behavior, not a limitation of the adapter.
 
-To make this visible, `Transaction.rollback()` still performs the rollback but **throws a `DatrixAdapterError`** when DDL statements were executed inside the transaction — the error states that the rollback is partial and the database may be left half-migrated. Savepoints are equally destroyed by implicit commits.
+To make this visible, `Transaction.rollback()` still performs the rollback but **throws a `DatrixAdapterError`** when DDL statements were executed inside the transaction — the error states that the rollback is partial and the database may be left half-migrated. Savepoints are equally destroyed by implicit commits. `datrix doctor` finds and repairs columns, indexes and foreign keys such a migration left behind.
 
 ## Populate Strategies
 

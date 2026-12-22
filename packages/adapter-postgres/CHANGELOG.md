@@ -1,5 +1,11 @@
 # @datrix/adapter-postgres
 
+## 0.3.2
+
+### Patch Changes
+
+- Updated dependencies: `@datrix/adapter-postgres-core` 0.3.2 fixes index and foreign key changes on existing tables.
+
 ## 0.3.1
 
 ### Patch Changes

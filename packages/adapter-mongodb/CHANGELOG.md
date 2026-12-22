@@ -1,5 +1,14 @@
 # @datrix/adapter-mongodb
 
+## 0.3.2
+
+### Patch Changes
+
+- **Fixed:** index changes on existing tables are now recorded in `_datrix`. Before, every following migration repeated them.
+- `dropIndex` tolerates an index that is already gone; generated index names are kept when a collection is renamed.
+- Added `inspector` (real indexes) for `datrix doctor`.
+- Declares `migrationLevel: 2`; `@datrix/core` 0.3.2 refuses to migrate with older versions of this package.
+
 ## 0.3.1
 
 ### Patch Changes
