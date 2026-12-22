@@ -189,3 +189,15 @@ describe("parseArgs — repeatable --resolve", () => {
 		expect(() => parseArgs(["migrate", "--resolve"])).toThrow(CLIError);
 	});
 });
+
+describe("parseArgs — panel", () => {
+	it("reads --port as a value and --no-open as a flag", () => {
+		const parsed = parseArgs(["panel", "--port", "5000", "--no-open"]);
+		expect(parsed.command).toBe("panel");
+		expect(parsed.options).toEqual({ port: "5000", "no-open": true });
+	});
+
+	it("requires a value for --port", () => {
+		expect(() => parseArgs(["panel", "--port", "--no-open"])).toThrow(CLIError);
+	});
+});

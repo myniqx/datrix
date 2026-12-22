@@ -2,8 +2,8 @@
  * Command-line argument parser
  *
  * Whitelist-based option parsing:
- * - Value-required options (`--config`, `--output`, `--resume`, `--resolve`)
- *   always consume the next token, or take `--opt=value` syntax. `--resolve`
+ * - Value-required options (`--config`, `--output`, `--port`, `--resume`,
+ *   `--resolve`) always consume the next token, or take `--opt=value` syntax. `--resolve`
  *   may be repeated.
  * - Optional-value options (`--agree`, `--pack-files`) consume the next token
  *   only when it matches the option's expected value set/format.
@@ -20,6 +20,7 @@ import { CLIError } from "../types";
 const VALUE_REQUIRED_OPTIONS: ReadonlySet<string> = new Set([
 	"config",
 	"output",
+	"port",
 	"resume",
 	"resolve",
 ]);

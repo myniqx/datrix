@@ -62,6 +62,16 @@ export interface DoctorCommandOptions extends BaseCommandOptions {
 }
 
 /**
+ * Panel command options
+ */
+export interface PanelCommandOptions extends BaseCommandOptions {
+	/** 0 picks a free port; without it the panel uses its default */
+	readonly port?: number | undefined;
+	/** Open the browser (default: true) */
+	readonly open?: boolean | undefined;
+}
+
+/**
  * Generate command options
  */
 export interface GenerateCommandOptions extends BaseCommandOptions {

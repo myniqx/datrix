@@ -20,6 +20,7 @@ import { CLI_VERSION } from "./utils/version";
 import { loadConfig } from "./utils/config-loader";
 import { migrateCommand, displayMigrationStatus } from "./commands/migrate";
 import { doctorCommand } from "./commands/doctor";
+import { loadPanel, panelCommand, parsePort } from "./commands/panel";
 import { generateCommand, isValidGenerateType } from "./commands/generate";
 import { exportCommand } from "./commands/export";
 import { importCommand } from "./commands/import";
@@ -55,6 +56,13 @@ ${bold("COMMANDS")}
       --null-orphans              With --fix: set foreign keys that point at
                                   missing records to NULL (onDelete: "setNull"
                                   relations only)
+
+  ${cyan("panel")}                         Browse and edit data in a local web panel.
+                                  Needs the @datrix/panel package
+    ${bold("Options:")}
+      --port <n>                  Port to listen on (default: first free port
+                                  from 4680, 0 picks any free port)
+      --no-open                   Do not open the browser
 
   ${cyan("generate schema <Name>")}        Generate schema template file
     ${bold("Options:")}
@@ -108,6 +116,7 @@ ${bold("EXAMPLES")}
   datrix migrate --yes --resolve "users.name->fullName=rename"
   datrix doctor                    # Check the database, change nothing
   datrix doctor --fix              # Repair what can be repaired
+  datrix panel                     # Open the web panel
   datrix generate schema User      # Generate User schema template
   datrix generate types            # Generate TypeScript types from schemas
   datrix export --include-files --output ./backup
@@ -173,6 +182,23 @@ async function runCommand(
 				nullOrphans: Boolean(args.options["null-orphans"]),
 			};
 			return (await doctorCommand(datrix, doctorOptions)) ? 0 : 1;
+		}
+
+		case "panel": {
+			const configPath = getConfigPath(args.options);
+			const port = args.options["port"];
+			const panelOptions = {
+				port: typeof port === "string" ? parsePort(port) : undefined,
+				open: !args.options["no-open"],
+			};
+
+			// Before connecting: a missing package is reported right away
+			const panel = await loadPanel(configPath);
+			const datrix = await loadConfig(configPath);
+			ref.datrix = datrix;
+
+			await panelCommand(panel, datrix, panelOptions);
+			return 0;
 		}
 
 		case "generate": {
