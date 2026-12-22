@@ -35,6 +35,9 @@
 		},
 		"packages/cli": {
 			"entry": ["src/index.ts"]
+		},
+		"packages/panel": {
+			"entry": ["src/index.ts", "web/src/main.tsx"]
 		}
 	}
 }

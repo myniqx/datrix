@@ -33,6 +33,7 @@ export default defineConfig({
 			"packages/core/**/*.test.ts",
 			"packages/cli/tests/**/*.test.ts",
 			"packages/adapter-postgres-core/tests/**/*.test.ts",
+			"packages/panel/tests/**/*.test.ts",
 		],
 		pool: "forks",
 	},

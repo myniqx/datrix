@@ -59,6 +59,7 @@
 	},
 	"devDependencies": {
 		"@datrix/core": "workspace:*",
+		"@datrix/panel": "workspace:*",
 		"@types/adm-zip": "^0.5.8",
 		"@types/archiver": "^7.0.0",
 		"@types/node": "^22.20.1",
