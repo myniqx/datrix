@@ -47,6 +47,7 @@ export function Button({
 	asChild = false,
 	loading = false,
 	disabled,
+	type = "button",
 	children,
 	...props
 }: ButtonProps) {
@@ -54,6 +55,8 @@ export function Button({
 	return (
 		<Comp
 			data-slot="button"
+			// The browser's default is "submit", inside a form
+			{...(!asChild && { type })}
 			className={cn(buttonVariants({ variant, size }), className)}
 			disabled={disabled || loading}
 			aria-busy={loading || undefined}

@@ -4,9 +4,18 @@ import {
 	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
-import { Inbox, RefreshCw, SearchX, TriangleAlert } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import {
+	Inbox,
+	Plus,
+	RefreshCw,
+	SearchX,
+	Trash2,
+	TriangleAlert,
+} from "lucide-react";
 import * as React from "react";
 import type { PanelSchema } from "../../../src/shared/protocol";
+import { DeleteDialog } from "../components/records/delete-dialog";
 import { ErrorState } from "../components/error-state";
 import { ColumnMenu } from "../components/records/column-menu";
 import { FilterBar } from "../components/records/filter-bar";
@@ -21,7 +30,7 @@ import { cn } from "../lib/cn";
 import { rememberSearch } from "../lib/last-search";
 import { schemasQuery } from "../lib/queries";
 import { countQuery, listQuery, recordsKey } from "../lib/records";
-import { findSchema } from "../lib/schema";
+import { findSchema, type RecordId, recordId } from "../lib/schema";
 import { readStorage, removeStorage, writeStorage } from "../lib/storage";
 import {
 	listOptions,
@@ -74,6 +83,47 @@ function RefreshButton({ model }: { model: string }) {
 	);
 }
 
+function NewButton({ schema }: { schema: PanelSchema }) {
+	return (
+		<Button size="sm" asChild>
+			<Link to="/data/$model/new" params={{ model: schema.name }}>
+				<Plus />
+				New record
+			</Link>
+		</Button>
+	);
+}
+
+/** Shown while records are selected */
+function SelectionBar({
+	count,
+	onClear,
+	onDelete,
+}: {
+	count: number;
+	onClear: () => void;
+	onDelete: () => void;
+}) {
+	return (
+		<div
+			role="region"
+			aria-label="Selected records"
+			className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted px-3 py-2 text-sm"
+		>
+			<span role="status" className="mr-auto">
+				{count} selected
+			</span>
+			<Button variant="ghost" size="sm" onClick={onClear}>
+				Clear selection
+			</Button>
+			<Button variant="destructive" size="sm" onClick={onDelete}>
+				<Trash2 />
+				Delete
+			</Button>
+		</div>
+	);
+}
+
 function Records({
 	schema,
 	schemas,
@@ -96,6 +146,15 @@ function Records({
 	const list = useQuery(listQuery(schema.name, listOptions(view, schemas)));
 	const count = useQuery(countQuery(schema.name, view.where));
 	const rows = list.data?.slice(0, view.size);
+
+	const [selection, setSelection] = React.useState<ReadonlySet<RecordId>>(
+		new Set(),
+	);
+	const [deleting, setDeleting] = React.useState(false);
+	// Only what is visible can be selected: other pages and filters start empty
+	const selected = (rows ?? []).filter((row) =>
+		selection.has(recordId(row) as RecordId),
+	);
 	const total: Total = count.isError
 		? { status: "error", onRetry: () => void count.refetch() }
 		: count.data === undefined
@@ -148,7 +207,11 @@ function Records({
 					}
 				/>
 			) : (
-				<EmptyState icon={<Inbox />} title="This table has no records" />
+				<EmptyState
+					icon={<Inbox />}
+					title="This table has no records"
+					action={!schema.readOnly && <NewButton schema={schema} />}
+				/>
 			);
 	} else {
 		content = (
@@ -163,6 +226,16 @@ function Records({
 						sort: toSortParam(nextSort(view.sort, field)),
 						page: undefined,
 					})
+				}
+				selection={
+					schema.readOnly
+						? undefined
+						: {
+								ids: new Set(
+									selected.map(recordId).filter((id) => id !== undefined),
+								),
+								onChange: setSelection,
+							}
 				}
 			/>
 		);
@@ -194,8 +267,24 @@ function Records({
 						}}
 					/>
 					<RefreshButton model={schema.name} />
+					{!schema.readOnly && <NewButton schema={schema} />}
 				</div>
 			</div>
+			{selected.length > 0 && (
+				<SelectionBar
+					count={selected.length}
+					onClear={() => setSelection(new Set())}
+					onDelete={() => setDeleting(true)}
+				/>
+			)}
+			<DeleteDialog
+				schema={schema}
+				schemas={schemas}
+				rows={selected}
+				open={deleting && selected.length > 0}
+				onOpenChange={setDeleting}
+				onDeleted={() => setSelection(new Set())}
+			/>
 			{view.ignoredFilters > 0 && (
 				<Alert variant="warning">
 					<TriangleAlert />

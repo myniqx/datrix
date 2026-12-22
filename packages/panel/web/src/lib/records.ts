@@ -4,13 +4,26 @@
  */
 
 import type { DatrixId, DatrixRecord, WhereClause } from "@datrix/core";
-import { keepPreviousData, queryOptions } from "@tanstack/react-query";
+import {
+	keepPreviousData,
+	type QueryClient,
+	queryOptions,
+} from "@tanstack/react-query";
 import type { PanelField, PanelSchema } from "../../../src/shared/protocol";
 import { datrix } from "./client";
 import { isToMany, linkFields, type RecordId, type Row } from "./schema";
 import { columnOptions, type ListOptions } from "./view";
 
 export const recordsKey = (model: string) => ["records", model] as const;
+
+/**
+ * After a write. Everything is loaded again, because a write can change records
+ * of other schemas: links, cascading deletes, hooks.
+ */
+export async function refreshRecords(client: QueryClient): Promise<void> {
+	client.removeQueries({ queryKey: ["records"], type: "inactive" });
+	await client.invalidateQueries({ queryKey: ["records"] });
+}
 
 /** The json adapter leaves out fields without a value, the others return null */
 function fillNulls(rows: readonly Row[], names: readonly string[]): Row[] {

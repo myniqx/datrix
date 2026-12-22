@@ -1,11 +1,13 @@
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { ArrowLeft, Lock } from "lucide-react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { ArrowLeft, Lock, Pencil, Trash2 } from "lucide-react";
+import * as React from "react";
 import type { PanelField, PanelSchema } from "../../../src/shared/protocol";
 import { ErrorState } from "../components/error-state";
 import { FieldValue } from "../components/fields/field-value";
 import { fileUrl, Thumbnail } from "../components/fields/parts";
 import { PageHeader } from "../components/page-header";
+import { DeleteDialog } from "../components/records/delete-dialog";
 import { RelatedRecords } from "../components/records/related-records";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -25,7 +27,7 @@ import {
 } from "../lib/schema";
 import { NotFound, SchemaNotFound } from "./not-found";
 
-function BackLink({ schema }: { schema: PanelSchema }) {
+export function BackLink({ schema }: { schema: PanelSchema }) {
 	return (
 		<Button variant="outline" size="sm" asChild>
 			<Link
@@ -109,6 +111,8 @@ function RecordDetail({
 	id: RecordId;
 }) {
 	const query = useQuery(recordQuery(schema, id, schemas));
+	const navigate = useNavigate();
+	const [deleting, setDeleting] = React.useState(false);
 	if (query.data === null) {
 		return <RecordNotFound schema={schema} id={String(id)} />;
 	}
@@ -133,6 +137,43 @@ function RecordDetail({
 							</Badge>
 						)}
 						<BackLink schema={schema} />
+						{!schema.readOnly && row && (
+							<>
+								<Button
+									variant="outline"
+									size="sm"
+									className="text-destructive"
+									onClick={() => setDeleting(true)}
+								>
+									<Trash2 />
+									Delete
+								</Button>
+								<Button size="sm" asChild>
+									<Link
+										to="/data/$model/$id/edit"
+										params={{ model: schema.name, id: String(id) }}
+									>
+										<Pencil />
+										Edit
+									</Link>
+								</Button>
+								<DeleteDialog
+									schema={schema}
+									schemas={schemas}
+									rows={[row]}
+									open={deleting}
+									onOpenChange={setDeleting}
+									onDeleted={() =>
+										navigate({
+											to: "/data/$model",
+											params: { model: schema.name },
+											search: lastSearch(schema.name),
+											replace: true,
+										})
+									}
+								/>
+							</>
+						)}
 					</>
 				}
 			/>
@@ -167,7 +208,13 @@ function RecordDetail({
 	);
 }
 
-function RecordNotFound({ schema, id }: { schema: PanelSchema; id: string }) {
+export function RecordNotFound({
+	schema,
+	id,
+}: {
+	schema: PanelSchema;
+	id: string;
+}) {
 	return (
 		<NotFound
 			title={`There is no ${schema.name} with the id ${id}`}

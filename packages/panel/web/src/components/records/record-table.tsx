@@ -4,10 +4,11 @@ import type * as React from "react";
 import type { PanelField, PanelSchema } from "../../../../src/shared/protocol";
 import { cn } from "../../lib/cn";
 import { isSortable } from "../../lib/filters";
-import { findField, recordId, type Row } from "../../lib/schema";
+import { findField, type RecordId, recordId, type Row } from "../../lib/schema";
 import type { Sort } from "../../lib/view";
 import { FieldCell } from "../fields/field-cell";
 import { linkClass } from "../fields/parts";
+import { Checkbox } from "../ui/checkbox";
 import { Skeleton } from "../ui/skeleton";
 import {
 	Table,
@@ -68,6 +69,32 @@ function ColumnHead({
 	);
 }
 
+export interface Selection {
+	readonly ids: ReadonlySet<RecordId>;
+	readonly onChange: (ids: ReadonlySet<RecordId>) => void;
+}
+
+/** A larger target than the box, so that a near miss does not open the record */
+function SelectCell({
+	label,
+	checked,
+	onChange,
+}: {
+	label: string;
+	checked: boolean | "indeterminate";
+	onChange: (checked: boolean) => void;
+}) {
+	return (
+		<label className="-my-2 flex h-11 w-11 cursor-pointer items-center justify-center">
+			<Checkbox
+				aria-label={label}
+				checked={checked}
+				onCheckedChange={(value) => onChange(value === true)}
+			/>
+		</label>
+	);
+}
+
 /** Records as rows. The id is always the first column and links to the record. */
 export function RecordTable({
 	schema,
@@ -77,6 +104,7 @@ export function RecordTable({
 	loadingRows = 10,
 	sort,
 	onSort,
+	selection,
 }: {
 	schema: PanelSchema;
 	schemas: readonly PanelSchema[];
@@ -86,6 +114,8 @@ export function RecordTable({
 	loadingRows?: number;
 	sort?: Sort;
 	onSort?: (field: string) => void;
+	/** Adds a column of checkboxes */
+	selection?: Selection | undefined;
 }) {
 	const navigate = useNavigate();
 	const idField = findField(schema, "id");
@@ -94,23 +124,42 @@ export function RecordTable({
 	/** The whole row is a link, except for the links and buttons in it */
 	const openRow = (event: React.MouseEvent, id: string) => {
 		const target = event.target as Element;
-		if (target.closest("a, button") || getSelection()?.toString()) return;
+		if (target.closest("a, button, label") || getSelection()?.toString())
+			return;
 		void navigate({
 			to: "/data/$model/$id",
 			params: { model: schema.name, id },
 		});
 	};
 
+	const shownIds = (rows ?? []).map(recordId).filter((id) => id !== undefined);
+	const selected = shownIds.filter((id) => selection?.ids.has(id)).length;
+
 	return (
 		<Table>
 			<TableHeader>
 				<TableRow className="hover:bg-transparent">
+					{selection && (
+						<TableHead className="w-11 p-0">
+							<SelectCell
+								label="Select all records of this page"
+								checked={
+									selected === 0
+										? false
+										: selected === shownIds.length || "indeterminate"
+								}
+								onChange={(checked) =>
+									selection.onChange(new Set(checked ? shownIds : []))
+								}
+							/>
+						</TableHead>
+					)}
 					{idField && (
 						<ColumnHead
 							field={idField}
 							sort={sort}
 							onSort={onSort}
-							className="pl-5"
+							className={cn(selection ? "pl-1" : "pl-5")}
 						/>
 					)}
 					{columns.map((field) => (
@@ -128,6 +177,7 @@ export function RecordTable({
 				{rows === undefined
 					? Array.from({ length: loadingRows }, (_, index) => (
 							<TableRow key={index} className="hover:bg-transparent">
+								{selection && <TableCell className="w-11 p-0" />}
 								<TableCell className="pl-5">
 									<Skeleton className="h-5 w-8" />
 								</TableCell>
@@ -143,6 +193,11 @@ export function RecordTable({
 							return (
 								<TableRow
 									key={id ?? `row-${index}`}
+									data-state={
+										id !== undefined && selection?.ids.has(id)
+											? "selected"
+											: undefined
+									}
 									className={cn(id !== undefined && "cursor-pointer")}
 									onClick={
 										id === undefined
@@ -150,7 +205,28 @@ export function RecordTable({
 											: (event) => openRow(event, String(id))
 									}
 								>
-									<TableCell className="pl-5 font-mono text-xs">
+									{selection && (
+										<TableCell className="w-11 p-0">
+											{id !== undefined && (
+												<SelectCell
+													label={`Select #${id}`}
+													checked={selection.ids.has(id)}
+													onChange={(checked) => {
+														const ids = new Set(selection.ids);
+														if (checked) ids.add(id);
+														else ids.delete(id);
+														selection.onChange(ids);
+													}}
+												/>
+											)}
+										</TableCell>
+									)}
+									<TableCell
+										className={cn(
+											"font-mono text-xs",
+											selection ? "pl-1" : "pl-5",
+										)}
+									>
 										{id !== undefined && (
 											<Link
 												to="/data/$model/$id"

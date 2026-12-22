@@ -8,7 +8,7 @@ import { relatedQuery } from "../../lib/records";
 import type { RecordId } from "../../lib/schema";
 import { defaultColumns } from "../../lib/view";
 import { ErrorState } from "../error-state";
-import { FileLink } from "../fields/parts";
+import { FileLink, MaskedValue } from "../fields/parts";
 import { Card, CardDescription, CardHeader, CardTitle } from "../ui/card";
 import { Skeleton } from "../ui/skeleton";
 import { PageButton } from "./pagination";
@@ -53,6 +53,12 @@ export function RelatedRecords({
 	if (query.isError) {
 		content = (
 			<ErrorState error={query.error} onRetry={() => void query.refetch()} />
+		);
+	} else if (field.sensitive) {
+		content = (
+			<div className="border-t px-5 py-4">
+				<MaskedValue />
+			</div>
 		);
 	} else if (rows?.length === 0) {
 		content = (

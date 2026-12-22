@@ -14,6 +14,7 @@ import { infoQuery, schemasQuery } from "./lib/queries";
 import { parseSearch } from "./lib/view";
 import { NotFound } from "./pages/not-found";
 import { OverviewPage } from "./pages/overview";
+import { EditRecordPage, NewRecordPage } from "./pages/record-form";
 import { RecordPage } from "./pages/record";
 import { RecordsPage } from "./pages/records";
 import { StructurePage } from "./pages/structure";
@@ -88,6 +89,24 @@ const structureRoute = createRoute({
 	},
 });
 
+const newRecordRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/data/$model/new",
+	component: function NewRecordRoute() {
+		const { model } = newRecordRoute.useParams();
+		return <NewRecordPage key={model} model={model} />;
+	},
+});
+
+const editRecordRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/data/$model/$id/edit",
+	component: function EditRecordRoute() {
+		const { model, id } = editRecordRoute.useParams();
+		return <EditRecordPage key={`${model}/${id}`} model={model} id={id} />;
+	},
+});
+
 const recordRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/data/$model/$id",
@@ -103,6 +122,8 @@ export function createAppRouter(queryClient: QueryClient) {
 			overviewRoute,
 			recordsRoute,
 			structureRoute,
+			newRecordRoute,
+			editRecordRoute,
 			recordRoute,
 		]),
 		context: { queryClient },
