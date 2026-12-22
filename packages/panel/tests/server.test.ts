@@ -320,6 +320,41 @@ describe("meta", () => {
 			hidden: true,
 		});
 	});
+
+	it("tells which relations can be changed", async () => {
+		const schemas = await call<PanelSchema[]>("meta.schemas");
+		const relation = (model: string, name: string) =>
+			schemas
+				.find((s) => s.name === model)!
+				.fields.find((f) => f.name === name)!.relation;
+		// Stored in the authentication table
+		expect(relation("user", "login")).toMatchObject({ writable: false });
+		expect(relation("post", "images")).toMatchObject({
+			writable: true,
+			unlinkable: true,
+		});
+		expect(relation("post", "tags")).toMatchObject({ writable: true });
+		expect(relation("user", "comments")).toMatchObject({
+			writable: true,
+			unlinkable: false,
+		});
+	});
+
+	it("lists what refers to a schema", async () => {
+		const schemas = await call<PanelSchema[]>("meta.schemas");
+		const references = (model: string) =>
+			schemas.find((s) => s.name === model)!.referencedBy;
+		expect(references("user")).toEqual(
+			expect.arrayContaining([
+				{ schema: "post", column: "authorId", onDelete: "setNull" },
+				{ schema: "comment", column: "writerId", onDelete: "setNull" },
+			]),
+		);
+		expect(references("tag")).toEqual([
+			{ schema: "post_tag", column: "tagId", onDelete: "cascade" },
+		]);
+		expect(references("comment")).toEqual([]);
+	});
 });
 
 describe("data", () => {

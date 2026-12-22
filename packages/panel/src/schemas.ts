@@ -14,6 +14,7 @@ import type { MediaFiles } from "./media";
 import type {
 	PanelField,
 	PanelFieldType,
+	PanelReference,
 	PanelRelation,
 	PanelSchema,
 } from "./shared/protocol";
@@ -29,17 +30,46 @@ function compact<T extends object>(value: {
 	) as T;
 }
 
-function describeRelation(field: RelationField): PanelRelation {
+/**
+ * Whether the linked records require this relation. The column alone does not
+ * tell: when the hasMany side creates it, it is nullable although the belongsTo
+ * side is required.
+ */
+function needsLink(relation: RelationField, target: SchemaDefinition): boolean {
+	const { kind, foreignKey } = relation;
+	if ((kind !== "hasOne" && kind !== "hasMany") || !foreignKey) return false;
+	return (
+		target.fields[foreignKey]?.required === true ||
+		Object.values(target.fields).some(
+			(field) =>
+				field.type === "relation" &&
+				field.kind === "belongsTo" &&
+				field.foreignKey === foreignKey &&
+				field.required === true,
+		)
+	);
+}
+
+function describeRelation(
+	field: RelationField,
+	access: SchemaAccess,
+): PanelRelation {
+	const target = access.find(field.model);
 	return compact<PanelRelation>({
 		model: field.model,
 		kind: field.kind,
 		foreignKey: field.foreignKey,
 		through: field.through,
+		writable: target !== undefined && access.mayLink(field, target),
+		unlinkable: !target || !needsLink(field, target),
 		file: field.fileOptions,
 	});
 }
 
-function describeType(field: FieldDefinition): PanelFieldType {
+function describeType(
+	field: FieldDefinition,
+	access: SchemaAccess,
+): PanelFieldType {
 	const { type } = field;
 	switch (type) {
 		case "string":
@@ -64,12 +94,12 @@ function describeType(field: FieldDefinition): PanelFieldType {
 		case "array":
 			return compact<PanelFieldType>({
 				type,
-				items: describeType(field.items),
+				items: describeType(field.items, access),
 				minItems: field.minItems,
 				maxItems: field.maxItems,
 			});
 		case "relation":
-			return { type, relation: describeRelation(field) };
+			return { type, relation: describeRelation(field, access) };
 		default:
 			return { type };
 	}
@@ -79,10 +109,11 @@ function describeField(
 	name: string,
 	field: FieldDefinition,
 	sensitive: boolean,
+	access: SchemaAccess,
 ): PanelField {
 	const hasDefault = field.default !== undefined;
 	return {
-		...describeType(field),
+		...describeType(field, access),
 		name,
 		required: field.required ?? false,
 		unique: "unique" in field && field.unique === true,
@@ -111,8 +142,29 @@ function findLabelField(
 	return label ?? "id";
 }
 
+function findReferences(
+	schema: SchemaDefinition,
+	all: readonly SchemaDefinition[],
+): PanelReference[] {
+	const table = schema.tableName ?? schema.name;
+	return all.flatMap((other) =>
+		Object.entries(other.fields).flatMap(([column, field]) =>
+			"references" in field && field.references?.table === table
+				? [
+						{
+							schema: other.name,
+							column,
+							onDelete: field.references.onDelete ?? null,
+						},
+					]
+				: [],
+		),
+	);
+}
+
 export function describeSchema(
 	schema: SchemaDefinition,
+	all: readonly SchemaDefinition[],
 	access: SchemaAccess,
 	media: MediaFiles,
 ): PanelSchema {
@@ -125,7 +177,8 @@ export function describeSchema(
 		media: media.isMedia(schema),
 		labelField: findLabelField(schema, sensitive),
 		fields: Object.entries(schema.fields).map(([name, field]) =>
-			describeField(name, field, sensitive.has(name)),
+			describeField(name, field, sensitive.has(name), access),
 		),
+		referencedBy: findReferences(schema, all),
 	};
 }

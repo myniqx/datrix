@@ -29,10 +29,10 @@ export function createRpcHandler(
 
 	const meta: { [K in keyof MetaResults]: () => MetaResults[K] } = {
 		"meta.info": () => getPanelInfo(datrix.getAdapter()),
-		"meta.schemas": () =>
-			datrix
-				.getAllSchemas()
-				.map((schema) => describeSchema(schema, access, media)),
+		"meta.schemas": () => {
+			const all = datrix.getAllSchemas();
+			return all.map((schema) => describeSchema(schema, all, access, media));
+		},
 	};
 
 	const methods = new Map<string, Handler>(Object.entries(meta));

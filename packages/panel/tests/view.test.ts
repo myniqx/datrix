@@ -52,7 +52,10 @@ const relation = (
 	name: string,
 	kind: "belongsTo" | "hasOne" | "hasMany" | "manyToMany",
 	model: string,
-) => field(name, "relation", { relation: { kind, model } });
+) =>
+	field(name, "relation", {
+		relation: { kind, model, writable: true, unlinkable: true },
+	});
 
 function schema(
 	name: string,
@@ -67,6 +70,7 @@ function schema(
 		readOnly: false,
 		media: false,
 		labelField,
+		referencedBy: [],
 		fields: [field("id", "number", { generated: true }), ...fields],
 		...rest,
 	};

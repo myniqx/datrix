@@ -35,6 +35,12 @@ const schemas: SchemaDefinition[] = [
 				items: { type: "string", sensitive: true },
 			},
 			posts: { type: "relation", kind: "hasMany", model: "post" },
+			comments: {
+				type: "relation",
+				kind: "hasMany",
+				model: "comment",
+				foreignKey: "writerId",
+			},
 			// Same column as authentication.user
 			login: {
 				type: "relation",
@@ -74,6 +80,18 @@ const schemas: SchemaDefinition[] = [
 				throw new Error("Posts cannot be deleted");
 			},
 		} as NonNullable<SchemaDefinition["hooks"]>,
+	},
+	{
+		name: "comment",
+		fields: {
+			text: { type: "string" },
+			writer: {
+				type: "relation",
+				kind: "belongsTo",
+				model: "user",
+				required: true,
+			},
+		},
 	},
 	{ name: "tag", fields: { label: { type: "string", default: () => "x" } } },
 ];

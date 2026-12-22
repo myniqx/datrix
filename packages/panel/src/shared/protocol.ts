@@ -83,6 +83,17 @@ export interface PanelSchema {
 	/** Field shown for a record in links and pickers */
 	readonly labelField: string;
 	readonly fields: readonly PanelField[];
+	/** Foreign keys that point here: what deleting a record does elsewhere */
+	readonly referencedBy: readonly PanelReference[];
+}
+
+export interface PanelReference {
+	/** Schema that has the foreign key */
+	readonly schema: string;
+	/** Name of the foreign key column, which is also a field of that schema */
+	readonly column: string;
+	/** null when the schema does not say, the database decides then */
+	readonly onDelete: "cascade" | "setNull" | "restrict" | null;
 }
 
 /** Properties of a field that also exist on array items */
@@ -123,6 +134,10 @@ export interface PanelRelation {
 	readonly kind: RelationKind;
 	readonly foreignKey?: string;
 	readonly through?: string;
+	/** false: the links are stored in a system table that may not be changed */
+	readonly writable: boolean;
+	/** false: a linked record needs its foreign key, links can only move */
+	readonly unlinkable: boolean;
 	/** Present when the relation was declared as a `file` field with limits */
 	readonly file?: {
 		readonly allowedTypes?: readonly string[];
