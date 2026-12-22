@@ -1,15 +1,9 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Lock, SearchX } from "lucide-react";
-import type {
-	PanelField,
-	PanelFieldType,
-	PanelSchema,
-} from "../../../src/shared/protocol";
-import { PageHeader } from "../components/page-header";
+import type { PanelField, PanelSchema } from "../../../src/shared/protocol";
+import { SchemaHeader } from "../components/schema-header";
 import { Badge } from "../components/ui/badge";
 import { Card } from "../components/ui/card";
-import { EmptyState } from "../components/ui/empty-state";
 import {
 	Table,
 	TableBody,
@@ -19,13 +13,8 @@ import {
 	TableRow,
 } from "../components/ui/table";
 import { schemasQuery } from "../lib/queries";
-
-function typeLabel(field: PanelFieldType): string {
-	if (field.type === "array" && field.items) {
-		return `${typeLabel(field.items)}[]`;
-	}
-	return field.relation?.kind ?? field.type;
-}
+import { findSchema, typeLabel } from "../lib/schema";
+import { SchemaNotFound } from "./not-found";
 
 function FieldFlags({ field }: { field: PanelField }) {
 	return (
@@ -81,41 +70,14 @@ function FieldTable({ schema }: { schema: PanelSchema }) {
 	);
 }
 
-/** Structure of a schema. The records will be shown here as well. */
-export function SchemaPage({ model }: { model: string }) {
+/** Fields of a schema */
+export function StructurePage({ model }: { model: string }) {
 	const { data: schemas } = useSuspenseQuery(schemasQuery);
-	const schema = schemas.find((item) => item.name === model);
-	if (!schema) {
-		return (
-			<>
-				<PageHeader title="Not found" />
-				<EmptyState
-					icon={<SearchX />}
-					title={`There is no schema named "${model}"`}
-					description="Schemas are read when the panel starts. Restart it after changing the config."
-				/>
-			</>
-		);
-	}
+	const schema = findSchema(schemas, model);
+	if (!schema) return <SchemaNotFound model={model} />;
 	return (
 		<>
-			<PageHeader
-				title={schema.name}
-				description={
-					<>
-						Table{" "}
-						<code className="font-mono text-[13px]">{schema.tableName}</code>
-					</>
-				}
-				actions={
-					schema.readOnly && (
-						<Badge>
-							<Lock />
-							System table, read-only
-						</Badge>
-					)
-				}
-			/>
+			<SchemaHeader schema={schema} />
 			<FieldTable schema={schema} />
 		</>
 	);

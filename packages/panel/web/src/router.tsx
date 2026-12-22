@@ -7,15 +7,16 @@ import {
 	Outlet,
 	useRouter,
 } from "@tanstack/react-router";
-import { SearchX } from "lucide-react";
 import { AppShell } from "./components/app-shell";
 import { ErrorState } from "./components/error-state";
-import { PageHeader } from "./components/page-header";
-import { EmptyState } from "./components/ui/empty-state";
 import { Spinner } from "./components/ui/spinner";
 import { infoQuery, schemasQuery } from "./lib/queries";
+import { parseSearch } from "./lib/view";
+import { NotFound } from "./pages/not-found";
 import { OverviewPage } from "./pages/overview";
-import { SchemaPage } from "./pages/schema";
+import { RecordPage } from "./pages/record";
+import { RecordsPage } from "./pages/records";
+import { StructurePage } from "./pages/structure";
 
 function RootError({ error }: { error: unknown }) {
 	const router = useRouter();
@@ -50,12 +51,7 @@ const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
 			<Spinner className="size-5 text-muted-foreground" />
 		</div>
 	),
-	notFoundComponent: () => (
-		<>
-			<PageHeader title="Not found" />
-			<EmptyState icon={<SearchX />} title="This page does not exist" />
-		</>
-	),
+	notFoundComponent: () => <NotFound title="This page does not exist" />,
 });
 
 const overviewRoute = createRoute({
@@ -64,17 +60,51 @@ const overviewRoute = createRoute({
 	component: OverviewPage,
 });
 
-const schemaRoute = createRoute({
+const recordsRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/data/$model",
-	component: function SchemaRoute() {
-		return <SchemaPage model={schemaRoute.useParams().model} />;
+	validateSearch: parseSearch,
+	component: function RecordsRoute() {
+		const { model } = recordsRoute.useParams();
+		const navigate = recordsRoute.useNavigate();
+		return (
+			<RecordsPage
+				// Nothing of one table is kept when another one is opened
+				key={model}
+				model={model}
+				search={recordsRoute.useSearch()}
+				onSearch={(search) => void navigate({ search })}
+			/>
+		);
+	},
+});
+
+/** Ids are numbers or UUIDs, so fixed names next to `$id` cannot collide */
+const structureRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/data/$model/structure",
+	component: function StructureRoute() {
+		return <StructurePage model={structureRoute.useParams().model} />;
+	},
+});
+
+const recordRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/data/$model/$id",
+	component: function RecordRoute() {
+		const { model, id } = recordRoute.useParams();
+		return <RecordPage key={`${model}/${id}`} model={model} id={id} />;
 	},
 });
 
 export function createAppRouter(queryClient: QueryClient) {
 	return createRouter({
-		routeTree: rootRoute.addChildren([overviewRoute, schemaRoute]),
+		routeTree: rootRoute.addChildren([
+			overviewRoute,
+			recordsRoute,
+			structureRoute,
+			recordRoute,
+		]),
 		context: { queryClient },
 		scrollRestoration: true,
 	});
