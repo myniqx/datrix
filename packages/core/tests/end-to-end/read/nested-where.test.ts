@@ -536,6 +536,75 @@ describe("Nested Where", () => {
 	});
 
 	// ==========================================================================
+	// Relations whose foreign key is in the other table
+	// ==========================================================================
+
+	describe("Filter By Id Of hasOne / hasMany", () => {
+		it("should filter by the id of a hasMany record", async () => {
+			const [post] = await datrix.findMany("post", {
+				where: { author: { id: { $eq: users.bob } } },
+				limit: 1,
+			});
+
+			for (const id of [post!.id, { $eq: post!.id }, { $in: [post!.id] }]) {
+				const where = { posts: { id } };
+				const results = await datrix.findMany("user", { where });
+				expect(results.map((user) => user.id)).toEqual([users.bob]);
+				expect(await datrix.count("user", where)).toBe(1);
+			}
+		});
+
+		it("should filter by the id of a hasOne record", async () => {
+			const category = await datrix.create("category", {
+				name: "Favorite",
+				slug: "favorite",
+			});
+			await datrix.update("user", users.charlie, {
+				favoriteCategory: category.id,
+			});
+
+			const results = await datrix.findMany("user", {
+				where: { favoriteCategory: { id: { $eq: category.id } } },
+			});
+
+			expect(results.map((user) => user.id)).toEqual([users.charlie]);
+		});
+
+		it("should filter by a hasMany and populate a single relation", async () => {
+			const [post] = await datrix.findMany("post", {
+				where: { author: { id: { $eq: users.bob } } },
+				limit: 1,
+			});
+
+			const results = await datrix.findMany("user", {
+				where: { posts: { title: { $eq: post!["title"] as string } } },
+				populate: { organization: { select: ["name"] } },
+			});
+
+			expect(results).toHaveLength(1);
+			expect(results[0]!["organization"]).toMatchObject({
+				name: expect.any(String),
+			});
+		});
+	});
+
+	describe("Junction Table", () => {
+		it("should select fields of a table without timestamps", async () => {
+			const junction = datrix
+				.getAllSchemas()
+				.find((schema) => schema._isJunctionTable)!;
+			const fields = Object.keys(junction.fields).filter(
+				(name) => junction.fields[name]!.type !== "relation",
+			);
+
+			const rows = await datrix.findMany(junction.name, { select: fields });
+
+			for (const row of rows) expect(row).not.toHaveProperty("createdAt");
+			expect(rows).toHaveLength(await datrix.count(junction.name));
+		});
+	});
+
+	// ==========================================================================
 	// Error Cases
 	// ==========================================================================
 

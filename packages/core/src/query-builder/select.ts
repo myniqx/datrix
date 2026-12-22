@@ -4,6 +4,7 @@
  * All SELECT-related operations: merging, validation, normalization.
  */
 
+import { RESERVED_FIELDS } from "../types/core/schema";
 import type { QuerySelect, SelectClause } from "../types/core/query-builder";
 import type {
 	DatrixEntry,
@@ -116,9 +117,10 @@ export function normalizeSelect<T extends DatrixEntry>(
 	// 4. Add reserved fields (skipped for grouped queries — see
 	// skipReservedFields doc above)
 	if (!skipReservedFields) {
-		allFields.add("id" as keyof T);
-		allFields.add("createdAt" as keyof T);
-		allFields.add("updatedAt" as keyof T);
+		for (const name of RESERVED_FIELDS) {
+			// Junction tables have no timestamps
+			if (name in schema.fields) allFields.add(name as keyof T);
+		}
 	}
 
 	return Array.from(allFields) as QuerySelect<T>;

@@ -531,7 +531,12 @@ export class MongoDBQueryTranslator {
 						const hasOnlyId =
 							Object.keys(nestedValue).length === 1 && "id" in nestedValue;
 
-						if (hasOnlyId && relationField.foreignKey) {
+						// Only belongsTo has the foreign key in this collection
+						if (
+							hasOnlyId &&
+							relationField.kind === "belongsTo" &&
+							relationField.foreignKey
+						) {
 							const idValue = nestedValue["id"];
 							if (
 								typeof idValue === "object" &&

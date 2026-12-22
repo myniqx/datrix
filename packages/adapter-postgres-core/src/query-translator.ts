@@ -434,8 +434,13 @@ export class PostgresQueryTranslator implements QueryTranslator {
 
 			if (uniqueWhereJoins.length > 0) {
 				parts.push(uniqueWhereJoins.join(" "));
-				// WHERE JOINs (especially manyToMany) can produce duplicate rows
-				parts[0] = parts[0]!.replace("SELECT", "SELECT DISTINCT");
+				// WHERE JOINs (especially manyToMany) can produce duplicate rows.
+				// With populate aggregations the GROUP BY below removes them, and
+				// DISTINCT would fail: type json has no equality operator.
+				const isGrouped = metadata?.populateAggregations && query.populate;
+				if (!isGrouped) {
+					parts[0] = parts[0]!.replace("SELECT", "SELECT DISTINCT");
+				}
 			}
 		}
 
@@ -920,11 +925,16 @@ export class PostgresQueryTranslator implements QueryTranslator {
 					) {
 						const nestedValue = value as Record<string, unknown>;
 
-						// Check if this is a simple foreign key filter (id with operators)
+						// Check if this is a simple foreign key filter (id with operators).
+						// Only belongsTo has the foreign key in this table.
 						const hasOnlyId =
 							Object.keys(nestedValue).length === 1 && "id" in nestedValue;
 
-						if (hasOnlyId && relationField.foreignKey) {
+						if (
+							hasOnlyId &&
+							relationField.kind === "belongsTo" &&
+							relationField.foreignKey
+						) {
 							// Simple case: { category: { id: { $ne: 1 } } } → categoryId <> 1
 							const idValue = nestedValue["id"];
 							const fkFieldName = this.escapeIdentifier(

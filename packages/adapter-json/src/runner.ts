@@ -366,7 +366,7 @@ export class JsonQueryRunner {
 		}
 
 		// Get related ID(s) from current record
-		if (kind === "belongsTo" || kind === "hasOne") {
+		if (kind === "belongsTo") {
 			// Single relation - check FK value
 			const relatedId = item[foreignKey];
 			if (relatedId === null || relatedId === undefined) {
@@ -394,7 +394,7 @@ export class JsonQueryRunner {
 			return await this.match(relatedRecord, relationWhere, targetSchema);
 		}
 
-		if (kind === "hasMany") {
+		if (kind === "hasOne" || kind === "hasMany") {
 			// Target table holds the FK pointing back to this record
 			const sourceId = item["id"] as number | string | undefined;
 			if (sourceId === null || sourceId === undefined) {

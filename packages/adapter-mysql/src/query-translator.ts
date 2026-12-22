@@ -826,11 +826,16 @@ export class MySQLQueryTranslator implements QueryTranslator {
 					) {
 						const nestedValue = value as Record<string, unknown>;
 
-						// Check if this is a simple foreign key filter (id with operators)
+						// Check if this is a simple foreign key filter (id with operators).
+						// Only belongsTo has the foreign key in this table.
 						const hasOnlyId =
 							Object.keys(nestedValue).length === 1 && "id" in nestedValue;
 
-						if (hasOnlyId && relationField.foreignKey) {
+						if (
+							hasOnlyId &&
+							relationField.kind === "belongsTo" &&
+							relationField.foreignKey
+						) {
 							// Simple case: { category: { id: { $ne: 1 } } } -> categoryId <> 1
 							const idValue = nestedValue["id"];
 							const fkFieldName = escapeIdentifier(relationField.foreignKey);
