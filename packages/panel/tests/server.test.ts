@@ -347,7 +347,7 @@ describe("meta", () => {
 		expect(references("user")).toEqual(
 			expect.arrayContaining([
 				{ schema: "post", column: "authorId", onDelete: "setNull" },
-				{ schema: "comment", column: "writerId", onDelete: "setNull" },
+				{ schema: "comment", column: "writerId", onDelete: "cascade" },
 			]),
 		);
 		expect(references("tag")).toEqual([

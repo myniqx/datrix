@@ -691,12 +691,14 @@ export class SchemaRegistry implements ISchemaRegistry {
 	 * Process relations (Pass 2)
 	 * Add foreign keys for belongsTo/hasOne/hasMany
 	 * Create junction tables for manyToMany
+	 *
+	 * A foreign key column can be declared from both sides. Every belongsTo is
+	 * therefore processed first and hasOne/hasMany only add what it leaves
+	 * open, so the column does not depend on the order of the schemas.
 	 */
 	private processRelations(): void {
-		// Detect two hasOne/hasMany relations claiming the same FK column on the
-		// same target model (e.g. `reviewer: hasOne User` + `editor: hasOne User`
-		// both defaulting to `PostId`) — they would be indistinguishable.
-		const claimedForeignKeys = new Map<string, string>();
+		/** Columns created for a belongsTo: `<model>.<foreignKey>` → relation */
+		const owningRelations = new Map<string, RelationField>();
 
 		for (const [schemaName, schema] of this.schemas.entries()) {
 			const enhancedFields = { ...schema.fields };
@@ -718,33 +720,34 @@ export class SchemaRegistry implements ISchemaRegistry {
 					);
 				}
 
-				if (relation.kind === "belongsTo") {
-					const foreignKey = relation.foreignKey ?? `${fieldName}Id`;
+				if (relation.kind !== "belongsTo") continue;
 
-					if (!(foreignKey in enhancedFields)) {
-						const targetTableName =
-							targetSchema.tableName ??
-							pluralize(relation.model.toLowerCase());
-						const isRequired = relation.required ?? false;
-						const defaultOnDelete = isRequired ? "cascade" : "setNull";
-						enhancedFields[foreignKey] = {
-							...this.foreignKeyType(targetSchema),
-							required: isRequired,
-							hidden: true,
-							references: {
-								table: targetTableName,
-								column: "id",
-								onDelete: relation.onDelete ?? defaultOnDelete,
-								onUpdate: relation.onUpdate,
-							},
-						};
-					}
-
-					enhancedFields[fieldName] = {
-						...relation,
-						foreignKey,
-					};
+				const foreignKey = relation.foreignKey ?? `${fieldName}Id`;
+				if (!(foreignKey in enhancedFields)) {
+					enhancedFields[foreignKey] = this.buildForeignKeyField(
+						targetSchema,
+						relation,
+					);
+					owningRelations.set(`${schemaName}.${foreignKey}`, relation);
 				}
+				enhancedFields[fieldName] = { ...relation, foreignKey };
+			}
+
+			this.schemas.set(schemaName, { ...schema, fields: enhancedFields });
+		}
+
+		// Detect two hasOne/hasMany relations claiming the same FK column on the
+		// same target model (e.g. `reviewer: hasOne User` + `editor: hasOne User`
+		// both defaulting to `PostId`) — they would be indistinguishable.
+		const claimedForeignKeys = new Map<string, string>();
+
+		for (const [schemaName, schema] of this.schemas.entries()) {
+			const enhancedFields = { ...schema.fields };
+
+			for (const [fieldName, field] of Object.entries(schema.fields)) {
+				if (field.type !== "relation") continue;
+
+				const relation = field as RelationField;
 
 				if (relation.kind === "hasOne" || relation.kind === "hasMany") {
 					const foreignKey = relation.foreignKey ?? `${schemaName}Id`;
@@ -774,27 +777,19 @@ export class SchemaRegistry implements ISchemaRegistry {
 					// Self-relations must write the FK into enhancedFields — the final
 					// schemas.set below would clobber a FK written via the target path.
 					const isSelfRelation = relation.model === schemaName;
+					const targetSchema = this.schemas.get(relation.model)!;
 					const targetFields = isSelfRelation
 						? enhancedFields
 						: { ...targetSchema.fields };
 
-					if (!(foreignKey in targetFields)) {
-						const sourceTableName =
-							schema.tableName ?? pluralize(schemaName.toLowerCase());
-						targetFields[foreignKey] = {
-							...this.foreignKeyType(schema),
-							required: false,
-							hidden: true,
-							// hasOne: at most one child row may point at a parent —
-							// enforced at the DB level via a UNIQUE constraint.
-							...(relation.kind === "hasOne" && { unique: true }),
-							references: {
-								table: sourceTableName,
-								column: "id",
-								onDelete: relation.onDelete ?? "setNull",
-								onUpdate: relation.onUpdate,
-							},
-						};
+					const owner = owningRelations.get(claimKey);
+					// A column the user declared as a field is left as it is
+					if (owner?.model === schemaName || !(foreignKey in targetFields)) {
+						targetFields[foreignKey] = this.buildForeignKeyField(
+							schema,
+							owner,
+							relation,
+						);
 					}
 
 					if (!isSelfRelation) {
@@ -829,6 +824,42 @@ export class SchemaRegistry implements ISchemaRegistry {
 				fields: enhancedFields,
 			});
 		}
+	}
+
+	/**
+	 * Foreign key column pointing at `target`, declared by a belongsTo on the
+	 * column's own schema (`owner`), a hasOne/hasMany on the target
+	 * (`inverse`), or both. What the owner states explicitly wins; `required`
+	 * is always the owner's.
+	 */
+	private buildForeignKeyField(
+		target: SchemaDefinition,
+		owner: RelationField | undefined,
+		inverse?: RelationField,
+	): FieldDefinition {
+		const required = owner?.required ?? false;
+		// A required column cannot be cleared
+		const inverseOnDelete =
+			required && inverse?.onDelete === "setNull"
+				? undefined
+				: inverse?.onDelete;
+		return {
+			...this.foreignKeyType(target),
+			required,
+			hidden: true,
+			// hasOne: at most one child row may point at a parent —
+			// enforced at the DB level via a UNIQUE constraint.
+			...(inverse?.kind === "hasOne" && { unique: true }),
+			references: {
+				table: target.tableName ?? pluralize(target.name.toLowerCase()),
+				column: "id",
+				onDelete:
+					owner?.onDelete ??
+					inverseOnDelete ??
+					(required ? "cascade" : "setNull"),
+				onUpdate: owner?.onUpdate ?? inverse?.onUpdate,
+			},
+		};
 	}
 
 	/**

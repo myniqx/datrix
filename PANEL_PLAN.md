@@ -252,10 +252,6 @@ Known and not fixed:
   The panel does not offer that filter.
 - MongoDB: `unique: true` on a field creates no unique index, duplicates are
   accepted. Only unique entries in the `indexes` of a schema are enforced.
-- core: the first relation that needs a foreign key column defines it. When a
-  hasMany is processed before the required belongsTo on the other side, the
-  column is nullable with `setNull` instead of required with `cascade`. The
-  delete dialog shows what the column really does.
 
 Count on one million rows through Datrix, median of 5 runs, data in memory (a
 cold disk is slower):
