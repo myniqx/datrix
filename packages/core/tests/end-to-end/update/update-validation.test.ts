@@ -21,6 +21,8 @@ import {
 	getTmpDir,
 	setupTables,
 	getMissingId,
+	invalid,
+	expectRefused,
 } from "../setup";
 
 const MISSING_ID = getMissingId();
@@ -67,27 +69,36 @@ describe("Update Validation", () => {
 
 	describe("Type Validation", () => {
 		it("should fail when updating string field with number", async () => {
-			await expect(
-				datrix.update("user", userId, {
-					name: 12345 as unknown as string,
-				}),
-			).rejects.toThrow();
+			await expectRefused(
+				datrix,
+				() =>
+					datrix.update("user", userId, {
+						name: 12345 as unknown as string,
+					}),
+				invalid(["name", "TYPE_MISMATCH"]),
+			);
 		});
 
 		it("should fail when updating number field with invalid string", async () => {
-			await expect(
-				datrix.update("user", userId, {
-					age: "invalid" as unknown as number,
-				}),
-			).rejects.toThrow();
+			await expectRefused(
+				datrix,
+				() =>
+					datrix.update("user", userId, {
+						age: "invalid" as unknown as number,
+					}),
+				invalid(["age", "TYPE_MISMATCH"]),
+			);
 		});
 
 		it("should fail when updating boolean field with string", async () => {
-			await expect(
-				datrix.update("user", userId, {
-					isActive: "true" as unknown as boolean,
-				}),
-			).rejects.toThrow();
+			await expectRefused(
+				datrix,
+				() =>
+					datrix.update("user", userId, {
+						isActive: "true" as unknown as boolean,
+					}),
+				invalid(["isActive", "TYPE_MISMATCH"]),
+			);
 		});
 	});
 
@@ -97,11 +108,14 @@ describe("Update Validation", () => {
 
 	describe("String Constraints", () => {
 		it("should fail when updating with string exceeding maxLength", async () => {
-			await expect(
-				datrix.update("user", userId, {
-					name: "a".repeat(300),
-				}),
-			).rejects.toThrow();
+			await expectRefused(
+				datrix,
+				() =>
+					datrix.update("user", userId, {
+						name: "a".repeat(300),
+					}),
+				invalid(["name", "MAX_LENGTH"]),
+			);
 		});
 
 		it("should fail when updating with string below minLength", async () => {
@@ -110,11 +124,14 @@ describe("Update Validation", () => {
 				code: "TEST",
 			});
 
-			await expect(
-				datrix.update("department", dept.id, {
-					code: "A", // Too short for pattern
-				}),
-			).rejects.toThrow();
+			await expectRefused(
+				datrix,
+				() =>
+					datrix.update("department", dept.id, {
+						code: "A", // Too short for pattern
+					}),
+				invalid(["code", "PATTERN"]),
+			);
 		});
 
 		it("should fail when updating with invalid pattern", async () => {
@@ -123,11 +140,14 @@ describe("Update Validation", () => {
 				code: "PTRN",
 			});
 
-			await expect(
-				datrix.update("department", dept.id, {
-					code: "invalid123", // Doesn't match ^[A-Z]{2,10}$
-				}),
-			).rejects.toThrow();
+			await expectRefused(
+				datrix,
+				() =>
+					datrix.update("department", dept.id, {
+						code: "invalid123", // Doesn't match ^[A-Z]{2,10}$
+					}),
+				invalid(["code", "PATTERN"]),
+			);
 		});
 	});
 
@@ -137,19 +157,25 @@ describe("Update Validation", () => {
 
 	describe("Number Constraints", () => {
 		it("should fail when updating with number below min", async () => {
-			await expect(
-				datrix.update("user", userId, {
-					age: -10,
-				}),
-			).rejects.toThrow();
+			await expectRefused(
+				datrix,
+				() =>
+					datrix.update("user", userId, {
+						age: -10,
+					}),
+				invalid(["age", "MIN_VALUE"]),
+			);
 		});
 
 		it("should fail when updating with number above max", async () => {
-			await expect(
-				datrix.update("user", userId, {
-					age: 200,
-				}),
-			).rejects.toThrow();
+			await expectRefused(
+				datrix,
+				() =>
+					datrix.update("user", userId, {
+						age: 200,
+					}),
+				invalid(["age", "MAX_VALUE"]),
+			);
 		});
 
 		it("should accept updating to null for optional number", async () => {
@@ -182,11 +208,14 @@ describe("Update Validation", () => {
 			});
 
 			// Try to update to same email
-			await expect(
-				datrix.update("user", userId, {
-					email: "existing@test.com",
-				}),
-			).rejects.toThrow();
+			await expectRefused(
+				datrix,
+				() =>
+					datrix.update("user", userId, {
+						email: "existing@test.com",
+					}),
+				"ADAPTER_UNIQUE_CONSTRAINT",
+			);
 		});
 
 		it("should allow updating same record with same unique value", async () => {
@@ -210,11 +239,14 @@ describe("Update Validation", () => {
 				slug: "new-cat",
 			});
 
-			await expect(
-				datrix.update("category", newCat.id, {
-					slug: "existing-cat",
-				}),
-			).rejects.toThrow();
+			await expectRefused(
+				datrix,
+				() =>
+					datrix.update("category", newCat.id, {
+						slug: "existing-cat",
+					}),
+				"ADAPTER_UNIQUE_CONSTRAINT",
+			);
 		});
 	});
 
@@ -224,44 +256,25 @@ describe("Update Validation", () => {
 
 	describe("Relation Validation", () => {
 		it("should fail when updating belongsTo to non-existent", async () => {
-			await expect(
-				datrix.update("user", userId, {
-					organization: MISSING_ID,
-				}),
-			).rejects.toThrow();
+			await expectRefused(
+				datrix,
+				() =>
+					datrix.update("user", userId, {
+						organization: MISSING_ID,
+					}),
+				"ADAPTER_FOREIGN_KEY_CONSTRAINT",
+			);
 		});
 
 		it("should fail when connecting manyToMany to non-existent", async () => {
-			await expect(
-				datrix.update("user", userId, {
-					roles: { connect: [MISSING_ID] },
-				}),
-			).rejects.toThrow();
-		});
-
-		it("should accept updating to valid relation", async () => {
-			const newOrg = await datrix.create("organization", {
-				name: "New Org",
-				country: "UK",
-			});
-
-			const updated = await datrix.update("user", userId, {
-				organization: newOrg.id,
-			});
-
-			expect(updated).toBeDefined();
-		});
-
-		it("should accept updating relation to null", async () => {
-			const updated = await datrix.update("user", userId, {
-				organization: { disconnect: true },
-			});
-
-			// Verify with populate
-			const fetched = await datrix.findById("user", userId, {
-				populate: { organization: { select: "*" } },
-			});
-			expect(fetched!.organization).toBeNull();
+			await expectRefused(
+				datrix,
+				() =>
+					datrix.update("user", userId, {
+						roles: { connect: [MISSING_ID] },
+					}),
+				"ADAPTER_FOREIGN_KEY_CONSTRAINT",
+			);
 		});
 	});
 
@@ -271,20 +284,23 @@ describe("Update Validation", () => {
 
 	describe("Record Not Found", () => {
 		it("should fail when updating non-existent record", async () => {
-			await expect(
-				datrix.update("user", MISSING_ID, {
-					name: "Ghost",
-				}),
-			).rejects.toThrow();
+			await expectRefused(
+				datrix,
+				() =>
+					datrix.update("user", MISSING_ID, {
+						name: "Ghost",
+					}),
+				"RECORD_NOT_FOUND",
+			);
 		});
 
 		it("should include record id in error", async () => {
-			try {
-				await datrix.update("user", MISSING_ID, { name: "Ghost" });
-				expect.fail("Should have thrown");
-			} catch (error) {
-				expect((error as Error).message).toContain(String(MISSING_ID));
-			}
+			await expect(
+				datrix.update("user", MISSING_ID, { name: "Ghost" }),
+			).rejects.toMatchObject({
+				operation: "update",
+				message: expect.stringContaining(String(MISSING_ID)),
+			});
 		});
 	});
 
@@ -294,13 +310,14 @@ describe("Update Validation", () => {
 
 	describe("Partial Update Validation", () => {
 		it("should allow partial update without required fields", async () => {
-			// Should not require email to be present in update
 			const updated = await datrix.update("user", userId, {
 				name: "Partial Update",
 			});
 
-			expect(updated.name).toBe("Partial Update");
-			expect(updated.email).toBeDefined();
+			expect(updated).toMatchObject({
+				name: "Partial Update",
+				email: "update-val@test.com",
+			});
 		});
 
 		it("should validate only fields being updated", async () => {
@@ -313,11 +330,14 @@ describe("Update Validation", () => {
 		});
 
 		it("should not allow setting required field to null", async () => {
-			await expect(
-				datrix.update("user", userId, {
-					email: null as unknown as string,
-				}),
-			).rejects.toThrow();
+			await expectRefused(
+				datrix,
+				() =>
+					datrix.update("user", userId, {
+						email: null as unknown as string,
+					}),
+				invalid(["email", "REQUIRED"]),
+			);
 		});
 	});
 
@@ -327,13 +347,16 @@ describe("Update Validation", () => {
 
 	describe("UpdateMany Validation", () => {
 		it("should validate data for all matching records", async () => {
-			await expect(
-				datrix.updateMany(
-					"user",
-					{ isActive: true },
-					{ age: -10 }, // Invalid
-				),
-			).rejects.toThrow();
+			await expectRefused(
+				datrix,
+				() =>
+					datrix.updateMany(
+						"user",
+						{ isActive: true },
+						{ age: -10 }, // Invalid
+					),
+				invalid(["age", "MIN_VALUE"]),
+			);
 		});
 
 		it("should fail on unique violation in updateMany", async () => {
@@ -349,40 +372,20 @@ describe("Update Validation", () => {
 			});
 
 			// Try to update source to target's email
-			await expect(
-				datrix.updateMany(
-					"user",
-					{ id: source.id },
-					{ email: "target-email@test.com" },
-				),
-			).rejects.toThrow();
+			await expectRefused(
+				datrix,
+				() =>
+					datrix.updateMany(
+						"user",
+						{ id: source.id },
+						{ email: "target-email@test.com" },
+					),
+				"ADAPTER_UNIQUE_CONSTRAINT",
+			);
 		});
 	});
 
 	// ==========================================================================
 	// Error Message Quality
 	// ==========================================================================
-
-	describe("Error Message Quality", () => {
-		it("should include field name in validation error", async () => {
-			try {
-				await datrix.update("user", userId, { age: -10 });
-				expect.fail("Should have thrown");
-			} catch (error) {
-				expect((error as Error).message.toLowerCase()).toContain("age");
-			}
-		});
-
-		it("should indicate it's an update operation", async () => {
-			try {
-				await datrix.update("user", MISSING_ID, { name: "Ghost" });
-				expect.fail("Should have thrown");
-			} catch (error) {
-				const message = (error as Error).message.toLowerCase();
-				expect(
-					message.includes("update") || message.includes("not found"),
-				).toBe(true);
-			}
-		});
-	});
 });

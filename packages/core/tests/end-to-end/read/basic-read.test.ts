@@ -21,6 +21,8 @@ import {
 	getTmpDir,
 	setupTables,
 	seedBasicData,
+	anyOrder,
+	inOrder,
 	type SeedResult,
 	getMissingId,
 } from "../setup";
@@ -73,12 +75,14 @@ describe("Basic Read", () => {
 			const org = seed.organizations[0];
 			const result = await datrix.findById("organization", org.id);
 
-			expect(result).toHaveProperty("id");
-			expect(result).toHaveProperty("name");
-			expect(result).toHaveProperty("country");
-			expect(result).toHaveProperty("isActive");
-			expect(result).toHaveProperty("createdAt");
-			expect(result).toHaveProperty("updatedAt");
+			expect(result).toEqual({
+				id: org.id,
+				name: "Acme Corp",
+				country: "USA",
+				isActive: true,
+				createdAt: expect.any(Date),
+				updatedAt: expect.any(Date),
+			});
 		});
 
 		it("should return only selected fields", async () => {
@@ -87,12 +91,12 @@ describe("Basic Read", () => {
 				select: ["id", "name"],
 			});
 
-			expect(result).toHaveProperty("id");
-			expect(result).toHaveProperty("name");
-			expect(result).toHaveProperty("createdAt");
-			expect(result).toHaveProperty("updatedAt");
-			expect(result).not.toHaveProperty("country");
-			expect(result).not.toHaveProperty("isActive");
+			expect(result).toEqual({
+				id: org.id,
+				name: "Acme Corp",
+				createdAt: expect.any(Date),
+				updatedAt: expect.any(Date),
+			});
 		});
 	});
 
@@ -129,14 +133,18 @@ describe("Basic Read", () => {
 			expect(result).toBeNull();
 		});
 
-		it("should return first match when multiple exist", async () => {
-			// Multiple active users exist
+		it("should return one of the matches when multiple exist", async () => {
 			const result = await datrix.findOne("user", {
 				isActive: true,
 			});
 
-			expect(result).not.toBeNull();
-			expect(result!.isActive).toBe(true);
+			// All users are active except one, and there is no defined order
+			expect([
+				"Admin User",
+				"Editor User",
+				"Viewer User",
+				"Tech Admin",
+			]).toContain(result!.name);
 		});
 
 		it("should support $eq operator", async () => {
@@ -157,7 +165,7 @@ describe("Basic Read", () => {
 		it("should return all records without filters", async () => {
 			const results = await datrix.findMany("organization");
 
-			expect(results.length).toBeGreaterThanOrEqual(2);
+			expect(anyOrder(results)).toEqual(["Acme Corp", "Tech Ltd"]);
 		});
 
 		it("should filter by where clause", async () => {
@@ -165,81 +173,57 @@ describe("Basic Read", () => {
 				where: { isActive: true },
 			});
 
-			expect(results.length).toBeGreaterThan(0);
-			for (const user of results) {
-				expect(user.isActive).toBe(true);
-			}
+			expect(anyOrder(results)).toEqual([
+				"Admin User",
+				"Editor User",
+				"Tech Admin",
+				"Viewer User",
+			]);
 		});
 
 		it("should limit results", async () => {
 			const results = await datrix.findMany("user", {
+				orderBy: { age: "asc" },
 				limit: 2,
 			});
 
-			expect(results).toHaveLength(2);
+			expect(inOrder(results)).toEqual(["Viewer User", "Editor User"]);
 		});
 
 		it("should offset results", async () => {
-			const allUsers = await datrix.findMany("user");
-			const offsetUsers = await datrix.findMany("user", {
+			const results = await datrix.findMany("user", {
+				orderBy: { age: "asc" },
 				offset: 2,
 			});
 
-			expect(offsetUsers).toHaveLength(allUsers.length - 2);
+			expect(inOrder(results)).toEqual([
+				"Inactive User",
+				"Admin User",
+				"Tech Admin",
+			]);
 		});
 
 		it("should combine limit and offset for pagination", async () => {
-			// Page 1
-			const page1 = await datrix.findMany("user", {
-				limit: 2,
-				offset: 0,
-			});
+			const page = async (offset: number) =>
+				inOrder(
+					await datrix.findMany("user", {
+						orderBy: { age: "asc" },
+						limit: 2,
+						offset,
+					}),
+				);
 
-			// Page 2
-			const page2 = await datrix.findMany("user", {
-				limit: 2,
-				offset: 2,
-			});
-
-			expect(page1).toHaveLength(2);
-			expect(page2.length).toBeGreaterThan(0);
-
-			// No overlap
-			const page1Ids = page1.map((u) => u.id);
-			const page2Ids = page2.map((u) => u.id);
-			for (const id of page2Ids) {
-				expect(page1Ids).not.toContain(id);
-			}
-		});
-
-		it("should order by field ascending", async () => {
-			const results = await datrix.findMany("user", {
-				orderBy: [{ field: "age", direction: "asc" }],
-			});
-
-			for (let i = 1; i < results.length; i++) {
-				const prevAge = results[i - 1].age as number;
-				const currAge = results[i].age as number;
-				if (prevAge !== null && currAge !== null) {
-					expect(currAge).toBeGreaterThanOrEqual(prevAge);
-				}
-			}
+			expect(await page(0)).toEqual(["Viewer User", "Editor User"]);
+			expect(await page(2)).toEqual(["Inactive User", "Admin User"]);
+			expect(await page(4)).toEqual(["Tech Admin"]);
 		});
 
 		it("should order by field descending (shortcut syntax)", async () => {
-			// TODO: Implement shortcut syntax in query builder
-			// This should work: { field: "direction" } -> [{ field, direction }]
 			const results = await datrix.findMany("user", {
 				orderBy: { age: "desc" },
 			});
 
-			for (let i = 1; i < results.length; i++) {
-				const prevAge = results[i - 1].age as number;
-				const currAge = results[i].age as number;
-				if (prevAge !== null && currAge !== null) {
-					expect(currAge).toBeLessThanOrEqual(prevAge);
-				}
-			}
+			expect(inOrder(results, "age")).toEqual([40, 35, 30, 28, 25]);
 		});
 
 		it("should return empty array when no matches", async () => {
@@ -254,15 +238,17 @@ describe("Basic Read", () => {
 		it("should select specific fields", async () => {
 			const results = await datrix.findMany("organization", {
 				select: ["id", "name"],
+				orderBy: { name: "asc" },
 			});
 
-			for (const record of results) {
-				expect(record).toHaveProperty("id");
-				expect(record).toHaveProperty("name");
-				expect(record).toHaveProperty("createdAt");
-				expect(record).toHaveProperty("updatedAt");
-				expect(record).not.toHaveProperty("country");
-			}
+			expect(results).toEqual(
+				seed.organizations.map(({ id, name }) => ({
+					id,
+					name,
+					createdAt: expect.any(Date),
+					updatedAt: expect.any(Date),
+				})),
+			);
 		});
 	});
 
@@ -272,17 +258,13 @@ describe("Basic Read", () => {
 
 	describe("count", () => {
 		it("should count all records", async () => {
-			const count = await datrix.count("organization");
-
-			expect(count).toBeGreaterThanOrEqual(2);
+			expect(await datrix.count("organization")).toBe(2);
 		});
 
 		it("should count with where clause", async () => {
-			const activeCount = await datrix.count("user", { isActive: true });
-			const inactiveCount = await datrix.count("user", { isActive: false });
-			const totalCount = await datrix.count("user");
-
-			expect(activeCount + inactiveCount).toBe(totalCount);
+			expect(await datrix.count("user", { isActive: true })).toBe(4);
+			expect(await datrix.count("user", { isActive: false })).toBe(1);
+			expect(await datrix.count("user")).toBe(5);
 		});
 
 		it("should return 0 for no matches", async () => {
@@ -298,78 +280,6 @@ describe("Basic Read", () => {
 	// Where Operators (Basic)
 	// ==========================================================================
 
-	describe("Where Operators", () => {
-		it("should support $ne (not equal)", async () => {
-			const results = await datrix.findMany("organization", {
-				where: { name: { $ne: "Acme Corp" } },
-			});
-
-			for (const org of results) {
-				expect(org.name).not.toBe("Acme Corp");
-			}
-		});
-
-		it("should support $gt (greater than)", async () => {
-			const results = await datrix.findMany("user", {
-				where: { age: { $gt: 30 } },
-			});
-
-			for (const user of results) {
-				expect(user.age as number).toBeGreaterThan(30);
-			}
-		});
-
-		it("should support $gte (greater than or equal)", async () => {
-			const results = await datrix.findMany("user", {
-				where: { age: { $gte: 35 } },
-			});
-
-			for (const user of results) {
-				expect(user.age as number).toBeGreaterThanOrEqual(35);
-			}
-		});
-
-		it("should support $lt (less than)", async () => {
-			const results = await datrix.findMany("user", {
-				where: { age: { $lt: 30 } },
-			});
-
-			for (const user of results) {
-				expect(user.age as number).toBeLessThan(30);
-			}
-		});
-
-		it("should support $lte (less than or equal)", async () => {
-			const results = await datrix.findMany("user", {
-				where: { age: { $lte: 28 } },
-			});
-
-			for (const user of results) {
-				expect(user.age as number).toBeLessThanOrEqual(28);
-			}
-		});
-
-		it("should support $in (in array)", async () => {
-			const results = await datrix.findMany("organization", {
-				where: { country: { $in: ["USA", "UK"] } },
-			});
-
-			for (const org of results) {
-				expect(["USA", "UK"]).toContain(org.country);
-			}
-		});
-
-		it("should support $nin (not in array)", async () => {
-			const results = await datrix.findMany("organization", {
-				where: { country: { $nin: ["USA"] } },
-			});
-
-			for (const org of results) {
-				expect(org.country).not.toBe("USA");
-			}
-		});
-	});
-
 	// ==========================================================================
 	// Error Cases
 	// ==========================================================================
@@ -380,7 +290,7 @@ describe("Basic Read", () => {
 				datrix.findMany("organization", {
 					where: { nonExistentField: "value" },
 				}),
-			).rejects.toThrow();
+			).rejects.toMatchObject({ code: "INVALID_FIELD" });
 		});
 
 		it("should throw error for invalid field in select", async () => {
@@ -388,7 +298,7 @@ describe("Basic Read", () => {
 				datrix.findMany("organization", {
 					select: ["nonExistentField"],
 				}),
-			).rejects.toThrow();
+			).rejects.toMatchObject({ code: "INVALID_FIELD" });
 		});
 
 		it("should throw error for invalid operator", async () => {
@@ -396,7 +306,7 @@ describe("Basic Read", () => {
 				datrix.findMany("organization", {
 					where: { name: { $invalid: "value" } } as Record<string, unknown>,
 				}),
-			).rejects.toThrow();
+			).rejects.toMatchObject({ code: "INVALID_OPERATOR" });
 		});
 	});
 });

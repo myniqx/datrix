@@ -1,27 +1,24 @@
 /**
  * Multi Update Tests
  *
- * Tests for datrix.updateMany() with where clause
- *
- * Covers:
- * - Update multiple records by where
- * - Update with complex where ($and, $or)
- * - Update with relation where
- * - Update with operators
- * - Return all updated records
- * - Edge cases (no matches, large batch)
+ * Tests for datrix.updateMany(). Every test compares the whole table, so a
+ * record that is missed or changed by mistake fails.
  */
 
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { Datrix } from "@datrix/core";
+import type { DatrixId } from "@datrix/core";
 import fs from "node:fs/promises";
-import { createTestConfig, getTmpDir, setupTables } from "../setup";
+import { createTestConfig, getTmpDir, inOrder, setupTables } from "../setup";
+
+const emails = (numbers: readonly number[]): string[] =>
+	numbers.map((number) => `multi${number}@test.com`);
 
 describe("Multi Update", () => {
 	let datrix: Datrix;
 	const tmpDir = getTmpDir("multi_update");
 
-	let orgId: number;
+	let orgId: DatrixId;
 
 	beforeAll(async () => {
 		await fs.rm(tmpDir, { recursive: true, force: true });
@@ -32,13 +29,15 @@ describe("Multi Update", () => {
 
 		await setupTables(datrix);
 
-		// Create test data
 		const org = await datrix.create("organization", {
 			name: "Multi Update Org",
 			country: "USA",
 		});
 		orgId = org.id;
+	});
 
+	beforeEach(async () => {
+		await datrix.deleteMany("user", {});
 		await datrix.createMany("user", [
 			{
 				email: "multi1@test.com",
@@ -70,221 +69,146 @@ describe("Multi Update", () => {
 		await fs.rm(tmpDir, { recursive: true, force: true });
 	});
 
-	// ==========================================================================
-	// Basic Multi Update
-	// ==========================================================================
+	const allUsers = () => datrix.findMany("user", { orderBy: { email: "asc" } });
+
+	/** Changes exactly the users with these numbers, and returns them */
+	const expectUpdated = async (
+		where: Record<string, unknown>,
+		data: Record<string, unknown>,
+		numbers: readonly number[],
+	): Promise<void> => {
+		const changed = emails(numbers);
+		const before = await allUsers();
+		const updated = await datrix.updateMany("user", where, data);
+
+		const expected = before.map((user) =>
+			changed.includes(user["email"] as string)
+				? { ...user, ...data, updatedAt: expect.any(Date) }
+				: user,
+		);
+		expect(await allUsers()).toEqual(expected);
+		expect(
+			[...updated].sort((a, b) =>
+				String(a["email"]) < String(b["email"]) ? -1 : 1,
+			),
+		).toEqual(expected.filter((_, i) => numbers.includes(i + 1)));
+	};
 
 	describe("Basic Multi Update", () => {
 		it("should update multiple records by simple where", async () => {
-			const updated = await datrix.updateMany(
-				"user",
-				{ isActive: true },
-				{ name: "Active User" },
-			);
-
-			expect(updated.length).toBe(3);
-			for (const user of updated) {
-				expect(user.name).toBe("Active User");
-			}
+			await expectUpdated({ isActive: true }, { name: "Active" }, [1, 2, 4]);
 		});
 
 		it("should return empty array when no matches", async () => {
-			const updated = await datrix.updateMany(
-				"user",
-				{ age: 999 },
-				{ name: "No One" },
-			);
-
-			expect(updated).toHaveLength(0);
+			await expectUpdated({ age: 999 }, { name: "No One" }, []);
 		});
 
 		it("should update single record when where matches one", async () => {
-			const updated = await datrix.updateMany(
-				"user",
+			await expectUpdated(
 				{ email: "multi5@test.com" },
 				{ name: "Updated User 5" },
+				[5],
 			);
-
-			expect(updated).toHaveLength(1);
-			expect(updated[0].name).toBe("Updated User 5");
 		});
 	});
-
-	// ==========================================================================
-	// Update with Operators
-	// ==========================================================================
 
 	describe("Update with Operators", () => {
 		it("should update with $gt operator", async () => {
-			const updated = await datrix.updateMany(
-				"user",
-				{ age: { $gt: 35 } },
-				{ isActive: false },
-			);
-
-			// age > 35: User 4 (40), User 5 (45) = 2
-			expect(updated.length).toBe(2);
-			for (const user of updated) {
-				expect(user.isActive).toBe(false);
-			}
+			await expectUpdated({ age: { $gt: 35 } }, { isActive: false }, [4, 5]);
 		});
 
 		it("should update with $in operator", async () => {
-			const updated = await datrix.updateMany(
-				"user",
-				{ age: { $in: [25, 30] } },
-				{ isActive: true },
+			await expectUpdated(
+				{ age: { $in: [25, 35] } },
+				{ isActive: false },
+				[1, 3],
 			);
-
-			expect(updated.length).toBe(2);
 		});
 
 		it("should update with $like operator", async () => {
-			const updated = await datrix.updateMany(
-				"user",
-				{ email: { $like: "multi%@test.com" } },
+			await expectUpdated(
+				{ email: { $like: "%3@test.com" } },
 				{ metadata: { source: "bulk-update" } },
+				[3],
 			);
-
-			expect(updated.length).toBe(5);
 		});
 	});
-
-	// ==========================================================================
-	// Update with Complex Where
-	// ==========================================================================
 
 	describe("Update with Complex Where", () => {
 		it("should update with $and", async () => {
-			const updated = await datrix.updateMany(
-				"user",
-				{
-					$and: [{ isActive: false }, { age: { $gte: 40 } }],
-				},
+			await expectUpdated(
+				{ $and: [{ isActive: false }, { age: { $gte: 40 } }] },
 				{ name: "Inactive Senior" },
+				[5],
 			);
-
-			// Inactive AND age >= 40: User 5 (45, inactive)
-			expect(updated.length).toBeGreaterThanOrEqual(1);
-			for (const user of updated) {
-				expect(user.name).toBe("Inactive Senior");
-			}
 		});
 
 		it("should update with $or", async () => {
-			const updated = await datrix.updateMany(
-				"user",
-				{
-					$or: [{ age: 25 }, { age: 45 }],
-				},
+			await expectUpdated(
+				{ $or: [{ age: 25 }, { age: 45 }] },
 				{ metadata: { ageGroup: "extreme" } },
+				[1, 5],
 			);
-
-			expect(updated.length).toBe(2);
 		});
 
 		it("should update with implicit AND", async () => {
-			// Reset first
-			await datrix.updateMany("user", {}, { isActive: true });
-
-			const updated = await datrix.updateMany(
-				"user",
-				{
-					isActive: true,
-					age: { $lte: 30 },
-				},
-				{ name: "Young Active" },
+			await expectUpdated(
+				{ isActive: true, age: { $gte: 30 } },
+				{ name: "Older Active" },
+				[2, 4],
 			);
-
-			expect(updated.length).toBe(2);
 		});
 	});
-
-	// ==========================================================================
-	// Update with Relation Where
-	// ==========================================================================
 
 	describe("Update with Relation Where", () => {
 		it("should update by belongsTo relation id", async () => {
-			const updated = await datrix.updateMany(
-				"user",
+			await expectUpdated(
 				{ organization: { id: orgId } },
 				{ name: "Org Member" },
+				[1, 2, 3],
 			);
-
-			// Users with organization: 1, 2, 3
-			expect(updated.length).toBe(3);
 		});
 
 		it("should update by belongsTo relation field", async () => {
-			const updated = await datrix.updateMany(
-				"user",
+			await expectUpdated(
 				{ organization: { name: "Multi Update Org" } },
 				{ metadata: { fromOrg: true } },
+				[1, 2, 3],
 			);
-
-			expect(updated.length).toBe(3);
 		});
 
 		it("should combine relation and field filters", async () => {
-			const updated = await datrix.updateMany(
-				"user",
-				{
-					organization: { id: orgId },
-					age: { $lt: 35 },
-				},
+			await expectUpdated(
+				{ organization: { id: orgId }, age: { $lt: 35 } },
 				{ name: "Young Org Member" },
+				[1, 2],
 			);
-
-			// Users 1 (25) and 2 (30) have org and age < 35
-			expect(updated.length).toBe(2);
 		});
 	});
-
-	// ==========================================================================
-	// Update All (Empty Where)
-	// ==========================================================================
 
 	describe("Update All", () => {
 		it("should update all records with empty where", async () => {
-			const beforeCount = await datrix.count("user");
-
-			const updated = await datrix.updateMany("user", {}, { isActive: true });
-
-			expect(updated.length).toBe(beforeCount);
+			await expectUpdated({}, { isActive: true }, [1, 2, 3, 4, 5]);
 		});
 	});
 
-	// ==========================================================================
-	// Return Values
-	// ==========================================================================
-
 	describe("Return Values", () => {
-		it("should return updated records with new values", async () => {
-			const updated = await datrix.updateMany("user", { age: 25 }, { age: 26 });
-
-			for (const user of updated) {
-				expect(user.age).toBe(26);
-			}
+		it("should return records that no longer match the filter", async () => {
+			await expectUpdated({ age: 25 }, { age: 26 }, [1]);
 		});
 
 		it("should update updatedAt timestamp", async () => {
-			const before = new Date();
-
+			const before = await allUsers();
 			// Small delay to ensure timestamp difference
 			await new Promise((r) => setTimeout(r, 10));
 
-			const updated = await datrix.updateMany(
-				"user",
-				{ age: 26 },
-				{ name: "Timestamp Test" },
-			);
+			await datrix.updateMany("user", { age: 25 }, { name: "Timestamp Test" });
 
-			for (const user of updated) {
-				expect(new Date(user.updatedAt).getTime()).toBeGreaterThan(
-					before.getTime(),
-				);
-			}
+			const after = await allUsers();
+			const time = (user: object) =>
+				(user as { updatedAt: Date }).updatedAt.getTime();
+			expect(time(after[0]!)).toBeGreaterThan(time(before[0]!));
+			expect(after.slice(1)).toEqual(before.slice(1));
 		});
 
 		it("should return records with populate", async () => {
@@ -295,30 +219,27 @@ describe("Multi Update", () => {
 				{ populate: { organization: { select: "*" } } },
 			);
 
-			for (const user of updated) {
-				expect(user.organization).toBeDefined();
-				expect((user.organization as { name: string }).name).toBe(
-					"Multi Update Org",
-				);
-			}
+			expect(inOrder(updated, "email").sort()).toEqual(emails([1, 2, 3]));
+			expect(updated).toMatchObject(
+				Array(3).fill({
+					name: "Populated Update",
+					organization: { id: orgId, name: "Multi Update Org" },
+				}),
+			);
 		});
 	});
 
-	// ==========================================================================
-	// Edge Cases
-	// ==========================================================================
-
 	describe("Edge Cases", () => {
 		it("should handle large batch update", async () => {
-			// Create many users
-			const bulkUsers = Array.from({ length: 50 }, (_, i) => ({
-				email: `bulkupdate${i}@test.com`,
-				name: `Bulk User ${i}`,
-				age: 20 + (i % 30),
-			}));
-			await datrix.createMany("user", bulkUsers);
-
-			const start = performance.now();
+			const before = await allUsers();
+			await datrix.createMany(
+				"user",
+				Array.from({ length: 50 }, (_, i) => ({
+					email: `bulkupdate${i}@test.com`,
+					name: `Bulk User ${i}`,
+					age: 20 + (i % 30),
+				})),
+			);
 
 			const updated = await datrix.updateMany(
 				"user",
@@ -326,30 +247,19 @@ describe("Multi Update", () => {
 				{ isActive: false },
 			);
 
-			const duration = performance.now() - start;
-
-			expect(updated.length).toBe(50);
-			expect(duration).toBeLessThan(5000);
-		});
-
-		it("should not update unrelated records", async () => {
-			// Create isolated user
-			const isolated = await datrix.create("user", {
-				email: "isolated@test.com",
-				name: "Isolated User",
-				age: 100,
-			});
-
-			// Update users with different criteria
-			await datrix.updateMany(
-				"user",
-				{ age: { $lt: 50 } },
-				{ name: "Not Isolated" },
-			);
-
-			// Verify isolated user unchanged
-			const unchanged = await datrix.findById("user", isolated.id);
-			expect(unchanged!.name).toBe("Isolated User");
+			expect(updated).toHaveLength(50);
+			expect(
+				await datrix.count("user", {
+					email: { $like: "bulkupdate%" },
+					isActive: false,
+				}),
+			).toBe(50);
+			expect(
+				await datrix.findMany("user", {
+					where: { email: { $like: "multi%" } },
+					orderBy: { email: "asc" },
+				}),
+			).toEqual(before);
 		});
 	});
 });

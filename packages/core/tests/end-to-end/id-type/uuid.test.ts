@@ -136,10 +136,12 @@ describe("idType: uuid", () => {
 	});
 
 	it("rejects numeric and malformed ids", async () => {
-		await expect(datrix.findById("uAuthor", 1)).rejects.toThrow();
+		await expect(datrix.findById("uAuthor", 1)).rejects.toMatchObject({
+			code: "COERCION_FAILED",
+		});
 		await expect(
 			datrix.findById("uAuthor", id("not-a-uuid")),
-		).rejects.toThrow();
+		).rejects.toMatchObject({ code: "COERCION_FAILED" });
 	});
 
 	it("links and populates belongsTo / hasMany / manyToMany", async () => {
@@ -167,6 +169,7 @@ describe("idType: uuid", () => {
 			tags.map((t) => t.id).sort(),
 		);
 		expect(p.comments).toHaveLength(2);
+		expect(p.comments!.map((c) => c.body).sort()).toEqual(["c1", "c2"]);
 		for (const c of p.comments!) {
 			expect(isCanonicalUuid(c.id)).toBe(true);
 		}

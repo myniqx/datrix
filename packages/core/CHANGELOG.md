@@ -15,6 +15,7 @@
 - **Fixed:** required relations can be created together with the record, from both sides. A required parent can be replaced and deleted in one update without losing the record.
 - **Fixed:** `updateMany` that matches nothing no longer writes related records, and `upsert` writes relations to an existing record when they are the only fields to update.
 - **Fixed:** dot paths of `populate` that start with the same relation replaced each other, and `select: "name"` left the field out.
+- **Fixed:** an unknown operator in `where` was refused with `INVALID_VALUE` and no list of the operators. It is `INVALID_OPERATOR` now.
 - **Fixed:** `{ team: 5, teamId: { $ne: 3 } }` in one `where` lost one of the conditions.
 - The doctor finds tables of older versions on MySQL / MariaDB that ignore case and accents, and converts them. `MigrationSession.findOutdatedText()` lists them; adapters support it with `inspector.textComparison`.
 - **Breaking:** `$startsWith` and `$endsWith` are case-sensitive on every database. PostgreSQL and MongoDB ignored case. Use the new `$istartsWith` and `$iendsWith` for that.

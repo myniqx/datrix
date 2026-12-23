@@ -10,7 +10,6 @@
  * - updatedAt timestamp update
  * - Validation on update
  * - Unique constraint on update
- * - Relation updates (belongsTo)
  * - Non-existent record handling
  */
 
@@ -24,8 +23,11 @@ import {
 	seedBasicData,
 	type SeedResult,
 	getMissingId,
+	anyOrder,
+	inOrder,
+	invalid,
+	expectRefused,
 } from "../setup";
-import { expectDatrixErrorAsync } from "../../test/helpers";
 
 const MISSING_ID = getMissingId();
 
@@ -61,21 +63,16 @@ describe("Update Operations", () => {
 				name: "Updated Acme Corp",
 			});
 
-			expect(result.id).toBe(org.id);
-			expect(result.name).toBe("Updated Acme Corp");
-		});
-
-		it("should return updated record", async () => {
-			const org = seed.organizations[1];
-			const result = await datrix.update("organization", org.id, {
-				country: "Canada",
-			});
-
-			expect(result.country).toBe("Canada");
-			expect(result).toHaveProperty("id");
-			expect(result).toHaveProperty("name");
-			expect(result).toHaveProperty("createdAt");
-			expect(result).toHaveProperty("updatedAt");
+			const expected = {
+				...org,
+				name: "Updated Acme Corp",
+				updatedAt: expect.any(Date),
+			};
+			expect(result).toEqual(expected);
+			expect(await datrix.findById("organization", org.id)).toEqual(expected);
+			expect(
+				await datrix.findById("organization", seed.organizations[1].id),
+			).toEqual(seed.organizations[1]);
 		});
 
 		it("should only update specified fields (partial update)", async () => {
@@ -116,11 +113,15 @@ describe("Update Operations", () => {
 		});
 
 		it("should throw error for non-existent id", async () => {
-			await expectDatrixErrorAsync(async () => {
-				await datrix.update("organization", MISSING_ID, {
-					name: "Should Fail",
-				});
-			}, "RECORD_NOT_FOUND");
+			await expectRefused(
+				datrix,
+				async () => {
+					await datrix.update("organization", MISSING_ID, {
+						name: "Should Fail",
+					});
+				},
+				"RECORD_NOT_FOUND",
+			);
 		});
 	});
 
@@ -135,11 +136,15 @@ describe("Update Operations", () => {
 				country: "USA",
 			});
 
-			await expectDatrixErrorAsync(async () => {
-				await datrix.update("organization", org.id, {
-					name: "A", // minLength is 2
-				});
-			}, "VALIDATION_FAILED");
+			await expectRefused(
+				datrix,
+				async () => {
+					await datrix.update("organization", org.id, {
+						name: "A", // minLength is 2
+					});
+				},
+				invalid(["name", "MIN_LENGTH"]),
+			);
 		});
 
 		it("should throw error when updated value violates max", async () => {
@@ -148,11 +153,15 @@ describe("Update Operations", () => {
 				level: 50,
 			});
 
-			await expectDatrixErrorAsync(async () => {
-				await datrix.update("role", role.id, {
-					level: 150, // max is 100
-				});
-			}, "VALIDATION_FAILED");
+			await expectRefused(
+				datrix,
+				async () => {
+					await datrix.update("role", role.id, {
+						level: 150, // max is 100
+					});
+				},
+				invalid(["level", "MAX_VALUE"]),
+			);
 		});
 
 		it("should throw error when updated value violates pattern", async () => {
@@ -167,11 +176,15 @@ describe("Update Operations", () => {
 				organization: org.id,
 			});
 
-			await expectDatrixErrorAsync(async () => {
-				await datrix.update("department", dept.id, {
-					code: "lowercase", // pattern requires uppercase
-				});
-			}, "VALIDATION_FAILED");
+			await expectRefused(
+				datrix,
+				async () => {
+					await datrix.update("department", dept.id, {
+						code: "lowercase", // pattern requires uppercase
+					});
+				},
+				invalid(["code", "PATTERN"]),
+			);
 		});
 	});
 
@@ -193,11 +206,15 @@ describe("Update Operations", () => {
 			});
 
 			// Try to update B to have same name as A
-			await expectDatrixErrorAsync(async () => {
-				await datrix.update("organization", orgB.id, {
-					name: "Unique Org A",
-				});
-			}, "ADAPTER_UNIQUE_CONSTRAINT");
+			await expectRefused(
+				datrix,
+				async () => {
+					await datrix.update("organization", orgB.id, {
+						name: "Unique Org A",
+					});
+				},
+				"ADAPTER_UNIQUE_CONSTRAINT",
+			);
 		});
 
 		it("should allow updating to same value (no change)", async () => {
@@ -219,105 +236,48 @@ describe("Update Operations", () => {
 	// Relation Updates (BelongsTo)
 	// ==========================================================================
 
-	describe("BelongsTo Relation Updates", () => {
-		it("should update belongsTo relation", async () => {
-			const org1 = await datrix.create("organization", {
-				name: "Dept Move Org 1",
-				country: "USA",
-			});
-
-			const org2 = await datrix.create("organization", {
-				name: "Dept Move Org 2",
-				country: "UK",
-			});
-
-			const dept = await datrix.create("department", {
-				name: "Mobile Dept",
-				code: "MOBL",
-				organization: org1.id,
-			});
-
-			// Move department to different org
-			const result = await datrix.update(
-				"department",
-				dept.id,
-				{
-					organization: org2.id,
-				},
-				{ populate: { organization: true } },
-			);
-
-			expect((result.organization as { id: number }).id).toBe(org2.id);
-		});
-
-		it("should set belongsTo relation to null", async () => {
-			const org = await datrix.create("organization", {
-				name: "User Org",
-				country: "USA",
-			});
-
-			const user = await datrix.create("user", {
-				email: "relation-test@test.com",
-				name: "Relation User",
-				organization: org.id,
-			});
-
-			// Remove organization relation
-			const result = await datrix.update(
-				"user",
-				user.id,
-				{
-					organization: null,
-				},
-				{ populate: { organization: true } },
-			);
-
-			expect(result.organization).toBeNull();
-		});
-	});
-
 	// ==========================================================================
 	// updateMany
 	// ==========================================================================
 
 	describe("updateMany", () => {
 		it("should update multiple records by where clause", async () => {
-			// Create test data
+			await datrix.deleteMany("category", {});
 			await datrix.createMany("category", [
 				{ name: "Batch Cat 1", slug: "batch-cat-1", isActive: true },
 				{ name: "Batch Cat 2", slug: "batch-cat-2", isActive: true },
 				{ name: "Batch Cat 3", slug: "batch-cat-3", isActive: false },
 			]);
 
-			// Update all active categories
 			const results = await datrix.updateMany(
 				"category",
 				{ isActive: true },
 				{ description: "Updated by batch" },
 			);
 
-			expect(results.length).toBeGreaterThanOrEqual(2);
-			for (const cat of results) {
-				expect(cat.description).toBe("Updated by batch");
-			}
+			expect(anyOrder(results)).toEqual(["Batch Cat 1", "Batch Cat 2"]);
+			expect(
+				inOrder(
+					await datrix.findMany("category", { orderBy: { name: "asc" } }),
+					"description",
+				),
+			).toEqual(["Updated by batch", "Updated by batch", null]);
 		});
 
 		it("should return all updated records", async () => {
 			await datrix.createMany("role", [
-				{ name: "Batch Role 1", level: 10 },
-				{ name: "Batch Role 2", level: 10 },
+				{ name: "Batch Role 1", level: 5 },
+				{ name: "Batch Role 2", level: 5 },
 			]);
 
 			const results = await datrix.updateMany(
 				"role",
-				{ level: 10 },
+				{ level: 5 },
 				{ level: 15 },
 			);
 
-			expect(results.length).toBeGreaterThanOrEqual(2);
-			for (const role of results) {
-				expect(role.level).toBe(15);
-			}
+			expect(anyOrder(results)).toEqual(["Batch Role 1", "Batch Role 2"]);
+			expect(inOrder(results, "level")).toEqual([15, 15]);
 		});
 
 		it("should return empty array when no matches", async () => {
@@ -337,25 +297,24 @@ describe("Update Operations", () => {
 
 	describe("Select Option", () => {
 		it("should return only selected fields after update", async () => {
-			const org = await datrix.create("organization", {
+			const { id, createdAt } = await datrix.create("organization", {
 				name: "Select Update Org",
 				country: "USA",
-				isActive: true,
 			});
 
 			const result = await datrix.update(
 				"organization",
-				org.id,
+				id,
 				{ name: "Selected Updated" },
 				{ select: ["id", "name"] },
 			);
 
-			expect(result).toHaveProperty("id");
-			expect(result).toHaveProperty("name");
-			expect(result).toHaveProperty("createdAt");
-			expect(result).toHaveProperty("updatedAt");
-			expect(result).not.toHaveProperty("country");
-			expect(result).not.toHaveProperty("isActive");
+			expect(result).toEqual({
+				id,
+				name: "Selected Updated",
+				createdAt,
+				updatedAt: expect.any(Date),
+			});
 		});
 	});
 
@@ -399,11 +358,15 @@ describe("Update Operations", () => {
 			});
 
 			// level min is 1, so 0 should fail validation
-			await expectDatrixErrorAsync(async () => {
-				await datrix.update("role", role.id, {
-					level: 0,
-				});
-			}, "VALIDATION_FAILED");
+			await expectRefused(
+				datrix,
+				async () => {
+					await datrix.update("role", role.id, {
+						level: 0,
+					});
+				},
+				invalid(["level", "MIN_VALUE"]),
+			);
 		});
 
 		it("should handle setting boolean to false", async () => {

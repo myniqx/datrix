@@ -495,11 +495,13 @@ describe("Where Operators", () => {
 
 	describe("Error Cases", () => {
 		it("should throw error for invalid operator", async () => {
-			await expect(
-				datrix.findMany("user", {
-					where: { name: { $invalid: "test" } } as Record<string, unknown>,
-				}),
-			).rejects.toThrow();
+			for (const name of [{ $invalid: "test" }, { $eq: "x", $invalid: 1 }]) {
+				await expect(
+					datrix.findMany("user", {
+						where: { name } as Record<string, unknown>,
+					}),
+				).rejects.toMatchObject({ code: "INVALID_OPERATOR" });
+			}
 		});
 
 		it("should throw error for invalid field", async () => {
@@ -507,7 +509,7 @@ describe("Where Operators", () => {
 				datrix.findMany("user", {
 					where: { nonExistent: "value" },
 				}),
-			).rejects.toThrow();
+			).rejects.toMatchObject({ code: "INVALID_FIELD" });
 		});
 	});
 });

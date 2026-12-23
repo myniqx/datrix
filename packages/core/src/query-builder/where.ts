@@ -540,6 +540,12 @@ export function validateWhereClause<T extends DatrixEntry>(
 				value !== null &&
 				!(value instanceof Date)
 			) {
+				const operator = Object.keys(value as object).find((name) =>
+					name.startsWith("$"),
+				);
+				if (operator) {
+					throwInvalidOperator(key, operator, COMPARISON_OPERATORS);
+				}
 				throwInvalidValue("where", key, value, "primitive value");
 			}
 		}

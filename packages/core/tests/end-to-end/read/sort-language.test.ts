@@ -130,7 +130,9 @@ describe("orderBy in the order of a language", () => {
 					await datrix.findMany("word", { where: { text: { $in: [text] } } }),
 				),
 			).toEqual(found);
-			await expect(datrix.create("word", { text })).rejects.toThrow();
+			await expect(datrix.create("word", { text })).rejects.toMatchObject({
+				code: "ADAPTER_UNIQUE_CONSTRAINT",
+			});
 		}
 		expect(await datrix.count("word")).toBe(TURKISH.length + others.length);
 		expect(await datrix.count("word", { text: { $nin: ["ışık", "su"] } })).toBe(

@@ -161,7 +161,7 @@ describe("datrix.transaction()", () => {
 						// swallowed on purpose
 					}
 				}),
-			).rejects.toThrow();
+			).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
 
 			expect(await countByPrefix("tx-swallow-")).toBe(0);
 		});
@@ -189,7 +189,7 @@ describe("datrix.transaction()", () => {
 						throw error;
 					}
 				}),
-			).rejects.toThrow();
+			).rejects.toMatchObject({ code: "TRANSACTION_ABORTED" });
 
 			expect(abortedError).toMatchObject({ code: "TRANSACTION_ABORTED" });
 			expect(await countByPrefix("tx-abort-")).toBe(0);
@@ -205,7 +205,9 @@ describe("datrix.transaction()", () => {
 			await expect(
 				leaked!.create("user", { email: "tx-leak@test.com", name: "Leak" }),
 			).rejects.toMatchObject({ code: "TRANSACTION_CLOSED" });
-			expect(() => leaked!.afterCommit(() => {})).toThrow();
+			expect(() => leaked!.afterCommit(() => {})).toThrow(
+				expect.objectContaining({ code: "TRANSACTION_CLOSED" }),
+			);
 		});
 	});
 

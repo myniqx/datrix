@@ -16,7 +16,22 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { Datrix } from "@datrix/core";
 import fs from "node:fs/promises";
-import { createTestConfig, getTmpDir, setupTables } from "../setup";
+import {
+	createTestConfig,
+	getTmpDir,
+	setupTables,
+	anyOrder,
+	inOrder,
+} from "../setup";
+
+const QUERIED = [
+	{ email: "a@query.com", name: "Young", age: 20, isActive: true },
+	{ email: "b@query.com", name: "Old", age: 40, isActive: true },
+	{ email: "c@query.com", name: "Oldest", age: 41, isActive: true },
+	{ email: "d@query.com", name: "Young inactive", age: 20, isActive: false },
+	{ email: "e@query.com", name: "Old inactive", age: 40, isActive: false },
+	{ email: "f@query.com", name: "No age", isActive: true },
+];
 
 describe("Edge Cases", () => {
 	let datrix: Datrix;
@@ -203,21 +218,21 @@ describe("Edge Cases", () => {
 				).id,
 			});
 
-			expect(post["content"]).toContain("\n");
+			expect(post["content"]).toBe("Line 1\nLine 2\nLine 3");
 		});
 
 		it("should handle SQL injection attempt in data", async () => {
+			const before = await datrix.count("user");
 			const user = await datrix.create("user", {
 				email: "injection@test.com",
 				name: "'; DROP TABLE users; --",
 			});
 
-			// Should be stored as-is, not executed
-			expect(user["name"]).toBe("'; DROP TABLE users; --");
-
-			// Table should still exist
-			const count = await datrix.count("user");
-			expect(count).toBeGreaterThan(0);
+			// Stored as-is, not executed
+			expect(await datrix.findById("user", user.id)).toMatchObject({
+				name: "'; DROP TABLE users; --",
+			});
+			expect(await datrix.count("user")).toBe(before + 1);
 		});
 	});
 
@@ -250,8 +265,7 @@ describe("Edge Cases", () => {
 				name: "User 👋 Hello 🌍",
 			});
 
-			expect(user["name"]).toContain("👋");
-			expect(user["name"]).toContain("🌍");
+			expect(user["name"]).toBe("User 👋 Hello 🌍");
 		});
 
 		it("should handle emoji in search", async () => {
@@ -260,11 +274,11 @@ describe("Edge Cases", () => {
 				name: "Emoji 🔥 User",
 			});
 
-			const found = await datrix.findOne("user", {
-				name: { $like: "%🔥%" },
+			const found = await datrix.findMany("user", {
+				where: { name: { $like: "%🔥%" } },
 			});
 
-			expect(found).not.toBeNull();
+			expect(inOrder(found, "email")).toEqual(["emoji-search@test.com"]);
 		});
 	});
 
@@ -288,7 +302,9 @@ describe("Edge Cases", () => {
 				},
 			});
 
-			expect((user.metadata as Record<string, unknown>).level1).toBeDefined();
+			expect(user["metadata"]).toEqual({
+				level1: { level2: { level3: { value: "deep" } } },
+			});
 		});
 
 		it("should handle JSON with array of objects", async () => {
@@ -303,8 +319,12 @@ describe("Edge Cases", () => {
 				},
 			});
 
-			const meta = user.metadata as { items: unknown[] };
-			expect(meta.items).toHaveLength(2);
+			expect(user["metadata"]).toEqual({
+				items: [
+					{ id: 1, name: "Item 1" },
+					{ id: 2, name: "Item 2" },
+				],
+			});
 		});
 
 		it("should handle JSON with special values", async () => {
@@ -321,10 +341,14 @@ describe("Edge Cases", () => {
 				},
 			});
 
-			const meta = user["metadata"] as Record<string, unknown>;
-			expect(meta.nullValue).toBeNull();
-			expect(meta.boolTrue).toBe(true);
-			expect(meta.boolFalse).toBe(false);
+			expect(user["metadata"]).toEqual({
+				nullValue: null,
+				boolTrue: true,
+				boolFalse: false,
+				number: 42,
+				float: 3.14,
+				string: "text",
+			});
 		});
 	});
 
@@ -334,14 +358,17 @@ describe("Edge Cases", () => {
 
 	describe("Date Edge Cases", () => {
 		it("should handle createdAt/updatedAt automatically", async () => {
+			const start = Date.now();
 			const user = await datrix.create("user", {
 				email: "dates@test.com",
 				name: "Date User",
 			});
+			const end = Date.now();
 
-			expect(user.createdAt).toBeDefined();
-			expect(user.updatedAt).toBeDefined();
-			expect(new Date(user.createdAt)).toBeInstanceOf(Date);
+			expect(user.createdAt).toBeInstanceOf(Date);
+			expect(user.createdAt.getTime()).toBeGreaterThanOrEqual(start);
+			expect(user.createdAt.getTime()).toBeLessThanOrEqual(end);
+			expect(user.updatedAt).toEqual(user.createdAt);
 		});
 
 		it("should update updatedAt on modification", async () => {
@@ -379,9 +406,13 @@ describe("Edge Cases", () => {
 
 			const results = await Promise.all(promises);
 
-			expect(results).toHaveLength(10);
-			const uniqueIds = new Set(results.map((r) => r.id));
-			expect(uniqueIds.size).toBe(10);
+			expect(inOrder(results)).toEqual(
+				Array.from({ length: 10 }, (_, i) => `Concurrent User ${i}`),
+			);
+			expect(new Set(results.map((r) => r.id)).size).toBe(10);
+			expect(
+				await datrix.count("user", { email: { $like: "concurrent-create-%" } }),
+			).toBe(10);
 		});
 
 		it("should handle concurrent reads", async () => {
@@ -396,10 +427,7 @@ describe("Edge Cases", () => {
 
 			const results = await Promise.all(promises);
 
-			for (const result of results) {
-				expect(result).not.toBeNull();
-				expect(result!.id).toBe(user.id);
-			}
+			expect(results).toEqual(Array(10).fill(user));
 		});
 
 		it("should handle concurrent updates to different records", async () => {
@@ -415,7 +443,16 @@ describe("Edge Cases", () => {
 
 			const results = await Promise.all(promises);
 
-			expect(results).toHaveLength(3);
+			const names = ["Updated CU 0", "Updated CU 1", "Updated CU 2"];
+			expect(inOrder(results)).toEqual(names);
+			expect(
+				inOrder(
+					await datrix.findMany("user", {
+						where: { email: { $like: "concurrent-update-%" } },
+						orderBy: { email: "asc" },
+					}),
+				),
+			).toEqual(names);
 		});
 	});
 
@@ -425,36 +462,38 @@ describe("Edge Cases", () => {
 
 	describe("Query Edge Cases", () => {
 		it("should handle query with many conditions", async () => {
+			await datrix.createMany("user", QUERIED);
 			const users = await datrix.findMany("user", {
 				where: {
 					$and: [
 						{ isActive: true },
-						{ age: { $gte: 0 } },
-						{ age: { $lte: 150 } },
-						{ email: { $like: "%@test.com" } },
-						{ name: { $ne: "" } },
+						{ age: { $gte: 10 } },
+						{ age: { $lte: 40 } },
+						{ email: { $like: "%@query.com" } },
+						{ name: { $ne: "Old" } },
 					],
 				},
 			});
 
-			expect(Array.isArray(users)).toBe(true);
+			expect(anyOrder(users)).toEqual(["Young"]);
 		});
 
 		it("should handle deeply nested $or/$and", async () => {
 			const users = await datrix.findMany("user", {
 				where: {
-					$or: [
+					$and: [
+						{ email: { $like: "%@query.com" } },
 						{
-							$and: [{ isActive: true }, { age: { $gte: 30 } }],
-						},
-						{
-							$and: [{ isActive: false }, { age: { $lt: 30 } }],
+							$or: [
+								{ $and: [{ isActive: true }, { age: { $gte: 30 } }] },
+								{ $and: [{ isActive: false }, { age: { $lt: 30 } }] },
+							],
 						},
 					],
 				},
 			});
 
-			expect(Array.isArray(users)).toBe(true);
+			expect(anyOrder(users)).toEqual(["Old", "Oldest", "Young inactive"]);
 		});
 
 		it("should handle empty $in array", async () => {
@@ -475,7 +514,7 @@ describe("Edge Cases", () => {
 				where: { id: { $in: [user.id] } },
 			});
 
-			expect(found).toHaveLength(1);
+			expect(found).toEqual([user]);
 		});
 	});
 });

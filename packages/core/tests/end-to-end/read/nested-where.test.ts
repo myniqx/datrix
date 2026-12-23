@@ -13,7 +13,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { Datrix } from "@datrix/core";
 import fs from "node:fs/promises";
-import { createTestConfig, getTmpDir, setupTables } from "../setup";
+import { anyOrder, createTestConfig, getTmpDir, setupTables } from "../setup";
 
 describe("Nested Where", () => {
 	let datrix: Datrix;
@@ -168,10 +168,7 @@ describe("Nested Where", () => {
 				},
 			});
 
-			expect(results).toHaveLength(2); // Alice and Bob
-			for (const user of results) {
-				expect(["Alice", "Bob"]).toContain(user.name);
-			}
+			expect(anyOrder(results)).toEqual(["Alice", "Bob"]);
 		});
 
 		it("should filter by belongsTo with operator", async () => {
@@ -181,10 +178,7 @@ describe("Nested Where", () => {
 				},
 			});
 
-			expect(results).toHaveLength(2); // Engineering and Sales (from Acme)
-			for (const dept of results) {
-				expect(["Engineering", "Sales"]).toContain(dept.name);
-			}
+			expect(anyOrder(results)).toEqual(["Engineering", "Sales"]);
 		});
 
 		it("should filter by belongsTo country", async () => {
@@ -205,7 +199,8 @@ describe("Nested Where", () => {
 				},
 			});
 
-			expect(results).toHaveLength(2); // Alice (eng 100k) and Bob (sales 50k)
+			// Engineering has 100k, Sales 50k
+			expect(anyOrder(results)).toEqual(["Alice", "Bob"]);
 		});
 
 		// core Issue 7 — a belongsTo relation accepts the same primitive id
@@ -216,10 +211,7 @@ describe("Nested Where", () => {
 				where: { organization: orgs.acme },
 			});
 
-			expect(results).toHaveLength(2); // Alice and Bob
-			for (const user of results) {
-				expect(["Alice", "Bob"]).toContain(user.name);
-			}
+			expect(anyOrder(results)).toEqual(["Alice", "Bob"]);
 		});
 	});
 
@@ -238,7 +230,7 @@ describe("Nested Where", () => {
 				},
 			});
 
-			expect(results).toHaveLength(2); // Alice and Bob
+			expect(anyOrder(results)).toEqual(["Alice", "Bob"]);
 		});
 
 		it("should filter posts by author's organization", async () => {
@@ -250,7 +242,7 @@ describe("Nested Where", () => {
 				},
 			});
 
-			expect(results).toHaveLength(2); // Both posts by Acme users
+			expect(anyOrder(results, "slug")).toEqual(["js-tips", "python-basics"]);
 		});
 
 		it("should filter posts by category status", async () => {
@@ -278,10 +270,7 @@ describe("Nested Where", () => {
 				},
 			});
 
-			expect(results).toHaveLength(2); // Alice and Bob (active + USA)
-			for (const user of results) {
-				expect(user.isActive).toBe(true);
-			}
+			expect(anyOrder(results)).toEqual(["Alice", "Bob"]);
 		});
 
 		it("should combine multiple nested relations", async () => {
@@ -325,10 +314,7 @@ describe("Nested Where", () => {
 			});
 
 			// Charlie (UK) + Alice (ENG)
-			expect(results).toHaveLength(2);
-			const names = results.map((u) => u.name);
-			expect(names).toContain("Alice");
-			expect(names).toContain("Charlie");
+			expect(anyOrder(results)).toEqual(["Alice", "Charlie"]);
 		});
 
 		it("should use $and with nested where", async () => {
@@ -339,7 +325,7 @@ describe("Nested Where", () => {
 			});
 
 			// Alice and Bob (both active user + active org)
-			expect(results).toHaveLength(2);
+			expect(anyOrder(results)).toEqual(["Alice", "Bob"]);
 		});
 	});
 
@@ -378,10 +364,7 @@ describe("Nested Where", () => {
 				},
 			});
 
-			expect(results).toHaveLength(2);
-			for (const cat of results) {
-				expect(["Child Category", "Another Child"]).toContain(cat.name);
-			}
+			expect(anyOrder(results)).toEqual(["Another Child", "Child Category"]);
 		});
 
 		it("should combine self-reference with local field", async () => {
@@ -421,10 +404,7 @@ describe("Nested Where", () => {
 			});
 
 			// Alice has Admin(100) + Developer(50), Bob has Developer(50)
-			expect(results).toHaveLength(2);
-			const names = results.map((u) => u.name);
-			expect(names).toContain("Alice");
-			expect(names).toContain("Bob");
+			expect(anyOrder(results)).toEqual(["Alice", "Bob"]);
 		});
 
 		it("should filter users who have no matching role (empty result)", async () => {
@@ -448,7 +428,7 @@ describe("Nested Where", () => {
 				datrix.findMany("user", {
 					where: { roles: roles.admin } as never,
 				}),
-			).rejects.toThrow();
+			).rejects.toMatchObject({ code: "INVALID_VALUE" });
 		});
 
 		it("should filter posts by tag name", async () => {
@@ -581,10 +561,9 @@ describe("Nested Where", () => {
 				populate: { organization: { select: ["name"] } },
 			});
 
-			expect(results).toHaveLength(1);
-			expect(results[0]!["organization"]).toMatchObject({
-				name: expect.any(String),
-			});
+			expect(results).toMatchObject([
+				{ name: "Bob", organization: { name: "Acme Corp" } },
+			]);
 		});
 	});
 
@@ -592,7 +571,9 @@ describe("Nested Where", () => {
 		it("should select fields of a table without timestamps", async () => {
 			const junction = datrix
 				.getAllSchemas()
-				.find((schema) => schema._isJunctionTable)!;
+				.find(
+					(schema) => schema._isJunctionTable && "roleId" in schema.fields,
+				)!;
 			const fields = Object.keys(junction.fields).filter(
 				(name) => junction.fields[name]!.type !== "relation",
 			);
@@ -600,7 +581,8 @@ describe("Nested Where", () => {
 			const rows = await datrix.findMany(junction.name, { select: fields });
 
 			for (const row of rows) expect(row).not.toHaveProperty("createdAt");
-			expect(rows).toHaveLength(await datrix.count(junction.name));
+			// Alice has two roles, Bob one
+			expect(rows).toHaveLength(3);
 		});
 	});
 
@@ -616,7 +598,7 @@ describe("Nested Where", () => {
 						organization: { nonExistentField: "value" },
 					},
 				}),
-			).rejects.toThrow();
+			).rejects.toMatchObject({ code: "INVALID_FIELD" });
 		});
 
 		it("should throw for non-relation field used as nested", async () => {
@@ -626,7 +608,7 @@ describe("Nested Where", () => {
 						name: { someField: "value" },
 					} as Record<string, unknown>,
 				}),
-			).rejects.toThrow();
+			).rejects.toMatchObject({ code: "INVALID_VALUE" });
 		});
 	});
 });
