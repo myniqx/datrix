@@ -15,8 +15,15 @@ import {
 	isValidWhereOperator,
 	isLogicalOperator,
 	getOperatorValueType,
+	MAX_LOGICAL_NESTING_DEPTH,
 } from "@datrix/core";
 import { whereError } from "./errors";
+
+/**
+ * Longest path that can be valid: a key and an index per level, then the
+ * field, its operator and an index. Longer ones are refused before recursion.
+ */
+const MAX_PATH_PARTS = 2 * MAX_LOGICAL_NESTING_DEPTH + 3;
 
 /**
  * Parse where parameter
@@ -44,6 +51,9 @@ export function parseWhere(
 			.filter((p) => p.startsWith("["))
 			.map((p) => p.slice(1));
 		if (parts.length === 0) continue;
+		if (parts.length > MAX_PATH_PARTS) {
+			whereError.maxDepthExceeded(parts.length, parts.slice(0, MAX_PATH_PARTS));
+		}
 
 		// Validate parts (field names and operators)
 		for (let i = 0; i < parts.length; i++) {
@@ -123,10 +133,19 @@ export function parseWhere(
 					validateOperatorValue(part, parsedValue, pathParts);
 				}
 
+				if (current[part] !== undefined) {
+					whereError.conflictingValues(pathParts);
+				}
 				current[part] = parsedValue;
 			} else {
 				if (current[part] === undefined) {
 					current[part] = {};
+				} else if (
+					typeof current[part] !== "object" ||
+					current[part] === null ||
+					Array.isArray(current[part])
+				) {
+					whereError.conflictingValues(pathParts.slice(0, i + 1));
 				}
 				current = current[part] as Record<string, unknown>;
 			}
@@ -178,7 +197,8 @@ function transformToFinalWhere(obj: unknown): unknown {
 				const numericKeys: number[] = [];
 				for (const k of keys) {
 					const num = Number(k);
-					if (isNaN(num) || !Number.isInteger(num) || num < 0) {
+					// "00" or "1e0" would be read as an index that has no value
+					if (!Number.isInteger(num) || num < 0 || String(num) !== k) {
 						whereError.invalidArrayIndexFormat(k, key, [key]);
 					}
 					numericKeys.push(num);
@@ -345,8 +365,6 @@ function validateNestingDepth(
 	depth: number = 0,
 	path: string[] = [],
 ): void {
-	const MAX_LOGICAL_NESTING_DEPTH = 10;
-
 	if (depth > MAX_LOGICAL_NESTING_DEPTH) {
 		whereError.maxDepthExceeded(depth, path);
 	}

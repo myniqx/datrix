@@ -236,6 +236,21 @@ export const whereError = {
 		);
 	},
 
+	conflictingValues(path: string[]) {
+		throw new ParserError(
+			`WHERE clause has more than one value at: ${path.join(".")}`,
+			{
+				code: "INVALID_SYNTAX",
+				parser: "where",
+				location: buildErrorLocation(["where", ...path]),
+				received: path.join("."),
+				expected: "Either one value or nested operators",
+				suggestion:
+					"Combine conditions with operators: where[field][$ne]=a&where[field][$gt]=b",
+			},
+		);
+	},
+
 	emptyLogicalOperator(operator: string, path: string[]) {
 		throw new ParserError(
 			`Logical operator ${operator} requires at least one condition`,
