@@ -130,7 +130,7 @@ export class Migrations {
 
 	plan(): Promise<MigrationPlanView> {
 		return this.jobs.read(async () => {
-			this.current = await this.build(this.answers, false);
+			this.current = await this.build(this.answers, () => false);
 			return this.current.view;
 		});
 	}
@@ -147,8 +147,12 @@ export class Migrations {
 			);
 		}
 		return this.jobs.read(async () => {
-			this.get(id);
-			this.current = await this.build(answers as Answers, true);
+			const previous = this.answersOf(this.get(id).view);
+			this.current = await this.build(
+				answers as Answers,
+				// A new answer can make an earlier one impossible, that is asked again
+				(question, answer) => previous[question] !== answer,
+			);
 			this.answers = Object.fromEntries(
 				this.current.view.questions.flatMap(({ id, answer }) =>
 					answer === null ? [] : [[id, answer]],
@@ -184,7 +188,7 @@ export class Migrations {
 		return this.jobs.change(async () => {
 			try {
 				// The database may have been changed from outside, e.g. by the CLI
-				const plan = await this.build(this.answersOf(view), true).catch(
+				const plan = await this.build(this.answersOf(view), () => true).catch(
 					(error: unknown) => {
 						throw outdated(`The plan no longer fits: ${messageOf(error)}.`);
 					},
@@ -262,8 +266,11 @@ export class Migrations {
 		}
 	}
 
-	/** @param strict - refuse answers that are not possible */
-	private async build(answers: Answers, strict: boolean): Promise<Plan> {
+	/** @param strict - whether an impossible answer is an error or left out */
+	private async build(
+		answers: Answers,
+		strict: (questionId: string, answer: string) => boolean,
+	): Promise<Plan> {
 		const session = await this.datrix.beginMigrate();
 		const outdatedSchemas = this.findOutdated(session);
 		const questions: PanelQuestion[] = [];
@@ -284,7 +291,7 @@ export class Migrations {
 					);
 				}
 			} catch (error) {
-				if (strict) throw error;
+				if (answer !== null && strict(question.id, answer)) throw error;
 				answer = null;
 			}
 			const { id, message, rows, duplicates, options } = question;

@@ -412,6 +412,46 @@ describe("data conflicts", () => {
 	});
 
 	it.runIf(hasForeignKeys)(
+		"asks again when another answer makes this one impossible",
+		async () => {
+			const other: SchemaDefinition = { name: "other", fields: { name: text } };
+			const link = (model: string): FieldDefinition => ({
+				type: "relation",
+				kind: "belongsTo",
+				model,
+				foreignKey: "linkId",
+				required: model === "other",
+			});
+			await setup(item({ link: link("owner") }), owner, other);
+			const target = await create("other", { name: "b" });
+			// Integer ids of the two tables must not match by chance
+			await create("owner", { name: "first" });
+			await create("item", {
+				link: { connect: await create("owner", { name: "a" }) },
+			});
+			await open([item({ link: link("other") }), owner, other]);
+			const model = "fk_model_change:items.link";
+			const kept = await resolve((await plan()).id, { [model]: "keep_column" });
+			const answers = {
+				[model]: "keep_column",
+				"items.linkId": `assign:${target}`,
+			};
+			const ready = await resolve(kept.id, answers);
+			expect(ready.ready).toBe(true);
+			// The record of the earlier answer is gone in the meantime
+			await call("delete", "other", target);
+			const again = await resolve(ready.id, {
+				...answers,
+				[model]: "drop_and_recreate",
+			});
+			expect(
+				again.questions.find(({ id }) => id === "items.linkId")?.answer,
+			).toBeNull();
+			expect(again.ready).toBe(false);
+		},
+	);
+
+	it.runIf(hasForeignKeys)(
 		"sets links to missing records to null",
 		async () => {
 			const other: SchemaDefinition = { name: "other", fields: { name: text } };
