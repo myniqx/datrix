@@ -16,7 +16,7 @@ Requires `mysql2` as a peer dependency.
 
 ## Requirements
 
-- **MySQL 8.0.14+** or **MariaDB 10.5+** — the adapter relies on `LATERAL` joins and `JSON_ARRAYAGG` / `JSON_OBJECT` for relation population.
+- **MySQL 8.0.16+** or **MariaDB 10.11+** (10.5 up to 0.3.2) — the adapter relies on `JSON_ARRAYAGG` / `JSON_OBJECT` for relation population, on enforced `CHECK` constraints, and on collations that respect case and accents.
 - Native foreign key constraints are fully supported and automatically managed by migrations.
 
 ---
@@ -54,8 +54,43 @@ new MySQLAdapter({
 
   charset:  "utf8mb4",  // character set for the connection (default: "utf8mb4")
   timezone: "local",    // timezone for date/time columns (default: "local")
+
+  // Rules for comparing and sorting text in new tables, see below
+  // collation: "utf8mb4_tr_0900_as_cs",
 })
 ```
+
+---
+
+## Comparing and sorting text
+
+**Changed (Unreleased):** Datrix creates tables with the collation `utf8mb4_0900_as_cs`, on MariaDB `utf8mb4_uca1400_nopad_as_cs`. "Ann", "ann" and "Änn" are different values in filters (`$eq`, `$ne`, `$in`, `$nin`) and for `unique`, as on the other databases, and so is a space at the end. Sorting follows the Unicode rules: ş comes next to s, not after z.
+
+Tables from 0.3.2 or older use `utf8mb4_unicode_ci`, which takes all of these for equal. [`datrix doctor --fix`](/docs/cli#converting-tables-on-mysql-and-mariadb) converts them.
+
+### `collation` (New in Unreleased)
+
+Set it to sort by the rules of a language. In Turkish, ş comes after every s and before t, and ı before i:
+
+| Database | Turkish |
+| --- | --- |
+| MySQL | `utf8mb4_tr_0900_as_cs` |
+| MariaDB | `utf8mb4_uca1400_turkish_nopad_as_cs` |
+
+`SHOW COLLATION LIKE '%as_cs'` lists the others. Only `utf8mb4` collations are accepted, and connecting fails if the server does not know the name. In a connection string, add `?collation=...`.
+
+- It applies to **tables created from then on**. New columns get the collation of their table, foreign keys the one of the column they refer to. `doctor` only converts tables with the old default `utf8mb4_unicode_ci`; tables with any other collation stay as they are.
+- With a `_ci` collation, `$eq`, `$ne`, `$in`, `$nin`, `groupBy` and `unique` ignore case, and with `_ai_ci` accents too. That is different from the other databases.
+- Text operators (`$like`, `$contains`, `$startsWith`, `$regex`, ...) give the same results with every collation: they respect accents, and case unless they start with `$i`. They compare character codes and do not use an index.
+- To keep the old behavior, set `collation: "utf8mb4_unicode_ci"`. `doctor` then reports nothing.
+
+### Exceptions
+
+Some texts look the same but consist of different characters. MySQL and MariaDB take these for equal, also for `unique`; PostgreSQL, MongoDB and JSON do not:
+
+- "é" as one character and as "e" with a combining accent. Call `normalize("NFC")` on text from outside to have only one form everywhere.
+- Text with and without invisible characters, such as a zero-width space, a soft hyphen or a byte order mark, and an emoji with and without its variation selector.
+- A few characters that Unicode defines as the same, such as "Å" and the ångström sign.
 
 ---
 
@@ -80,6 +115,7 @@ Migration operations map to native SQL DDL (`CREATE TABLE`, `ALTER TABLE`, `CREA
 
 ## Known limitations
 
+- Some different texts are equal, see [Exceptions](#exceptions).
 - DDL operations in migrations cannot be rolled back on failure (see above).
 - **New in 0.2.1:** `upsert` / `upsertMany` use `INSERT ... ON DUPLICATE KEY UPDATE`, which matches on **any** unique key of the table, not only `conflictOn`. A row that collides with a different unique key than the one you named updates that record instead of inserting.
 - It is strongly recommended to run the server with strict mode enabled (`STRICT_ALL_TABLES` or `STRICT_TRANS_TABLES`). Without it, MySQL/MariaDB silently truncates data or coerces types instead of raising errors.

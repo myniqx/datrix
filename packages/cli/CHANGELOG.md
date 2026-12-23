@@ -4,6 +4,7 @@
 
 ### Patch Changes
 
+- `datrix doctor` finds tables on MySQL / MariaDB that ignore case and accents, and `--fix` converts them. `datrix migrate` points to it when nothing is left to migrate, also as `outdatedText` with `--dry-run --json`.
 - **Fixed:** `jiti`, which loads `datrix.config.ts`, was not a dependency. In a clean install the commands failed with "Cannot find package 'jiti'" unless another package brought it.
 - Added `datrix panel`, which starts the local web panel of `@datrix/panel`.
 - `datrix migrate` stops before changing anything when a field or index becomes unique and rows share a value; the values and their rows are listed, also with `--dry-run --json`.

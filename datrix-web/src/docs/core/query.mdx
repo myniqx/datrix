@@ -64,7 +64,11 @@ await datrix.findMany("user", {
 });
 ```
 
-Text operators respect case on every database, except those that start with `$i`.
+Text operators respect case on every database, except those that start with `$i`. `$eq`, `$ne`, `$in` and `$nin` compare the exact text: "Ann", "ann" and "Änn" are three values. On MySQL and MariaDB this depends on the [collation](/docs/adapters/mysql#comparing-and-sorting-text) of the table.
+
+> **Changed (Unreleased):** on MySQL and MariaDB, `$eq`, `$ne`, `$in` and `$nin` ignored case and accents.
+
+**What can differ between databases:** sorting text with `orderBy`, and which letters belong together when case is ignored (such as the Turkish ı, i and İ), follow language rules that each database brings itself.
 
 > **Changed (Unreleased):** `$startsWith` and `$endsWith` ignored case on PostgreSQL and MongoDB. Use `$istartsWith` and `$iendsWith` to keep that.
 
