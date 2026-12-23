@@ -129,6 +129,13 @@ export class SessionStrategy {
 	}
 
 	/**
+	 * Delete all sessions of a user, if the store supports it
+	 */
+	async deleteByUser(userId: DatrixId): Promise<void> {
+		await this.store.deleteByUser?.(userId);
+	}
+
+	/**
 	 * Refresh session (extend expiration)
 	 */
 	async refresh(sessionId: string): Promise<SessionData> {
@@ -217,6 +224,14 @@ export class MemorySessionStore implements SessionStore {
 	async delete(sessionId: string): Promise<void> {
 		const key = this.getKey(sessionId);
 		this.sessions.delete(key);
+	}
+
+	async deleteByUser(userId: DatrixId): Promise<void> {
+		for (const [key, session] of this.sessions.entries()) {
+			if (session.userId === userId) {
+				this.sessions.delete(key);
+			}
+		}
 	}
 
 	async cleanup(): Promise<number> {

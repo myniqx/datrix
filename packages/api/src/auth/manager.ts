@@ -18,6 +18,7 @@ import {
 	IAuthManager,
 	LoginResult,
 	DatrixEntry,
+	DatrixId,
 } from "@datrix/core";
 
 /**
@@ -119,6 +120,13 @@ export class AuthManager<
 		}
 
 		await this.sessionStrategy.delete(sessionId);
+	}
+
+	/**
+	 * Destroy all sessions of a user
+	 */
+	async logoutUser(userId: DatrixId): Promise<void> {
+		await this.sessionStrategy?.deleteByUser(userId);
 	}
 
 	/**

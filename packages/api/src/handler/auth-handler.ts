@@ -23,7 +23,6 @@ import { DatrixError } from "@datrix/core";
 import { AuthenticatedUser } from "@datrix/core";
 import { DatrixEntry } from "@datrix/core";
 import { AuthUser } from "@datrix/core";
-import { FallbackValue } from "@datrix/core";
 import { FallbackInput } from "@datrix/core";
 import { LoginResult } from "@datrix/core";
 
@@ -39,6 +38,24 @@ const DUMMY_SALT = "0".repeat(64);
  */
 function hashResetToken(token: string): string {
 	return createHash("sha256").update(token).digest("hex");
+}
+
+/**
+ * Read the JSON object a client sent
+ *
+ * @throws {DatrixApiError} 400 for anything else
+ */
+async function readBody(request: Request): Promise<Record<string, unknown>> {
+	let body: unknown;
+	try {
+		body = await request.json();
+	} catch {
+		throw handlerError.invalidBody("Malformed JSON");
+	}
+	if (typeof body !== "object" || body === null || Array.isArray(body)) {
+		throw handlerError.invalidBody("Expected a JSON object");
+	}
+	return body as Record<string, unknown>;
 }
 
 /**
@@ -121,7 +138,7 @@ export function createAuthHandlers<
 				throw handlerError.permissionDenied("Registration is disabled");
 			}
 
-			const body = (await request.json()) as FallbackValue;
+			const body = await readBody(request);
 			const { email, password, ...extraData } = body;
 
 			if (!email || typeof email !== "string") {
@@ -217,8 +234,7 @@ export function createAuthHandlers<
 	 */
 	async function login(request: Request): Promise<Response> {
 		try {
-			const body = await request.json();
-			const { email, password } = body as Record<string, string>;
+			const { email, password } = await readBody(request);
 
 			if (!email || typeof email !== "string") {
 				throw handlerError.invalidBody("Email is required");
@@ -369,7 +385,7 @@ export function createAuthHandlers<
 				throw handlerError.permissionDenied("Password reset is not configured");
 			}
 
-			const body = (await request.json()) as Record<string, unknown>;
+			const body = await readBody(request);
 			const { email } = body;
 
 			if (!email || typeof email !== "string") {
@@ -409,7 +425,12 @@ export function createAuthHandlers<
 				resetTokenExpiry: expiry,
 			});
 
-			await onForgotPassword(authRecord, token);
+			// A failure must not be visible: it would tell that the email exists
+			try {
+				await onForgotPassword(authRecord, token);
+			} catch (error) {
+				console.error("[Datrix API] onForgotPassword failed:", error);
+			}
 
 			return jsonResponse({ data: { success: true } });
 		} catch (error) {
@@ -432,7 +453,7 @@ export function createAuthHandlers<
 	 */
 	async function resetPassword(request: Request): Promise<Response> {
 		try {
-			const body = (await request.json()) as Record<string, unknown>;
+			const body = await readBody(request);
 			const { token, password } = body;
 
 			if (!token || typeof token !== "string") {
@@ -464,6 +485,8 @@ export function createAuthHandlers<
 				resetToken: null,
 				resetTokenExpiry: null,
 			});
+
+			await authManager.logoutUser(authRecord.id);
 
 			return jsonResponse({ data: { success: true } });
 		} catch (error) {
