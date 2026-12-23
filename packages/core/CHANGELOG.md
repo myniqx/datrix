@@ -1,5 +1,23 @@
 # @datrix/core
 
+## Unreleased
+
+### Patch Changes
+
+- **Fixed:** the foreign key column of a relation depended on the order of the schemas. A `hasMany` defined before a required `belongsTo` made the column optional with `onDelete: "setNull"` instead of required with `"cascade"`, and a `hasOne` could lack its unique constraint. Existing projects can get a migration from this.
+- **Fixed:** schemas whose foreign keys form a circle could not be created or dropped on SQL databases, e.g. a schema with both a single and a multiple file field.
+- **Fixed:** new tables can refer to a table that is renamed in the same migration.
+- **Fixed:** tables are dropped in the order their foreign keys allow. A drop that fails now fails the migration instead of being ignored.
+- **Fixed:** `disconnect` on `hasOne` and `hasMany` also unlinked records that belong to another parent. `set` and `connect` no longer clear links that stay, which failed for required relations.
+- **Fixed:** `select` on a junction table asked for timestamps it does not have.
+- Migrations look for duplicates before a field or index becomes unique, on every database, and stop with the values and their rows. New conflict kind `"duplicate"` in `findDataConflicts()`.
+- `diagnose()` finds unique fields the database does not enforce, and `fixIssues()` creates the index.
+- `apply()` throws a `MigrationFailedError` with the result of each operation when the database refuses a change. Results of successful migrations have `operations` too.
+- `getPlan()` includes the data transfers between foreign keys and junction tables.
+- Added the field option `sensitive`, which tools that show data use to mask a value. It never causes a migration.
+- Added `ambiguousQuestion`, `conflictQuestion`, `answerAmbiguous`, `answerConflict`, `describeOperation` and `suggestsStructureMismatch` for tools that run migrations.
+- Adapter contract: `migrationLevel` 3. Adapters enforce `unique` in every operation that creates or changes a column, handle `setUnique` and implement `findDuplicates`. `beginMigrate()` and `diagnose()` refuse older adapters; queries still work.
+
 ## 0.3.2
 
 ### Patch Changes

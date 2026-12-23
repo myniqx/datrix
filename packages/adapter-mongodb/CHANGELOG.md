@@ -1,5 +1,13 @@
 # @datrix/adapter-mongodb
 
+## Unreleased
+
+### Patch Changes
+
+- **Fixed:** `unique: true` was not enforced. Every unique field now gets a unique index, which any number of documents without a value fit into. Run `datrix doctor --fix` for existing collections.
+- **Fixed:** filters on the id of a `hasOne` or `hasMany` relation (`{ posts: { id: 1 } }`) looked for the foreign key in the wrong table.
+- Declares `migrationLevel: 3`; the new `@datrix/core` refuses to migrate with older versions of this package.
+
 ## 0.3.2
 
 ### Patch Changes

@@ -68,6 +68,22 @@ It stops if other schema changes are pending — apply them with the old `idType
 
 ---
 
+### `panel`
+
+Opens a local web panel to browse and edit data, apply migrations and repair the database. It is a separate package:
+
+```bash
+npm install -D @datrix/panel
+datrix panel
+```
+
+| Option | Description |
+|---|---|
+| `--port <n>` | Port to listen on (default: `4680`, or the next free one) |
+| `--no-open` | Print the link without opening the browser |
+
+---
+
 ### `generate schema <Name>`
 
 Generates a schema template file for a new model.

@@ -66,6 +66,16 @@ By default Datrix pluralizes the schema name for the table name (`user` → `use
 
 ## Field types
 
+### Sensitive fields
+
+**New (Unreleased).** Every field type accepts `sensitive: true` for secret values such as API keys:
+
+```typescript
+apiKey: { type: 'string', sensitive: true }
+```
+
+Tools that show data, such as the [panel](/docs/cli/panel), mask the value. Queries, API responses and migrations are not affected; use [permissions](/docs/api/auth) to hide a field from API clients.
+
 ### `string`
 
 ```typescript

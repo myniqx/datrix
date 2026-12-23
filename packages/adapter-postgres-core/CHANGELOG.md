@@ -1,5 +1,15 @@
 # @datrix/adapter-postgres
 
+## Unreleased
+
+### Patch Changes
+
+- **Fixed:** removing `unique` from a field failed after its column or table was renamed.
+- **Fixed:** a relation filter together with a populated relation failed with "could not identify an equality operator for type json".
+- **Fixed:** filters on the id of a `hasOne` or `hasMany` relation (`{ posts: { id: 1 } }`) looked for the foreign key in the wrong table.
+- Added the optional `target` (host, port and database, without credentials) to `PostgresCoreConfig`, for tools that show the connection.
+- Declares `migrationLevel: 3`; the new `@datrix/core` refuses to migrate with older versions of this package.
+
 ## 0.3.2
 
 ### Patch Changes

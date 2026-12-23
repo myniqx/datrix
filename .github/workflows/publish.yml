@@ -35,7 +35,7 @@ jobs:
       - name: Publish changed packages
         run: |
           set -e
-          PACKAGES="core adapter-json adapter-mongodb adapter-mysql adapter-postgres-core adapter-postgres api api-upload cli"
+          PACKAGES="core adapter-json adapter-mongodb adapter-mysql adapter-postgres-core adapter-postgres api api-upload panel cli"
 
           for dir in $PACKAGES; do
             pkg_path="packages/$dir/package.json"

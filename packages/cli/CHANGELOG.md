@@ -1,5 +1,14 @@
 # @datrix/cli
 
+## Unreleased
+
+### Patch Changes
+
+- Added `datrix panel`, which starts the local web panel of `@datrix/panel`.
+- `datrix migrate` stops before changing anything when a field or index becomes unique and rows share a value; the values and their rows are listed, also with `--dry-run --json`.
+- `datrix doctor` finds `unique` fields the database does not enforce, and creates the index with `--fix`.
+- The plan of `--dry-run --json` includes data that moves between foreign keys and junction tables.
+
 ## 0.3.2
 
 ### Patch Changes

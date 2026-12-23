@@ -233,6 +233,22 @@ datrix doctor --fix --null-orphans   # also clear foreign keys that point at mis
 
 ---
 
+## datrix panel
+
+**New (Unreleased).** Opens a local web panel to browse and edit data, apply migrations and repair the database.
+
+```bash
+pnpm add -D @datrix/panel
+
+datrix panel
+datrix panel --port 5000   # fixed port (default: 4680, or the next free one)
+datrix panel --no-open     # print the link, don't open the browser
+```
+
+See [Panel](/docs/cli/panel).
+
+---
+
 ## datrix generate config \<db\>
 
 **New in 0.2.0.** Generates a `datrix.config.ts` template wired up for the chosen adapter. Runs before any config file is loaded, so it works even in a fresh project.

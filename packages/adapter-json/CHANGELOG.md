@@ -1,5 +1,13 @@
 # @datrix/adapter-json
 
+## Unreleased
+
+### Patch Changes
+
+- **Fixed:** filters on the id of a `hasOne` or `hasMany` relation (`{ posts: { id: 1 } }`) looked for the foreign key in the wrong table; `hasOne` never matched.
+- Added `findDuplicates` for the duplicate check of `datrix migrate`.
+- Declares `migrationLevel: 3`; the new `@datrix/core` refuses to migrate with older versions of this package.
+
 ## 0.3.2
 
 ### Patch Changes

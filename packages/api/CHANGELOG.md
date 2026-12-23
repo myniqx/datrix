@@ -1,5 +1,11 @@
 # @datrix/api
 
+## Unreleased
+
+### Patch Changes
+
+- The `password`, `passwordSalt` and `resetToken` fields of the authentication schema are marked `sensitive`, so tools such as `datrix panel` mask them. No migration is needed.
+
 ## 0.3.2
 
 ### Patch Changes

@@ -1,0 +1,99 @@
+---
+title: Panel
+description: Browse data, migrate and repair the database in the browser.
+order: 1
+---
+
+# Panel
+
+**New (Unreleased).** A local web panel for your project. It reads `datrix.config.ts`, connects to the database it points at and opens in your browser.
+
+```bash
+pnpm add -D @datrix/panel @datrix/cli
+```
+
+```bash
+datrix panel
+datrix panel --port 5000   # fixed port (default: 4680, or the next free one)
+datrix panel --no-open     # print the link, don't open the browser
+```
+
+The panel uses the database of your config, also when that is a remote one. The adapter, host and database name are always visible in the top bar.
+
+The config is read once at startup. Restart the panel after changing a schema.
+
+---
+
+## Data
+
+Every schema has a table with filters, sorting, paging and a choice of columns.
+
+- **Records** open on their own page, with links to everything they are related to.
+- **Forms** have an input for each field type and a search for related records. Errors are shown on the field they belong to.
+- **Deleting** asks first and lists what happens to records that refer to the deleted one.
+- **System tables** (junction tables, tables of plugins, `_datrix`) are listed separately and are read-only.
+
+Records are written with `datrix.create`, `update` and `delete`:
+
+- **Hooks run**, including their side effects such as sending e-mail. There is no signed-in user, so a hook that needs `context.user` can fail; its error is shown.
+- **Permissions do not apply.** They are part of [`@datrix/api`](/docs/api).
+
+### Secret fields
+
+Fields with [`sensitive: true`](/docs/core/schema#sensitive-fields) are masked. They can be written, but not read, filtered or sorted by. The API plugin marks its password fields itself.
+
+---
+
+## Migrate
+
+Does the same as [`datrix migrate`](/docs/cli#datrix-migrate). A badge in the menu shows when the database does not match the config.
+
+1. **Questions.** Possible renames, and rows that do not fit a change. Rows are listed with links to their records. An answer can be changed until you apply the plan.
+2. **Changes.** Everything that will be done, by table. Changes that delete or overwrite data are marked.
+3. **Apply.** Asks for confirmation and names the database.
+4. **Result.** What happened to each change:
+
+| Status | Meaning |
+| --- | --- |
+| Done | Applied, also when a later change failed |
+| Failed | Did not work, with the error of the database |
+| Undone | Applied, then rolled back because of the failure |
+| May remain | Could not be rolled back completely. MySQL and MariaDB keep structure changes |
+| Not run | The migration stopped before it |
+
+A plan can be applied once. If the database changed since the plan was made, or a newer plan was opened in another tab, it is refused and the current one is shown.
+
+**Duplicates** in a field that becomes `unique` have to be corrected by hand: open the records, change them and check again.
+
+**Changing [`idType`](/docs/cli#changing-idtype)** works here too. The backup and the mapping file are written to the directory the panel was started in.
+
+---
+
+## Doctor
+
+Runs the checks of [`datrix doctor`](/docs/cli#datrix-doctor). Problems can be repaired one by one or all together; the ones that need manual work say what to do. Removing links to missing records has to be allowed separately, like `--null-orphans`.
+
+---
+
+## Security
+
+The panel has full access to your database. It is made for your own machine, not for hosting:
+
+- It only listens on `127.0.0.1`.
+- The printed link contains a token that is valid until the panel stops. Treat it like a password.
+- Requests from other websites are refused, and the connection string is never shown.
+
+---
+
+## In code
+
+```typescript
+import { startPanel } from "@datrix/panel"
+import getDatrix from "./datrix.config"
+
+const datrix = await getDatrix()
+const panel = await startPanel(datrix, { port: 4680 })
+console.log(panel.url)
+```
+
+`panel.close()` waits for a running migration. The instance is yours: call `datrix.shutdown()` afterwards.

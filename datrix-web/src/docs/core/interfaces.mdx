@@ -467,4 +467,6 @@ await session.apply()
 ```
 
 `apply()` throws before changing anything while an ambiguous change or a
-[data conflict](/docs/cli#existing-data-that-does-not-fit) is unresolved.
+[data conflict](/docs/cli#existing-data-that-does-not-fit) is unresolved. If the
+database refuses a change halfway, it throws a `MigrationFailedError`;
+`error.result.operations` tells what happened to each operation.

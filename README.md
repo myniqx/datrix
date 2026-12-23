@@ -48,6 +48,7 @@ Datrix gives you:
 | Package | Description |
 | ------- | ----------- |
 | [`@datrix/cli`](./packages/cli/) | CLI tools — `datrix migrate`, `datrix generate types`, `datrix dev` |
+| [`@datrix/panel`](./packages/panel/README.md) | Local web panel — browse and edit data, migrate, repair. Started with `datrix panel` |
 
 ---
 
@@ -186,7 +187,8 @@ packages/
 ├── adapter-json/      # JSON file adapter (dev/test)
 ├── api/               # REST API plugin — auth, CRUD routes, permissions
 ├── api-upload/        # File upload extension — providers, image processing
-└── cli/               # CLI — migrate, generate, dev
+├── cli/               # CLI — migrate, generate, dev
+└── panel/             # Local web panel, started by the CLI
 ```
 
 Dependencies flow inward: adapters and plugins depend on `core` and `types`, never on each other. The API plugin depends on `core` but not on any specific adapter.

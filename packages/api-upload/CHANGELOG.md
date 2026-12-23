@@ -1,5 +1,11 @@
 # @datrix/api-upload
 
+## Unreleased
+
+### Patch Changes
+
+- Released alongside `@datrix/core`; no changes in this package.
+
 ## 0.3.2
 
 ### Patch Changes

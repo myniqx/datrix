@@ -1,5 +1,13 @@
 # @datrix/adapter-postgres
 
+## Unreleased
+
+### Patch Changes
+
+- **Fixed:** the process ended when the server closed an idle connection, e.g. because it was restarted.
+- Sets the `target` of its config to the host, port and database.
+- Updated dependencies: `@datrix/adapter-postgres-core` fixes unique fields and relation filters.
+
 ## 0.3.2
 
 ### Patch Changes

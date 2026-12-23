@@ -363,7 +363,9 @@ for (const conflict of await session.findDataConflicts()) {
 await session.apply()
 ```
 
-`apply()` throws before changing anything while one of these is unresolved.
+`apply()` throws before changing anything while one of these is unresolved. If
+the database refuses a change halfway, it throws a `MigrationFailedError`;
+`error.result.operations` tells what happened to each operation.
 Duplicates in a field or index that becomes unique (`conflict.kind` is
 `"duplicate"`) have no possible action: correct the rows first.
 `beginMigrate()` and `diagnose()` refuse older `@datrix/adapter-*` packages, which

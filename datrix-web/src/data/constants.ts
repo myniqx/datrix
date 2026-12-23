@@ -57,6 +57,12 @@ export const DATRIX_PACKAGES = [
 			"CLI for migrations, type generation, and resource scaffolding.",
 		npm: "https://www.npmjs.com/package/@datrix/cli",
 	},
+	{
+		name: "@datrix/panel",
+		description:
+			"Local web panel to browse data, migrate and repair the database.",
+		npm: "https://www.npmjs.com/package/@datrix/panel",
+	},
 ] as const;
 
 export const DATRIX_FRAMEWORKS = [

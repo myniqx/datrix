@@ -8,6 +8,45 @@ order: 7
 
 All `@datrix/*` packages are released together and, since 0.3.0, share one version number. Install matching versions; each package requires `@datrix/core` of the same minor version or newer.
 
+## Unreleased
+
+Adds a [local web panel](/docs/cli/panel), and fixes unique fields, foreign keys and the order of operations in migrations.
+
+### Upgrading
+
+1. Update **all** `@datrix/*` packages together. Core refuses to migrate with an older adapter; queries keep working.
+2. **MongoDB:** run [`datrix doctor --fix`](/docs/cli#datrix-doctor) if you have `unique` fields. They were not enforced before. Duplicates are listed and have to be corrected by hand first.
+3. **MySQL / MariaDB:** run `datrix doctor --fix` as well. A field that became `unique` after its table was created has no index yet.
+4. Run `datrix migrate`, even if you changed no schema. It can show changes to foreign keys that were defined wrongly before (see below).
+
+**Deleting a parent can now delete its children.** With a required `belongsTo` and a `hasMany` on the other side, the foreign key could get `onDelete: "setNull"` instead of `"cascade"`, depending on the order of the schemas. Now it is always `"cascade"`, as documented: deleting the parent deletes the children. This applies after the next migration, but **on MongoDB as soon as the new version runs**. Set `onDelete: "restrict"` on the `belongsTo` to prevent it.
+
+### panel
+
+- **New: [`@datrix/panel`](/docs/cli/panel)**, started with `datrix panel`. Browse, create, edit and delete records, apply migrations and run the doctor in the browser.
+
+### Fixed
+
+- **`unique: true` was not enforced** on MongoDB, and on MySQL / MariaDB not when it was added to an existing field. On PostgreSQL, removing it failed after a rename.
+- **Foreign key columns depended on the order of the schemas.** Besides `onDelete`, a required relation could get an optional column, and a `hasOne` could lack its unique constraint.
+- **Schemas that refer to each other in a circle** could not be created or dropped on SQL databases. This includes a schema with both a single and a multiple file field.
+- A new table that refers to a table renamed in the same migration.
+- Tables that depend on each other are dropped in the right order. A drop that fails is reported instead of ignored.
+- `disconnect` on `hasOne` and `hasMany` also unlinked records of another parent, and `set` failed for required relations.
+- Filters on the id of a `hasOne` or `hasMany` relation, and on PostgreSQL a relation filter together with `populate`.
+- PostgreSQL: the process ended when the server closed an idle connection, e.g. because it was restarted.
+
+### cli
+
+- **`datrix migrate` looks for duplicates** before a field or index becomes unique, on every database, and stops with the values and their rows. See [Existing data that does not fit](/docs/cli#existing-data-that-does-not-fit).
+- **`datrix doctor` checks unique fields** and creates missing indexes with `--fix`.
+
+### core
+
+- New field option [`sensitive`](/docs/core/schema#sensitive-fields) for secret values. The API plugin sets it on its password fields.
+- A migration that fails halfway throws a `MigrationFailedError`; `error.result.operations` tells what happened to each operation.
+- Custom adapters have to declare `migrationLevel: 3` once they enforce `unique` in every migration operation, handle `setUnique` and implement `findDuplicates`; without it, core refuses to migrate.
+
 ## 0.3.2
 
 _2026-12-22_
