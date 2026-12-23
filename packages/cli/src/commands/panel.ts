@@ -112,11 +112,15 @@ const RETIRE_TIMEOUT = 15_000;
 export const isPanelWorker = (): boolean =>
 	process.env[WORKER_VARIABLE] !== undefined && process.send !== undefined;
 
+/** Whether this process takes the place of a panel that is still running */
+export const isReloadWorker = (): boolean =>
+	process.env[WORKER_VARIABLE] === "reload";
+
 /** Starts this program again, with the same arguments */
-function forkSelf(): ChildProcess {
+function forkSelf(purpose: "start" | "reload"): ChildProcess {
 	const [, script, ...args] = process.argv;
 	return fork(script!, args, {
-		env: { ...process.env, [WORKER_VARIABLE]: "1" },
+		env: { ...process.env, [WORKER_VARIABLE]: purpose },
 		stdio: ["inherit", "inherit", "inherit", "ipc"],
 	});
 }
@@ -198,18 +202,18 @@ class WorkerError extends CLIError {
  */
 export async function panelCommand(
 	options: PanelCommandOptions,
-	start: () => ChildProcess = forkSelf,
+	start: (purpose: "start" | "reload") => ChildProcess = forkSelf,
 ): Promise<number> {
 	const processes = new Set<PanelProcess>();
-	const startProcess = (): PanelProcess => {
-		const started = new PanelProcess(start());
+	const startProcess = (purpose: "start" | "reload"): PanelProcess => {
+		const started = new PanelProcess(start(purpose));
 		processes.add(started);
 		void started.exit.then(() => processes.delete(started));
 		return started;
 	};
 	const killAll = (): void => processes.forEach((one) => one.kill());
 
-	let current = startProcess();
+	let current = startProcess("start");
 	let next: PanelProcess | undefined;
 	let isListening = false;
 	let stopping = false;
@@ -251,7 +255,7 @@ export async function panelCommand(
 
 	const reload = async (): Promise<void> => {
 		const old = current;
-		const candidate = startProcess();
+		const candidate = startProcess("reload");
 		next = candidate;
 		logger.info("Loading the config again");
 		let timedOut = false;

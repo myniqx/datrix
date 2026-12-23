@@ -11,7 +11,7 @@ import { loadConfig, resolveConfigPath } from "../utils/config-loader";
 import { formatError, logger } from "../utils/logger";
 import type { FromWorker, ToWorker } from "../utils/panel-messages";
 import { convertIds } from "./convert-ids";
-import { loadPanel, WORKER_VARIABLE } from "./panel";
+import { isReloadWorker, loadPanel, WORKER_VARIABLE } from "./panel";
 
 /** The browser waits for answers of the panel that is being replaced */
 const REPLACE_TIMEOUT = 10_000;
@@ -32,6 +32,7 @@ export async function panelWorker(
 	options: { readonly config?: string | undefined; readonly verbose: boolean },
 	ref: { datrix: Datrix | undefined },
 ): Promise<number> {
+	const isReload = isReloadWorker();
 	// Not for programs that the config starts
 	delete process.env[WORKER_VARIABLE];
 
@@ -75,7 +76,10 @@ export async function panelWorker(
 		// Before connecting: a missing package is reported right away
 		const panel = await loadPanel(options.config);
 		const configPath = await resolveConfigPath(options.config);
-		const datrix = await loadConfig(options.config);
+		// After a change in the panel, the user confirms the migration there
+		const datrix = await loadConfig(options.config, {
+			skipAutoMigration: isReload,
+		});
 		ref.datrix = datrix;
 		isLoading = false;
 		await send({ type: "loaded" });

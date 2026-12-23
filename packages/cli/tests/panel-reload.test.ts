@@ -208,6 +208,37 @@ describe("datrix panel", () => {
 		expect(await exitOf()).toEqual([0, null]);
 	}, 40_000);
 
+	it("leaves the migration to the user after a reload, also with migration.auto", async () => {
+		const config = CONFIG.replace(
+			"schemas: [userSchema],",
+			"schemas: [userSchema],\n\tmigration: { auto: true },",
+		);
+		await fs.writeFile(file("datrix.config.ts"), config);
+		const status = () => call<Protocol.MigrationStatus>("migrate.status");
+		await open();
+		expect(await status()).toMatchObject({ pending: false });
+
+		const schema: Protocol.NewSchema = {
+			name: "tag",
+			fields: [{ name: "title", type: "string" }],
+		};
+		const { hash } = await call<Protocol.SchemaPreview>(
+			"schema.preview",
+			schema,
+		);
+		await call("schema.create", schema, hash);
+		await reload();
+		expect(await names()).toEqual(["tag", "user"]);
+		expect(await status()).toMatchObject({ pending: true });
+		cli.kill("SIGTERM");
+		expect(await exitOf()).toEqual([0, null]);
+
+		// A normal start migrates as before
+		await open();
+		expect(await status()).toMatchObject({ pending: false });
+		expect(await call("count", "tag")).toBe(0);
+	}, 40_000);
+
 	it("goes on with the old config when the new one fails", async () => {
 		await open();
 		await fs.writeFile(
