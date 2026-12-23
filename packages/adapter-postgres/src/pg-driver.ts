@@ -56,6 +56,10 @@ export function createPgDriver(config: PostgresConfig): PostgresCoreConfig {
 		application_name: config.applicationName ?? "datrix",
 	});
 
+	// Without a listener, an idle connection closed by the server (a restart)
+	// ends the process. The pool replaces it, and queries report their own errors.
+	pool.on("error", () => {});
+
 	const runner = new PgRunnerWrapper(pool);
 
 	return {
