@@ -29,13 +29,15 @@ const getTableName = (schema: SchemaDefinition): string =>
 	schema.tableName ?? schema.name;
 
 /**
- * References to a table that comes later in the list. In a list ordered by
- * `sortSchemasByDependency` these are the ones closing a circle.
+ * References to a table that comes later in the list, or to one of
+ * `laterTables`. In a list ordered by `sortSchemasByDependency` the former are
+ * the ones closing a circle.
  */
 function findForwardReferences(
 	schemas: readonly SchemaDefinition[],
+	laterTables: readonly string[] = [],
 ): readonly ForwardReference[] {
-	const pending = new Set(schemas.map(getTableName));
+	const pending = new Set([...schemas.map(getTableName), ...laterTables]);
 	const found: ForwardReference[] = [];
 	for (const schema of schemas) {
 		const tableName = getTableName(schema);
@@ -75,21 +77,29 @@ function modifyColumn(
 }
 
 /**
- * Create the tables without the references that close a circle and add those
- * once all tables exist. Until then `_datrix` does not list them either, so an
- * interrupted migration is completed by the next one.
+ * Create the tables without the references that close a circle or point at the
+ * new name of a renamed table, and add those once all tables exist under their
+ * final name. Tables are created outside the transaction the renames belong
+ * to, so they always come first.
+ *
+ * Until then `_datrix` does not list these references either, so an interrupted
+ * migration is completed by the next one.
  */
-export function breakCreateCircles(
+export function orderCreates(
 	operations: readonly MigrationOperation[],
 ): readonly MigrationOperation[] {
 	const creates = operations.filter(
 		(op): op is CreateTable => op.type === "createTable",
 	);
 	const schemas = creates.map((op) => op.schema);
-	if (findForwardReferences(schemas).length === 0) return operations;
+	const renames = operations.filter((op) => op.type === "renameTable");
+	const renamedTables = renames.map((op) => op.to);
+	if (findForwardReferences(schemas, renamedTables).length === 0) {
+		return operations;
+	}
 
 	const ordered = sortSchemasByDependency(schemas);
-	const deferred = findForwardReferences(ordered);
+	const deferred = findForwardReferences(ordered, renamedTables);
 
 	const createOps = ordered.map((schema): MigrationOperation => {
 		const own = deferred.filter((d) => d.tableName === getTableName(schema));
@@ -106,8 +116,11 @@ export function breakCreateCircles(
 
 	return [
 		...createOps,
+		...renames,
 		...referenceOps,
-		...operations.filter((op) => op.type !== "createTable"),
+		...operations.filter(
+			(op) => op.type !== "createTable" && op.type !== "renameTable",
+		),
 	];
 }
 

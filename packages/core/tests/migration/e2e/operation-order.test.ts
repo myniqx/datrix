@@ -24,6 +24,10 @@ const schema = (
 
 const keep = schema("keep");
 
+/** The json adapter looks models up by the name `_datrix` had before a rename */
+const canPopulateRenamed =
+	(process.env["ADAPTER"]?.toLowerCase() ?? "json") !== "json";
+
 describe("Order of migration operations", () => {
 	const tmpDir = getTmpDir("operation_order");
 	let datrix: Datrix | undefined;
@@ -116,6 +120,118 @@ describe("Order of migration operations", () => {
 			await next.apply();
 			expect(await adapter.tableExists("parents")).toBe(false);
 			await expectSettled(instance);
+		});
+	});
+
+	describe("renaming a table", () => {
+		const renamed = {
+			from: schema("customer"),
+			to: { ...schema("client"), tableName: "clients" },
+		};
+
+		async function createCustomer(): Promise<unknown> {
+			await migrate([keep, renamed.from], "drop_and_add", true);
+			const record = await datrix!.create("customer", { title: "c" });
+			return record.id;
+		}
+
+		it("adds a table that references the new name", async () => {
+			const id = await createCustomer();
+			const instance = await migrate(
+				[
+					keep,
+					schema("order", {
+						client: {
+							...relation("belongsTo", "client"),
+							required: true,
+						} as FieldDefinition,
+					}),
+					renamed.to,
+				],
+				"rename",
+			);
+			await expectSettled(instance);
+
+			const order = await instance.create("order", {
+				title: "o",
+				client: id,
+			} as never);
+			if (canPopulateRenamed) {
+				expect(
+					await instance.findById("order", order.id, {
+						populate: { client: true },
+					} as never),
+				).toMatchObject({ client: { title: "c" } });
+			}
+
+			// the constraint is there and cascades
+			await instance.delete("client", id as never);
+			expect(await instance.count("order")).toBe(0);
+		});
+
+		it("adds a junction table to the new name", async () => {
+			const id = await createCustomer();
+			const instance = await migrate(
+				[
+					renamed.to,
+					{
+						...keep,
+						fields: {
+							...keep.fields,
+							clients: relation("manyToMany", "client"),
+						},
+					},
+				],
+				"rename",
+			);
+			await expectSettled(instance);
+			const record = await instance.create("keep", {
+				title: "k",
+				clients: [id],
+			} as never);
+			if (canPopulateRenamed) {
+				expect(
+					await instance.findById("keep", record.id, {
+						populate: { clients: true },
+					} as never),
+				).toMatchObject({ clients: [{ title: "c" }] });
+			}
+		});
+
+		it("adds a circle that references the new name", async () => {
+			await createCustomer();
+			const instance = await migrate(
+				[
+					keep,
+					renamed.to,
+					schema("left", {
+						right: relation("belongsTo", "right"),
+						client: relation("belongsTo", "client"),
+					}),
+					schema("right", {
+						left: relation("belongsTo", "left"),
+						client: relation("belongsTo", "client"),
+					}),
+				],
+				"rename",
+			);
+			await expectSettled(instance);
+			expect(await instance.count("client")).toBe(1);
+		});
+
+		it("changes nothing for a new table without such a reference", async () => {
+			await createCustomer();
+			const instance = await open([
+				keep,
+				renamed.to,
+				schema("order", { keep: relation("belongsTo", "keep") }),
+			]);
+			const session = await instance.beginMigrate();
+			autoResolveAmbiguous(session, "rename");
+			expect((await session.preview()).map((op) => op.type).sort()).toEqual([
+				"createTable",
+				"renameTable",
+			]);
 		});
 	});
 });
