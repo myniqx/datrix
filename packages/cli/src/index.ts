@@ -20,7 +20,8 @@ import { CLI_VERSION } from "./utils/version";
 import { loadConfig } from "./utils/config-loader";
 import { migrateCommand, displayMigrationStatus } from "./commands/migrate";
 import { doctorCommand } from "./commands/doctor";
-import { loadPanel, panelCommand, parsePort } from "./commands/panel";
+import { isPanelWorker, panelCommand, parsePort } from "./commands/panel";
+import { panelWorker } from "./commands/panel-worker";
 import { generateCommand, isValidGenerateType } from "./commands/generate";
 import { exportCommand } from "./commands/export";
 import { importCommand } from "./commands/import";
@@ -185,20 +186,20 @@ async function runCommand(
 		}
 
 		case "panel": {
-			const configPath = getConfigPath(args.options);
+			if (isPanelWorker()) {
+				return panelWorker(
+					{
+						config: getConfigPath(args.options),
+						verbose: Boolean(args.options["verbose"]),
+					},
+					ref,
+				);
+			}
 			const port = args.options["port"];
-			const panelOptions = {
+			return panelCommand({
 				port: typeof port === "string" ? parsePort(port) : undefined,
 				open: !args.options["no-open"],
-			};
-
-			// Before connecting: a missing package is reported right away
-			const panel = await loadPanel(configPath);
-			const datrix = await loadConfig(configPath);
-			ref.datrix = datrix;
-
-			await panelCommand(panel, datrix, panelOptions);
-			return 0;
+			});
 		}
 
 		case "generate": {

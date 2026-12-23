@@ -58,6 +58,9 @@ rows / typed error             ← encoded result
 - **Migrate:** `migrate.plan`, `migrate.resolve`, `migrate.apply`, on top of
   `MigrationSession`
 - **Doctor:** `doctor.diagnose`, `doctor.fix`, on top of `diagnose` / `fixIssues`
+- **Project:** `project.status`, `schema.preview`, `schema.create`,
+  `project.reload`, `project.types`. They write source files, see the notes from
+  phase 6.
 
 Anything not in this list is refused. No transactions in the first release:
 related records are written in a single `create` / `update` call.
@@ -77,8 +80,7 @@ It sends only what the UI needs.
 `MigrationSession` is stateful: answers to ambiguous changes and data conflicts
 live in it. The server keeps one session per plan and gives it an id. `apply`
 takes that id and refuses an outdated plan. The config is loaded once at
-startup, so after schema files change the panel has to be restarted (or reload
-the config in phase 6).
+startup, so after schema files change `project.reload` has to be called.
 
 ## Security
 
@@ -153,7 +155,7 @@ Each phase ends with passing tests and something usable.
    list and fix. First release.
 5. **File upload** — goes through the `handleRequest` of `api-upload` rather than
    CRUD, so it needs its own endpoint.
-6. **New schema** — generates a `.ts` file, connects it to the config, then opens
+6. **New schema** (server done, form open) — generates a `.ts` file, connects it to the config, then opens
    the migration plan.
 7. **Editing existing schemas** — hardest part: schemas are handwritten
    TypeScript, and hooks, functions and comments must survive the edit.
@@ -420,6 +422,62 @@ Decisions:
 
 Known limit: the delete dialog of a table knows only the loaded columns, so the
 name of a record can be incomplete there.
+
+### Notes from phase 6: server
+
+Where things are:
+
+- `packages/panel/src/project/` — `project.ts` (the RPC methods), `schema-source.ts`
+  (description → checked definition → code), `scanner.ts` and `schema-list.ts`
+  (finding and editing the list of schemas), `naming.ts`, `files.ts` (every path
+  check), `diff.ts`.
+- `packages/cli/src/commands/panel.ts` — the process the user starts.
+  `panel-worker.ts` — the process the panel runs in.
+- Tests: `panel/tests/schema-list.test.ts`, `panel/tests/new-schema.test.ts`, and
+  `cli/tests/panel-reload.test.ts`, which runs the real CLI and needs `pnpm build`.
+
+Protocol for the form (types in `shared/protocol.ts`):
+
+1. `project.status()` → `instance`, `config` (null: hide the feature),
+   `canReload`, `canGenerateTypes`.
+2. `schema.preview(schema)` → `hash`, `file`, `source` and `list`: either
+   `kind: "edit"` with a diff, or `kind: "manual"` with the lines to copy.
+   `PANEL_INVALID_SCHEMA` has `context.details`, a list of `{ field, message }`.
+   After `PANEL_FILE_EXISTS` another path can be sent as `schema.file`.
+3. `schema.create(schema, hash)`, with the same schema. `PANEL_OUTDATED`: show a
+   new preview.
+4. `project.reload()`, also for the "I added it" button. Calls fail for a moment
+   after it returns: poll `project.status` until `instance` differs, then drop all
+   cached data. `PANEL_RELOAD_FAILED` has the error of the config, offer a retry.
+5. `project.types(path?)`. `status: "choose"`: ask for a path, with `files` and
+   `suggestion`, and send it.
+6. Link to the Migrations page. Nothing is migrated here.
+
+Decisions:
+
+- **Recognized layouts:** an array literal of plain names, in the object that
+  `defineConfig(() => …)` returns, in a constant of the config file, or in an
+  `export const` / `export default` of a file it imports by a relative path.
+  Everything else only gets the file and the lines to copy. The changed text is
+  read again before it is offered: it has to be the old list with one more entry.
+- **A scanner of our own** instead of `typescript`: the edit only inserts text at
+  two places, many projects do not have `typescript` or have another version, and
+  a fallback would be needed anyway. What it cannot read for certain is unknown.
+- **Checks:** core's registry decides, with all existing schemas. The panel adds
+  what core does not look at: names that are safe in code and file names, tables
+  used twice, and indexes on columns that do not exist.
+- **Reload in a new process,** because modules cannot be loaded twice in one. The
+  old panel serves until the new one has loaded the config and connected. The
+  token goes over IPC. The first process holds no panel, only the two others, so
+  Ctrl+C and exit codes stay the same.
+- **Project directory:** the nearest one with a `package.json` above the config.
+
+Known limits:
+
+- Fields that plugins add to every schema are not part of the check of a new one.
+- With `migration.auto`, loading the config migrates, as on every start.
+- If the new process cannot get the port that was just released, the panel ends.
+- Between two schemas a reload is needed if the second refers to the first.
 
 ### Release checklist
 
