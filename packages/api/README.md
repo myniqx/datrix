@@ -65,14 +65,14 @@ import express from "express"
 import { handleRequest, toWebRequest, sendWebResponse } from "@datrix/api"
 
 const app = express()
-app.use(express.raw({ type: "*/*" }))
-
-app.all("*", async (req, res) => {
+app.use(async (req, res) => {
   const request  = toWebRequest(req)
   const response = await handleRequest(await datrix(), request)
   await sendWebResponse(res, response)
 })
 ```
+
+Put this before body parsers such as `express.json()`; your own routes go before it.
 
 `toWebRequest` / `sendWebResponse` work with any Node.js-style request/response — Fastify, Koa, raw `http.createServer`.
 

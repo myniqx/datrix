@@ -21,6 +21,7 @@ Adds a [local web panel](/docs/cli/panel), and fixes unique fields, foreign keys
 5. **PostgreSQL and MongoDB:** run `datrix doctor --fix` if you have `indexes`. Until then, sorting by such a field cannot use its index (see below). Creating an index again takes time on large tables and blocks writes to them on PostgreSQL.
 6. **MariaDB:** 10.11 or newer is needed. MySQL stays at 8.0.16.
 7. Run `datrix migrate`, even if you changed no schema. It can show changes to foreign keys that were defined wrongly before (see below).
+8. **API with authentication:** run the [script that lowers the emails of existing accounts](/docs/api/auth#lowering-existing-accounts) once, after all instances are updated.
 
 **Breaking: `$startsWith` and `$endsWith` are case-sensitive on every database.** On PostgreSQL and MongoDB they ignored case; on MySQL / MariaDB and JSON nothing changes. If you rely on it, use the new `$istartsWith` and `$iendsWith`, also in API requests (`where[name][$istartsWith]=an`). With an adapter from an older version, the new operators fail with "Unsupported operator".
 
@@ -136,6 +137,10 @@ await datrix.update("user", 1, { posts: [999] });
 **Breaking: `disconnect: true` on `hasMany` and `manyToMany` is refused.** It did nothing. Use `{ set: [] }` to clear all links.
 
 **Breaking in the API: no CRUD routes for the authentication schema.** `/api/authentications` answers 404. Accounts are managed by the [auth endpoints](/docs/api/auth#endpoints); to change a role, use `datrix.update("authentication", ...)` in your own code.
+
+**Behavior change: the case of an email no longer matters for accounts.** Someone who registered as "Ann@example.com" could not log in as "ann@example.com", but could open a second account with it. Now emails of accounts are stored in lower case, and register, login and forgot-password accept any case. Existing accounts with capitals open with their exact spelling, as before, until you lower them. In your own code, look up `authentication` records by the lower-case email. See [Emails and case](/docs/api/auth#emails-and-case).
+
+**Fixed: `toWebRequest` and `sendWebResponse` can be imported from `@datrix/api`**, as documented for [Express](/docs/api#express) and plain Node.js servers. A body parser is no longer needed. The types `SessionStore`, `SessionData`, `SessionConfig`, `JwtConfig` and `AuthConfig` are exported too.
 
 **Password reset ends sessions.** All sessions of the account are removed. A custom session store needs the new optional method [`deleteByUser`](/docs/api/auth#authsession) for it. JWTs stay valid until they expire.
 

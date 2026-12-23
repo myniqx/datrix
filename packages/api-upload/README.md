@@ -93,7 +93,7 @@ new S3StorageProvider({
 Implement the `StorageProvider` interface to add any backend (GCS, Azure Blob, etc.):
 
 ```typescript
-import type { StorageProvider, UploadFile, UploadResult } from "@datrix/api"
+import type { StorageProvider, UploadFile, UploadResult } from "@datrix/core"
 
 class GCSProvider implements StorageProvider {
   readonly name = "gcs"

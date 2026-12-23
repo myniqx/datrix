@@ -16,6 +16,7 @@ import type {
 import { DatrixError, DefaultPermission, defineSchema } from "@datrix/core";
 import { parseIdParam } from "@datrix/core";
 import { DEFAULT_API_AUTH_CONFIG } from "@datrix/core";
+import { findAccount, normalizeEmail } from "./auth/email";
 import { AuthManager } from "./auth/manager";
 import { createUnifiedAuthHandler } from "./handler/auth-handler";
 import { handleCrudRequest } from "./handler/unified";
@@ -40,6 +41,24 @@ import { FallbackInput } from "@datrix/core";
  */
 interface RequestStore {
 	user: AuthUser | null;
+}
+
+/** The application can write authentication records itself */
+function withNormalizedEmail<T extends DatrixEntry>(
+	query: QueryObject<T>,
+): QueryObject<T> {
+	const normalize = <TData>(data: TData): TData => {
+		const email = (data as Record<string, unknown> | undefined)?.["email"];
+		return typeof email === "string"
+			? { ...data, email: normalizeEmail(email) }
+			: data;
+	};
+	if (query.type === "insert" || query.type === "upsert") {
+		return { ...query, data: query.data.map(normalize) };
+	}
+	return query.type === "update"
+		? { ...query, data: normalize(query.data) }
+		: query;
 }
 
 export class ApiPlugin<TRole extends string = string>
@@ -266,6 +285,10 @@ export class ApiPlugin<TRole extends string = string>
 			return query;
 		}
 
+		if (query.table === this.getTableName(this.authSchemaName)) {
+			return withNormalizedEmail(query);
+		}
+
 		const userTable = this.getTableName(this.userSchemaName);
 
 		if (query.table !== userTable) {
@@ -350,15 +373,39 @@ export class ApiPlugin<TRole extends string = string>
 				) {
 					continue;
 				}
-				await this.datrix.raw.updateMany(
-					this.authSchemaName,
-					{ user: { id: { $eq: userId } } },
-					{ email },
-				);
+				await this.syncAuthenticationEmail(userId as DatrixId, email);
 			}
 		}
 
 		return result;
+	}
+
+	/**
+	 * Write the new email of a user to the authentication record.
+	 */
+	private async syncAuthenticationEmail(
+		userId: DatrixId,
+		userEmail: string,
+	): Promise<void> {
+		const record = await this.datrix.raw.findOne<AuthenticatedUser>(
+			this.authSchemaName,
+			{ user: { id: { $eq: userId } } },
+		);
+		const email = normalizeEmail(userEmail);
+
+		// The same address stays as it is: in records of older versions, another
+		// account can have the lower-case spelling.
+		if (!record || normalizeEmail(record.email) === email) {
+			return;
+		}
+
+		if (await findAccount(this.datrix, this.authSchemaName, userEmail)) {
+			console.warn(
+				`[Datrix API] Another account has the email '${email}' — the account of user ${userId} keeps its old one.`,
+			);
+			return;
+		}
+		await this.datrix.raw.update(this.authSchemaName, record.id, { email });
 	}
 
 	/**
@@ -378,15 +425,13 @@ export class ApiPlugin<TRole extends string = string>
 		}
 
 		const emailField = this.userSchemaEmailField;
-		const email = row[emailField] ?? input[emailField];
-		if (typeof email !== "string" || !email) {
+		const userEmail = row[emailField] ?? input[emailField];
+		if (typeof userEmail !== "string" || !userEmail) {
 			return;
 		}
 
-		const existing = await this.datrix.raw.findOne(this.authSchemaName, {
-			email,
-		});
-		if (existing) {
+		const email = normalizeEmail(userEmail);
+		if (await findAccount(this.datrix, this.authSchemaName, userEmail)) {
 			console.warn(
 				`[Datrix API] Authentication record for '${email}' already exists — skipping auto-creation.`,
 			);
