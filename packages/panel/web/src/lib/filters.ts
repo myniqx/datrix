@@ -79,6 +79,16 @@ export function operatorsFor(
 	}
 }
 
+/** Whether the records without a value for the field can be listed */
+export function canFilterEmpty(
+	schema: PanelSchema,
+	name: string,
+	schemas: readonly PanelSchema[],
+): boolean {
+	const field = findField(schema, name);
+	return field !== undefined && operatorsFor(field, schemas).includes("null");
+}
+
 export function filterInput(
 	field: PanelField,
 	operator: Operator,

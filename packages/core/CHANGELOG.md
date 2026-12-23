@@ -34,6 +34,8 @@
 - Added the optional `checkLinks` to `IUpload`.
 - Added `buildRelationExists` and `buildFieldCondition` for SQL adapters: the condition of a filter on a relation, and of an operator on a column including records without a value.
 - Adapter contract: `migrationLevel` 3. Adapters enforce `unique` in every operation that creates or changes a column, handle `setUnique` and `fillForeignKey`, and implement `findDuplicates` and `findRows` (moved from `inspector.foreignKeys`). `beginMigrate()` and `diagnose()` refuse older adapters; queries still work.
+- `diagnose()` finds rows without a value in required fields and relations. They have to be corrected by hand; `emptyField` of the issue names the field.
+- Adapters can offer `inspector.getNullableColumns()`, so that columns with NOT NULL are not searched for empty rows.
 
 ## 0.3.2
 

@@ -14,6 +14,7 @@
 - `datrix doctor` finds unique indexes on MongoDB that allow only one document without a value, and `--fix` creates them again. `datrix migrate` points to it; in `unenforcedUnique` they have `refusesEmpty: true`.
 - `datrix doctor` finds `unique` fields the database does not enforce, and creates the index with `--fix`.
 - The plan of `--dry-run --json` includes data that moves between foreign keys and junction tables.
+- `datrix doctor` finds rows without a value in required fields. `--fix` does not fill them, so it exits with `1` until they are corrected.
 
 ## 0.3.2
 

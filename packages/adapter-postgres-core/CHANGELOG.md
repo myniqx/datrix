@@ -19,6 +19,7 @@
 - Added the optional `target` (host, port and database, without credentials) to `PostgresCoreConfig`, for tools that show the connection.
 - `findRows` moved from `inspector.foreignKeys` to the adapter, next to the new `findDuplicates`.
 - Declares `migrationLevel: 3`; the new `@datrix/core` refuses to migrate with older versions of this package.
+- Added `inspector.getNullableColumns()` for `datrix doctor`.
 
 ## 0.3.2
 

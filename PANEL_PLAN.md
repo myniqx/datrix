@@ -263,8 +263,6 @@ Known and not fixed:
 
 - Limits of a file field are not checked when the link is written from the side
   of the file, i.e. the hidden foreign key of a `multiple` field in `media`.
-- Fields that became required on MongoDB or json with an earlier version can
-  still have rows without a value. Neither migrate nor the doctor looks for them.
 - MySQL / MariaDB: `$eq`, `$ne`, `$in` and `$nin` on text ignore case and accents,
   because of the collation of the tables. The other databases respect them.
 
