@@ -4,6 +4,12 @@
 
 ### Patch Changes
 
+- **Breaking:** unlinking a `hasOne` / `hasMany` record whose foreign key is required fails with `VALIDATION_FAILED` on every database, and `disconnect: true` on `hasMany` / `manyToMany` is refused instead of ignored.
+- **Fixed:** relation writes: `{ delete: true }` and `{ id }` were refused, the same id twice in a `manyToMany` list failed, `set` lost `connect`, `create` with `disconnect: [id]` on `belongsTo` lost the new record, and an empty `connect` cleared the link.
+- **Fixed:** required relations can be created together with the record, from both sides. A required parent can be replaced and deleted in one update without losing the record.
+- **Fixed:** `updateMany` that matches nothing no longer writes related records, and `upsert` writes relations to an existing record when they are the only fields to update.
+- **Fixed:** dot paths of `populate` that start with the same relation replaced each other, and `select: "name"` left the field out.
+- **Fixed:** `{ team: 5, teamId: { $ne: 3 } }` in one `where` lost one of the conditions.
 - **Breaking:** `$startsWith` and `$endsWith` are case-sensitive on every database. PostgreSQL and MongoDB ignored case. Use the new `$istartsWith` and `$iendsWith` for that.
 - **Breaking:** on SQL databases, `$ne`, `$nin`, `$notContains` and `$not` on a field also find records without a value, as on MongoDB and json. See the release notes.
 - **Breaking:** a null check on only the id of a `hasOne` relation (`{ profile: { id: null } }`) means "without a related record", as on `belongsTo`. It found nothing.

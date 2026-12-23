@@ -4,7 +4,8 @@
  * Type definitions specific to MongoDB adapter.
  */
 
-import type { Document, Filter, Sort, UpdateFilter } from "mongodb";
+import type { Document, Filter, UpdateFilter } from "mongodb";
+import type { SortSpec } from "./find";
 
 /**
  * MongoDB connection configuration
@@ -53,7 +54,7 @@ export interface MongoFindResult {
 	readonly collection: string;
 	readonly filter: Filter<Document>;
 	readonly projection?: Document;
-	readonly sort?: Sort;
+	readonly order?: SortSpec;
 	readonly skip?: number;
 	readonly limit?: number;
 	/**

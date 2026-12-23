@@ -67,6 +67,11 @@ export interface ExecuteQueryOptions {
 	 * while a transaction is in progress, avoiding dirty reads.
 	 */
 	inTransaction?: boolean;
+	/**
+	 * Records (`table:id`) a delete in progress already takes care of, so that
+	 * foreign keys that form a circle do not cascade forever.
+	 */
+	deleting?: ReadonlySet<string>;
 }
 
 /**

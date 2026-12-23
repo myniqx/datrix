@@ -192,7 +192,8 @@ export function normalizeDatesForStorage(
 		const value = data[fieldName];
 		if (value === undefined || value === null) continue;
 
-		const date = value instanceof Date ? value : new Date(value as string | number);
+		const date =
+			value instanceof Date ? value : new Date(value as string | number);
 		if (!isNaN(date.getTime())) {
 			data[fieldName] = date.toISOString();
 		}
@@ -216,7 +217,8 @@ export function hydrateDatesFromStorage<T extends DatrixEntry>(
 	for (const [fieldName, fieldDef] of Object.entries(schema.fields)) {
 		if (fieldDef.type !== "date") continue;
 		const value = record[fieldName];
-		if (value === undefined || value === null || value instanceof Date) continue;
+		if (value === undefined || value === null || value instanceof Date)
+			continue;
 
 		const date = new Date(value as string | number);
 		if (!isNaN(date.getTime())) {
@@ -360,43 +362,20 @@ export async function checkForeignKeyConstraints(
 ): Promise<void> {
 	if (!schema?.fields) return;
 
-	for (const [fieldName, fieldDef] of Object.entries(schema.fields)) {
-		if (fieldDef.type !== "relation") continue;
-
-		const relationField = fieldDef as {
-			type: "relation";
-			model: string;
-			foreignKey?: string;
-			kind?: string;
-		};
-
-		if (relationField.kind !== "belongsTo" && relationField.kind !== "hasOne") {
-			continue;
-		}
-
-		const foreignKey = relationField.foreignKey ?? `${fieldName}Id`;
+	for (const [foreignKey, fieldDef] of Object.entries(schema.fields)) {
+		const { references } = fieldDef as { references?: ForeignKeyReference };
 		const fkValue = data[foreignKey];
+		if (!references || fkValue === undefined || fkValue === null) continue;
 
-		if (fkValue === undefined || fkValue === null) continue;
-
-		const targetSchema = await adapter.getSchemaByModelName(
-			relationField.model,
-		);
-		if (!targetSchema) continue;
-
-		const targetTable =
-			targetSchema.tableName ?? relationField.model.toLowerCase();
-		const targetData = await adapter.getCachedTable(targetTable);
-
+		const targetData = await adapter.getCachedTable(references.table);
 		if (!targetData) continue;
 
-		const exists = targetData.data.some((row) => row["id"] === fkValue);
-
-		if (!exists) {
+		if (!targetData.data.some((row) => row["id"] === fkValue)) {
+			const target = await adapter.getSchemaByTableName(references.table);
 			throwForeignKeyConstraint({
 				foreignKey,
 				value: fkValue,
-				targetModel: relationField.model,
+				targetModel: target?.name ?? references.table,
 				table: schema.tableName ?? "unknown",
 				adapter: "json",
 			});
@@ -443,7 +422,8 @@ async function findFkDependencies(
  * Apply ON DELETE actions for the JSON adapter before deleting rows.
  * Mimics SQL FK ON DELETE behavior: restrict, setNull, cascade.
  *
- * Must be called BEFORE the actual delete.
+ * Must be called BEFORE the actual delete. It can change the table that is
+ * deleted from as well, so read that one again afterwards.
  * Uses adapter.executeQuery for transaction safety.
  */
 export async function applyOnDeleteActions(
@@ -456,6 +436,9 @@ export async function applyOnDeleteActions(
 
 	const deps = await findFkDependencies(targetTable, adapter);
 	if (deps.length === 0) return;
+
+	const deleting = new Set(queryOptions?.deleting);
+	for (const id of idsToDelete) deleting.add(`${targetTable}:${id}`);
 
 	// Pass 1: Check restrict constraints
 	for (const dep of deps) {
@@ -509,20 +492,19 @@ export async function applyOnDeleteActions(
 
 		const childIds = tableData.data
 			.filter((row) => idsToDelete.includes(row[dep.fieldName] as IdValue))
-			.map((row) => row["id"] as IdValue);
+			.map((row) => row["id"] as IdValue)
+			.filter((id) => !deleting.has(`${dep.tableName}:${id}`));
 
 		if (childIds.length === 0) continue;
 
-		// Recursive: apply onDelete for children before deleting them
-		await applyOnDeleteActions(dep.tableName, childIds, adapter, queryOptions);
-
+		// The delete of the children applies their own onDelete
 		await adapter.executeQueryWithOptions(
 			{
 				type: "delete",
 				table: dep.tableName,
 				where: { id: { $in: childIds } },
 			},
-			queryOptions,
+			{ ...queryOptions, deleting },
 		);
 	}
 }
@@ -554,9 +536,8 @@ export function applySelectRecursive<T extends DatrixEntry>(
 		result = rows.map((row) => {
 			const projected: Partial<T> = {};
 			for (const field of fieldsToKeep) {
-				if (field in row) {
-					projected[field] = row[field];
-				}
+				// A field that was never set has no key in the stored row
+				projected[field] = row[field] ?? (null as T[keyof T]);
 			}
 			return projected;
 		});

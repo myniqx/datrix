@@ -37,6 +37,18 @@ import { type IdKind, getSchemaIdKind, normalizeIdValue } from "../schema/id";
 const MAX_NESTED_DEPTH = 5;
 
 /**
+ * Operations of a RelationInput object
+ */
+export const RELATION_OPERATIONS = [
+	"connect",
+	"disconnect",
+	"set",
+	"create",
+	"update",
+	"delete",
+] as const satisfies readonly (keyof AnyRelationInputObject)[];
+
+/**
  * Check if value is a RelationInput object (has connect/disconnect/set/etc)
  * vs a raw ID reference
  *
@@ -59,14 +71,7 @@ function isRelationInputObject(value: unknown): boolean {
 		return false;
 	}
 	// Check for RelationInput keys
-	return (
-		"connect" in value ||
-		"disconnect" in value ||
-		"set" in value ||
-		"create" in value ||
-		"update" in value ||
-		"delete" in value
-	);
+	return RELATION_OPERATIONS.some((operation) => operation in value);
 }
 
 /**
@@ -111,7 +116,8 @@ function extractIds(
 	};
 
 	if (Array.isArray(value)) {
-		return value.map(toId);
+		// The same link twice would violate the unique index of a junction table
+		return [...new Set(value.map(toId))];
 	}
 
 	return [toId(value)];
@@ -284,6 +290,14 @@ export function processData<T extends DatrixEntry>(
 		else if (typeof value === "number" || typeof value === "string") {
 			normalized = { set: extractIds(value, key, idKind) };
 		}
+		// Case 1b: { id } shortcut (category: { id: 5 })
+		else if (
+			typeof value === "object" &&
+			"id" in value &&
+			!isRelationInputObject(value)
+		) {
+			normalized = { set: extractIds(value, key, idKind) };
+		}
 		// Case 2: Array shortcut (tags: [1, 2, 3] or [{id: 1}, {id: 2}])
 		else if (Array.isArray(value)) {
 			const isRawIdArray =
@@ -320,8 +334,15 @@ export function processData<T extends DatrixEntry>(
 				if (relInput.disconnect === true) {
 					if (field.kind === "hasOne") {
 						normalized = { ...normalized, set: [] };
-					} else {
+					} else if (field.kind === "belongsTo") {
 						normalized = { ...normalized, disconnect: [] };
+					} else {
+						throwInvalidValue(
+							"data",
+							`relation ${key}.disconnect`,
+							true,
+							"ids to disconnect, or `{ set: [] }` to clear all relations",
+						);
 					}
 				} else {
 					normalized = {
@@ -339,8 +360,20 @@ export function processData<T extends DatrixEntry>(
 				};
 			}
 
+			// `set` names the links that stay, `connect` adds to them
+			if (normalized.set && normalized.connect) {
+				const { connect, set, ...others } = normalized;
+				normalized = { ...others, set: [...new Set([...set, ...connect])] };
+			}
+
 			// Normalize delete to id array
-			if (relInput.delete !== undefined) {
+			// Special case: delete: true for hasOne/belongsTo means the linked record
+			if (
+				relInput.delete === true &&
+				(field.kind === "hasOne" || field.kind === "belongsTo")
+			) {
+				normalized = { ...normalized, deleteLinked: true };
+			} else if (relInput.delete !== undefined) {
 				normalized = {
 					...normalized,
 					delete: extractIds(relInput.delete, key, idKind),
@@ -477,19 +510,14 @@ export function processData<T extends DatrixEntry>(
 		// hasOne FK is on TARGET table, not on owner - cannot inline into owner's scalars
 		if (field.kind === "belongsTo") {
 			const foreignKey = field.foreignKey!;
-			let inlinedId: IdValue | null | undefined = undefined;
+			// An empty connect changes nothing, an empty set or disconnect clears
+			const linkedId = normalized.connect?.[0] ?? normalized.set?.[0];
+			const clears =
+				normalized.set !== undefined || normalized.disconnect !== undefined;
+			const inlinedId = linkedId ?? (clears ? null : undefined);
 
-			if (normalized.connect) {
-				const ids = normalized.connect;
-				inlinedId = ids[0] ?? null;
-			} else if (normalized.set) {
-				const ids = normalized.set;
-				inlinedId = ids[0] ?? null;
-			} else if (normalized.disconnect) {
-				inlinedId = null;
-			}
-
-			if (inlinedId !== undefined) {
+			// deleteLinked needs the link as it was before
+			if (inlinedId !== undefined && !normalized.deleteLinked) {
 				// Inline FK into scalars
 				scalars[foreignKey] = inlinedId;
 

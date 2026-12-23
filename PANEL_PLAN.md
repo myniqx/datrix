@@ -258,6 +258,10 @@ Fixed outside the panel, because system tables and relation filters failed:
   replaced conditions of a field with several patterns.
 - `{ team: { id: null } }` found nothing on json, and on `hasOne` nowhere.
 - `where-matrix.test.ts` compares every operator on every field type.
+- Relation writes: see the release notes. `relation-write-matrix.test.ts` compares
+  all links after every operation on every kind of relation.
+- `populate`: `_fk` in the result on MySQL, empty `hasOne` / `hasMany` on MongoDB,
+  lost dot paths. `populate-matrix.test.ts` compares complete results.
 
 Known and not fixed:
 
@@ -265,6 +269,11 @@ Known and not fixed:
   of the file, i.e. the hidden foreign key of a `multiple` field in `media`.
 - Fields that became required on MongoDB or json with an earlier version can
   still have rows without a value. Neither migrate nor the doctor looks for them.
+- Linking a missing id on `hasOne` / `hasMany` is not refused: nothing is linked,
+  and `set` still removes the old links. `belongsTo` and `manyToMany` refuse it.
+- Without `nulls`, records without a value come last on json, first on MySQL and
+  MongoDB (ascending), and last on PostgreSQL (ascending, first if descending).
+- `delete` and `update` in a relation reach records of other parents as well.
 - MySQL / MariaDB: `$eq`, `$ne`, `$in` and `$nin` on text ignore case and accents,
   because of the collation of the tables. The other databases respect them.
 

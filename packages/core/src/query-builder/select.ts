@@ -71,6 +71,9 @@ export function normalizeSelect<T extends DatrixEntry>(
 	for (const select of selects) {
 		if (Array.isArray(select)) {
 			select.forEach((field) => allFields.add(field));
+		} else if (select !== "*") {
+			// A single field: select: "name"
+			allFields.add(select as keyof T);
 		}
 	}
 

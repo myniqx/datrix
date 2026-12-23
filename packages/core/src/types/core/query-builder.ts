@@ -453,6 +453,8 @@ export type NormalizedRelationOperations<R extends DatrixEntry> = {
 	readonly disconnect?: readonly IdValue[];
 	readonly set?: readonly IdValue[];
 	readonly delete?: readonly IdValue[];
+	/** `delete: true` on belongsTo / hasOne: the record linked at that time */
+	readonly deleteLinked?: true;
 	readonly create?: readonly NormalizedNestedData<R>[];
 	readonly update?: readonly NormalizedRelationUpdate<R>[];
 };

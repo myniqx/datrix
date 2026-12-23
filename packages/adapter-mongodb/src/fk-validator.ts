@@ -15,7 +15,7 @@ import type {
 	ISchemaRegistry,
 } from "@datrix/core";
 import type { MongoClient } from "./mongo-client";
-import { throwQueryError } from "@datrix/core";
+import { throwForeignKeyConstraint } from "@datrix/core";
 
 /**
  * Validate FK references in documents before insert.
@@ -33,7 +33,7 @@ export async function validateFkReferences<T extends DatrixEntry>(
 	if (!schema) return;
 
 	const fkChecks = collectFkChecks(schema, documents);
-	await runFkChecks(fkChecks, client);
+	await runFkChecks(fkChecks, collection, client, schemaRegistry);
 }
 
 /**
@@ -52,7 +52,7 @@ export async function validateFkReferencesForUpdate<T extends DatrixEntry>(
 	if (!schema) return;
 
 	const fkChecks = collectFkChecks(schema, [updateData]);
-	await runFkChecks(fkChecks, client);
+	await runFkChecks(fkChecks, collection, client, schemaRegistry);
 }
 
 /**
@@ -103,7 +103,9 @@ function collectFkChecks(
  */
 async function runFkChecks<T extends DatrixEntry>(
 	checks: readonly FkCheck[],
+	collection: string,
 	client: MongoClient<T>,
+	schemaRegistry: ISchemaRegistry,
 ): Promise<void> {
 	for (const check of checks) {
 		if (check.ids.size === 0) continue;
@@ -127,9 +129,14 @@ async function runFkChecks<T extends DatrixEntry>(
 		const missingIds = idsArray.filter((id) => !existingIds.has(id));
 
 		if (missingIds.length > 0) {
-			throwQueryError({
+			throwForeignKeyConstraint({
 				adapter: "mongodb",
-				message: `Foreign key constraint failed: referenced id(s) [${missingIds.join(", ")}] not found in '${check.targetTable}' (field: '${check.fieldName}')`,
+				foreignKey: check.fieldName,
+				value: missingIds.join(", "),
+				targetModel:
+					schemaRegistry.findModelByTableName(check.targetTable) ??
+					check.targetTable,
+				table: collection,
 			});
 		}
 	}

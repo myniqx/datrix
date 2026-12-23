@@ -6,7 +6,7 @@
  * MongoDB filter/update/pipeline objects.
  */
 
-import type { Document, Filter, Sort } from "mongodb";
+import type { Document, Filter } from "mongodb";
 import type {
 	QueryObject,
 	WhereClause,
@@ -34,6 +34,7 @@ import type {
 	MongoCountResult,
 } from "./types";
 import { validateIdentifier } from "./helpers";
+import { buildSort } from "./find";
 
 /**
  * For fields whose value can be a list: `null` alone also matches one that
@@ -100,9 +101,9 @@ export class MongoDBQueryTranslator {
 			// itself is unknown (e.g. `_datrix` internals).
 			projection = this.buildDefaultProjection(query.table);
 		}
-		const sort = query.orderBy
-			? this.translateSort(query.orderBy as readonly OrderByItem<DatrixEntry>[])
-			: undefined;
+		const order = buildSort(
+			query.orderBy as readonly OrderByItem<DatrixEntry>[] | undefined,
+		);
 
 		const grouping = this.translateGrouping(query);
 
@@ -111,7 +112,7 @@ export class MongoDBQueryTranslator {
 			collection: query.table,
 			filter,
 			...(projection !== undefined && { projection }),
-			...(sort !== undefined && { sort }),
+			...(order !== undefined && { order }),
 			...(query.offset !== undefined && { skip: query.offset }),
 			...(query.limit !== undefined && { limit: query.limit }),
 			...grouping,
@@ -856,20 +857,6 @@ export class MongoDBQueryTranslator {
 		projection["_id"] = 0;
 
 		return projection;
-	}
-
-	/**
-	 * Translate ORDER BY → MongoDB sort
-	 */
-	private translateSort<T extends DatrixEntry>(
-		orderBy: readonly OrderByItem<T>[],
-	): Sort {
-		const sort: Record<string, 1 | -1> = {};
-		for (const item of orderBy) {
-			validateIdentifier(item.field as string);
-			sort[item.field as string] = item.direction === "asc" ? 1 : -1;
-		}
-		return sort;
 	}
 
 	/**

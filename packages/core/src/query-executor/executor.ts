@@ -27,7 +27,7 @@ import {
 import { QueryAction } from "../types/core/query-context";
 import { Dispatcher } from "../dispatcher";
 import { validateData } from "./validation";
-import { processRelations, resolveRelationCUD } from "./relations";
+import { createParents, writeRelations } from "./relations";
 import {
 	throwSchemaNotFoundError,
 	throwUnsupportedQueryType,
@@ -261,10 +261,17 @@ export class QueryExecutor {
 
 				return this.session.write(async (runner) => {
 					// 2. Execute INSERT query (bulk)
+					const { foreignKeys, relations } = await createParents(
+						insertQuery.relations,
+						schema,
+						runner,
+						this.schemas,
+						noDispatcher,
+					);
 					const queryWithValidatedData: QueryInsertObject<T> = {
 						type: "insert",
 						table: insertQuery.table,
-						data: validatedItems,
+						data: validatedItems.map((item) => ({ ...item, ...foreignKeys })),
 					};
 
 					const insertResult = await runner.executeQuery<T>(
@@ -272,25 +279,16 @@ export class QueryExecutor {
 					);
 					insertedIds = insertResult.rows;
 
-					// 3. Process relations (if any) - resolve CUD once, then link per record
-					if (insertQuery.relations) {
-						const resolvedOps = await resolveRelationCUD(
-							insertQuery.relations,
+					// 3. Process relations (if any) (once), then link per record
+					if (relations) {
+						await writeRelations(
+							relations,
+							insertedIds.map((record) => record.id),
 							schema,
 							runner,
 							this.schemas,
 							noDispatcher,
 						);
-						for (const recordId of insertedIds) {
-							await processRelations(
-								resolvedOps,
-								recordId.id,
-								schema.name,
-								schema,
-								runner,
-								this.schemas,
-							);
-						}
 					}
 
 					// 4. Fetch full records inside the transaction (if returning enabled)
@@ -368,25 +366,16 @@ export class QueryExecutor {
 					);
 					const recordIds = updateResult.rows;
 
-					// 3. Process relations (if any) - resolve CUD ONCE, then link per parent
+					// 3. Process relations (if any) (once), then link per parent
 					if (updateQuery.relations) {
-						const resolvedOps = await resolveRelationCUD(
+						await writeRelations(
 							updateQuery.relations,
+							recordIds.map((record) => record.id),
 							schema,
 							runner,
 							this.schemas,
 							noDispatcher,
 						);
-						for (const recordId of recordIds) {
-							await processRelations(
-								resolvedOps,
-								recordId.id,
-								schema.name,
-								schema,
-								runner,
-								this.schemas,
-							);
-						}
 					}
 
 					// 4. Fetch full records inside the transaction (if returning enabled)
@@ -455,10 +444,18 @@ export class QueryExecutor {
 
 				return this.session.write(async (runner) => {
 					// 2. Execute UPSERT query (bulk)
+					const { foreignKeys, relations } = await createParents(
+						upsertQuery.relations,
+						schema,
+						runner,
+						this.schemas,
+						noDispatcher,
+						true,
+					);
 					const queryWithValidatedData: QueryUpsertObject<T> = {
 						type: "upsert",
 						table: upsertQuery.table,
-						data: validatedItems,
+						data: validatedItems.map((item) => ({ ...item, ...foreignKeys })),
 						conflictOn: upsertQuery.conflictOn,
 						update,
 					};
@@ -469,30 +466,21 @@ export class QueryExecutor {
 					const recordIds = upsertResult.rows;
 					createdIds = new Set(upsertResult.metadata.insertIds ?? []);
 
-					// 3. Process relations (if any) - resolve CUD once, then link per record.
+					// 3. Process relations (if any) (once), then link per record.
 					// With an empty `update`, matched rows stay untouched (relations included).
 					const relationTargets =
 						update.length > 0
 							? recordIds
 							: recordIds.filter((r) => createdIds.has(r.id));
-					if (upsertQuery.relations && relationTargets.length > 0) {
-						const resolvedOps = await resolveRelationCUD(
-							upsertQuery.relations,
+					if (relations) {
+						await writeRelations(
+							relations,
+							relationTargets.map((record) => record.id),
 							schema,
 							runner,
 							this.schemas,
 							noDispatcher,
 						);
-						for (const recordId of relationTargets) {
-							await processRelations(
-								resolvedOps,
-								recordId.id,
-								schema.name,
-								schema,
-								runner,
-								this.schemas,
-							);
-						}
 					}
 
 					// 4. Fetch full records inside the transaction (if returning enabled)

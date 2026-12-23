@@ -186,313 +186,81 @@ export class MySQLPopulator {
 			return rows;
 		}
 
-		const parentIds = rows.map((row) => row.id);
-
-		for (const [relationName, _options] of Object.entries(query.populate!)) {
-			const relationField = schema.fields[relationName];
-			const options = _options as QueryPopulateOptions<T>;
-			if (!relationField || relationField.type !== "relation") continue;
-
-			const relation = relationField;
-			const targetSchema = this.schemaRegistry.get(relation.model);
-			if (!targetSchema) continue;
-
-			const targetTable =
-				targetSchema.tableName ?? relation.model.toLowerCase();
-			const targetTableEsc = escapeIdentifier(targetTable);
-			const jsonObj = this.buildJsonObject(relation.model, options);
-
-			if (relation.kind === "belongsTo") {
-				const fkColumn = relation.foreignKey!;
-				const fkValues = rows
-					.map((row) => row[fkColumn as keyof T])
-					.filter((v) => v != null);
-
-				if (fkValues.length === 0) {
-					for (const row of rows) {
-						row[relationName as keyof T] = null as T[keyof T];
-						delete row[fkColumn as keyof T];
-					}
-					continue;
-				}
-
-				// where on a single-record relation = "populate only when the
-				// target matches, else null"; orderBy/limit/offset have no
-				// per-parent meaning on a single row and are not applied
-				const where = this.buildPopulateWhere(options, targetTable);
-				const batchQuery = `
-          SELECT t.\`id\` as _fk, ${jsonObj} as data
-          FROM ${targetTableEsc} t
-          WHERE t.\`id\` IN (?)${where.sql}
-        `;
-
-				let relatedRows = await this.fetchBatchQueryResultsWithParams<T>(
-					batchQuery,
-					fkValues,
-					where.params,
-				);
-
-				// Recursive nested populate
-				const nestedPopulate = options?.["populate"];
-				if (nestedPopulate && relatedRows.length > 0) {
-					relatedRows = await this.populateBatchedRows(
-						relatedRows,
-						targetTable,
-						nestedPopulate,
-					);
-				}
-
-				const dataMap = new Map(relatedRows.map((r) => [r._fk, r]));
-
-				for (const row of rows) {
-					const fkValue = row[fkColumn as keyof T];
-					row[relationName as keyof T] = (dataMap.get(fkValue as number) ||
-						null) as T[keyof T];
-					// Remove the injected FK column
-					delete row[fkColumn as keyof T];
-				}
-			} else if (relation.kind === "hasOne") {
-				const fkColumn = relation.foreignKey!;
-				const fkColumnEsc = escapeIdentifier(fkColumn);
-				const where = this.buildPopulateWhere(options, targetTable);
-
-				const batchQuery = `
-          SELECT t.${fkColumnEsc} as _fk, ${jsonObj} as data
-          FROM ${targetTableEsc} t
-          WHERE t.${fkColumnEsc} IN (?)${where.sql}
-        `;
-
-				let relatedRows = await this.fetchBatchQueryResultsWithParams<T>(
-					batchQuery,
-					parentIds,
-					where.params,
-				);
-
-				const nestedPopulate = options?.["populate"];
-				if (nestedPopulate && relatedRows.length > 0) {
-					relatedRows = await this.populateBatchedRows<T>(
-						relatedRows,
-						targetTable,
-						nestedPopulate,
-					);
-				}
-
-				const dataMap = new Map(relatedRows.map((r) => [r._fk, r]));
-
-				for (const row of rows) {
-					row[relationName as keyof T] = (dataMap.get(row.id) ||
-						null) as T[keyof T];
-				}
-			} else if (relation.kind === "hasMany") {
-				const fkColumn = relation.foreignKey!;
-				const fkColumnEsc = escapeIdentifier(fkColumn);
-				const { sql: batchQuery, params: extraParams } =
-					this.buildConstrainedBatchSql(
-						`t.${fkColumnEsc}`,
-						jsonObj,
-						`FROM ${targetTableEsc} t`,
-						options,
-						targetTable,
-					);
-
-				let allRelatedRows = await this.fetchBatchQueryResultsWithParams<T>(
-					batchQuery,
-					parentIds,
-					extraParams,
-				);
-
-				const nestedPopulate = options?.["populate"];
-				if (nestedPopulate && allRelatedRows.length > 0) {
-					allRelatedRows = await this.populateBatchedRows<T>(
-						allRelatedRows,
-						targetTable,
-						nestedPopulate,
-					);
-				}
-
-				const groupMap = new Map<number, Partial<T>[]>();
-				for (const r of allRelatedRows) {
-					if (!groupMap.has(r._fk)) groupMap.set(r._fk, []);
-					groupMap.get(r._fk)!.push(r);
-				}
-
-				for (const row of rows) {
-					row[relationName as keyof T] = (groupMap.get(row.id) ||
-						[]) as T[keyof T];
-				}
-			} else if (relation.kind === "manyToMany") {
-				const junctionTable = relation.through!;
-				const { sourceFK, targetFK } = resolveJunctionForeignKeys(
-					junctionTable,
-					schema.name,
-					relation.model,
-					this.schemaRegistry,
-				);
-
-				const junctionTableEsc = escapeIdentifier(junctionTable);
-				const sourceFKEsc = escapeIdentifier(sourceFK);
-				const targetFKEsc = escapeIdentifier(targetFK);
-				const { sql: batchQuery, params: extraParams } =
-					this.buildConstrainedBatchSql(
-						`j.${sourceFKEsc}`,
-						jsonObj,
-						`FROM ${targetTableEsc} t INNER JOIN ${junctionTableEsc} j ON t.\`id\` = j.${targetFKEsc}`,
-						options,
-						targetTable,
-					);
-
-				let allRelatedRows = await this.fetchBatchQueryResultsWithParams<T>(
-					batchQuery,
-					parentIds,
-					extraParams,
-				);
-
-				const nestedPopulate = options?.["populate"];
-				if (nestedPopulate && allRelatedRows.length > 0) {
-					allRelatedRows = await this.populateBatchedRows(
-						allRelatedRows,
-						targetTable,
-						nestedPopulate,
-					);
-				}
-
-				const groupMap = new Map<number, Partial<T>[]>();
-				for (const r of allRelatedRows) {
-					if (!groupMap.has(r._fk)) groupMap.set(r._fk, []);
-					groupMap.get(r._fk)!.push(r);
-				}
-
-				for (const row of rows) {
-					row[relationName as keyof T] = (groupMap.get(row.id) ||
-						[]) as T[keyof T];
-				}
-			}
-		}
-
+		await this.populateBatchedRows(
+			rows,
+			query.table,
+			query.populate!,
+			query.select as readonly string[] | undefined,
+		);
 		return rows;
 	}
 
 	/**
-	 * Recursively populate nested relations on already-fetched rows
+	 * Populate relations on already-fetched rows, recursively
+	 *
+	 * @param select - Fields asked for. Foreign keys that were only added to
+	 *   find the related records are removed again.
 	 */
 	private async populateBatchedRows<T extends DatrixEntry>(
-		rows: (T & { _fk: number })[],
+		rows: T[],
 		tableName: string,
 		populate: QueryPopulate<T>,
-	): Promise<(T & { _fk: number })[]> {
+		select: readonly string[] | undefined,
+	): Promise<void> {
 		const modelName = this.schemaRegistry.findModelByTableName(tableName);
-		if (!modelName) return rows;
+		const schema = modelName ? this.schemaRegistry.get(modelName) : undefined;
+		if (!schema) return;
 
-		const schema = this.schemaRegistry.get(modelName);
-		if (!schema) return rows;
+		const parentIds = rows.map((row) => row.id);
+		const injectedKeys = new Set<string>();
 
-		for (const [_relationName, _opts] of Object.entries(populate)) {
-			const relationField = schema.fields[_relationName];
-			const opts = _opts as QueryPopulateOptions<T>;
-			const relationName = _relationName as keyof T;
-			if (!relationField || relationField.type !== "relation") continue;
+		for (const [relationName, _options] of Object.entries(populate)) {
+			const relation = schema.fields[relationName];
+			const options = _options as QueryPopulateOptions<T>;
+			if (!relation || relation.type !== "relation") continue;
 
-			const relation = relationField;
 			const targetSchema = this.schemaRegistry.get(relation.model);
 			if (!targetSchema) continue;
 
 			const targetTable =
 				targetSchema.tableName ?? relation.model.toLowerCase();
-			const targetTableEsc = escapeIdentifier(targetTable);
-			const jsonObj = this.buildJsonObject(relation.model, opts);
+			const from = `FROM ${escapeIdentifier(targetTable)} t`;
+			const jsonObj = this.buildJsonObject(relation.model, options);
+			const foreignKey = relation.foreignKey!;
 
-			if (relation.kind === "belongsTo") {
-				const fkColumn = relation.foreignKey! as keyof T;
-				const fkValues = rows
-					.map((row) => row[fkColumn])
-					.filter((v) => v != null);
+			let query: { sql: string; params: unknown[] };
+			let keys: unknown[] = parentIds;
 
-				if (fkValues.length === 0) continue;
-
-				const where = this.buildPopulateWhere(opts, targetTable);
-				const batchQuery = `
-          SELECT t.\`id\` as _fk, ${jsonObj} as data
-          FROM ${targetTableEsc} t
-          WHERE t.\`id\` IN (?)${where.sql}
-        `;
-
-				const dataMap = await this.fetchAndPopulateNested<T>(
-					opts,
-					targetTable,
-					batchQuery,
-					fkValues,
-					where.params,
-				);
-
-				for (const row of rows) {
-					const fkValue = row[fkColumn];
-					(row as T)[relationName] = (dataMap.get(fkValue as number) ||
-						null) as T[keyof T];
-					delete row[fkColumn];
-				}
-			} else if (relation.kind === "hasOne") {
-				const fkColumn = relation.foreignKey!;
-				const fkColumnEsc = escapeIdentifier(fkColumn);
-				const nestedParentIds = rows.map((r) => r.id as number).filter(Boolean);
-				const where = this.buildPopulateWhere(opts, targetTable);
-
-				const batchQuery = `
-          SELECT t.${fkColumnEsc} as _fk, ${jsonObj} as data
-          FROM ${targetTableEsc} t
-          WHERE t.${fkColumnEsc} IN (?)${where.sql}
-        `;
-
-				const dataMap = await this.fetchAndPopulateNested<T>(
-					opts,
-					targetTable,
-					batchQuery,
-					nestedParentIds,
-					where.params,
-				);
-
-				for (const row of rows) {
-					(row as T)[relationName] = (dataMap.get(row.id!) ||
-						null) as T[keyof T];
+			if (relation.kind === "belongsTo" || relation.kind === "hasOne") {
+				// where on a single-record relation = "populate only when the
+				// target matches, else null"; orderBy/limit/offset have no
+				// per-parent meaning on a single row and are not applied
+				const column =
+					relation.kind === "belongsTo"
+						? "t.`id`"
+						: `t.${escapeIdentifier(foreignKey)}`;
+				const where = this.buildPopulateWhere(options, targetTable);
+				query = {
+					sql: `SELECT ${column} as _fk, ${jsonObj} as data ${from} WHERE ${column} IN (?)${where.sql}`,
+					params: where.params,
+				};
+				if (relation.kind === "belongsTo") {
+					keys = rows
+						.map((row) => row[foreignKey as keyof T])
+						.filter((value) => value != null);
+					if (select && !select.includes(foreignKey)) {
+						injectedKeys.add(foreignKey);
+					}
 				}
 			} else if (relation.kind === "hasMany") {
-				const fkColumn = relation.foreignKey!;
-				const fkColumnEsc = escapeIdentifier(fkColumn);
-				const nestedParentIds = rows.map((r) => r.id as number).filter(Boolean);
-				const { sql: batchQuery, params: extraParams } =
-					this.buildConstrainedBatchSql(
-						`t.${fkColumnEsc}`,
-						jsonObj,
-						`FROM ${targetTableEsc} t`,
-						opts,
-						targetTable,
-					);
-
-				let relatedRowsHM = await this.fetchBatchQueryResultsWithParams<T>(
-					batchQuery,
-					nestedParentIds,
-					extraParams,
+				query = this.buildConstrainedBatchSql(
+					`t.${escapeIdentifier(foreignKey)}`,
+					jsonObj,
+					from,
+					options,
+					targetTable,
 				);
-
-				const nestedPopulateHM = opts.populate;
-				if (nestedPopulateHM && relatedRowsHM.length > 0) {
-					relatedRowsHM = await this.populateBatchedRows<T>(
-						relatedRowsHM,
-						targetTable,
-						nestedPopulateHM,
-					);
-				}
-
-				const groupMapHM = new Map<number, Partial<T>[]>();
-				for (const r of relatedRowsHM) {
-					if (!groupMapHM.has(r._fk)) groupMapHM.set(r._fk, []);
-					groupMapHM.get(r._fk)!.push(r);
-				}
-
-				for (const row of rows) {
-					(row as T)[relationName] = (groupMapHM.get(row.id!) ||
-						[]) as T[keyof T];
-				}
-			} else if (relation.kind === "manyToMany") {
+			} else {
 				const junctionTable = relation.through!;
 				const { sourceFK, targetFK } = resolveJunctionForeignKeys(
 					junctionTable,
@@ -500,49 +268,55 @@ export class MySQLPopulator {
 					relation.model,
 					this.schemaRegistry,
 				);
-				const nestedParentIds = rows.map((r) => r.id as number).filter(Boolean);
-
-				const junctionTableEsc = escapeIdentifier(junctionTable);
-				const sourceFKEsc = escapeIdentifier(sourceFK);
-				const targetFKEsc = escapeIdentifier(targetFK);
-				const { sql: batchQuery, params: extraParams } =
-					this.buildConstrainedBatchSql(
-						`j.${sourceFKEsc}`,
-						jsonObj,
-						`FROM ${targetTableEsc} t INNER JOIN ${junctionTableEsc} j ON t.\`id\` = j.${targetFKEsc}`,
-						opts,
-						targetTable,
-					);
-
-				let relatedRowsM2M = await this.fetchBatchQueryResultsWithParams<T>(
-					batchQuery,
-					nestedParentIds,
-					extraParams,
+				query = this.buildConstrainedBatchSql(
+					`j.${escapeIdentifier(sourceFK)}`,
+					jsonObj,
+					`${from} INNER JOIN ${escapeIdentifier(junctionTable)} j ON t.\`id\` = j.${escapeIdentifier(targetFK)}`,
+					options,
+					targetTable,
 				);
+			}
 
-				const nestedPopulateM2M = opts.populate;
-				if (nestedPopulateM2M && relatedRowsM2M.length > 0) {
-					relatedRowsM2M = await this.populateBatchedRows<T>(
-						relatedRowsM2M,
-						targetTable,
-						nestedPopulateM2M,
-					);
-				}
+			const related =
+				keys.length > 0
+					? await this.fetchBatchQueryResultsWithParams<T>(
+							query.sql,
+							keys,
+							query.params,
+						)
+					: [];
 
-				const groupMapM2M = new Map<number, Partial<T>[]>();
-				for (const r of relatedRowsM2M) {
-					if (!groupMapM2M.has(r._fk)) groupMapM2M.set(r._fk, []);
-					groupMapM2M.get(r._fk)!.push(r);
-				}
+			if (options?.populate && related.length > 0) {
+				await this.populateBatchedRows<T>(
+					related.map(({ record }) => record),
+					targetTable,
+					options.populate,
+					options.select as readonly string[] | undefined,
+				);
+			}
 
-				for (const row of rows) {
-					(row as T)[relationName] = (groupMapM2M.get(row.id!) ||
-						[]) as T[keyof T];
-				}
+			const byKey = new Map<unknown, T[]>();
+			for (const { key, record } of related) {
+				const group = byKey.get(key);
+				if (group) group.push(record);
+				else byKey.set(key, [record]);
+			}
+
+			for (const row of rows) {
+				const key =
+					relation.kind === "belongsTo" ? row[foreignKey as keyof T] : row.id;
+				const records = byKey.get(key) ?? [];
+				row[relationName as keyof T] = (
+					relation.kind === "belongsTo" || relation.kind === "hasOne"
+						? (records[0] ?? null)
+						: records
+				) as T[keyof T];
 			}
 		}
 
-		return rows;
+		for (const key of injectedKeys) {
+			for (const row of rows) delete row[key as keyof T];
+		}
 	}
 
 	/**
@@ -711,7 +485,7 @@ export class MySQLPopulator {
 	}
 
 	/**
-	 * Execute a batched query, parse JSON data column, and return typed rows with _fk.
+	 * Execute a batched query and parse its JSON data column.
 	 * MySQL positional params: first param is the IN array, rest are flat extra params.
 	 * Error handling is delegated to MySQLClient.
 	 */
@@ -719,52 +493,14 @@ export class MySQLPopulator {
 		sql: string,
 		inParams: unknown[],
 		extraParams: unknown[],
-	): Promise<(T & { _fk: number })[]> {
+	): Promise<{ key: unknown; record: T }[]> {
 		const [rows] = await this.client.query(sql, [inParams, ...extraParams]);
-		const raw = rows as { _fk: number; data: string | Partial<T> }[];
-		return raw.map((r) => ({
-			...((typeof r.data === "string" ? JSON.parse(r.data) : r.data) as T),
-			_fk: r._fk,
+		return (rows as { _fk: unknown; data: string | T }[]).map((row) => ({
+			key: row._fk,
+			record: (typeof row.data === "string"
+				? JSON.parse(row.data)
+				: row.data) as T,
 		}));
-	}
-
-	/**
-	 * Helper function to fetch target related rows, populate nested relations, and return a map
-	 */
-	private async fetchAndPopulateNested<T extends DatrixEntry, R = Partial<T>>(
-		opts: QueryPopulateOptions<T>,
-		targetTable: string,
-		batchQuery: string,
-		ids: unknown[],
-		extraParams: unknown[],
-		isMany: boolean = false,
-	): Promise<Map<number, R>> {
-		let relatedRows = await this.fetchBatchQueryResultsWithParams<T>(
-			batchQuery,
-			ids,
-			extraParams,
-		);
-
-		const nestedPopulate = opts.populate;
-		if (nestedPopulate && relatedRows.length > 0) {
-			relatedRows = await this.populateBatchedRows<T>(
-				relatedRows,
-				targetTable,
-				nestedPopulate,
-			);
-		}
-
-		const map = new Map<number, R>();
-		for (const r of relatedRows) {
-			if (isMany) {
-				if (!map.has(r._fk)) map.set(r._fk, [] as unknown as R);
-				(map.get(r._fk) as unknown as Partial<T>[]).push(r);
-			} else {
-				map.set(r._fk, r as unknown as R);
-			}
-		}
-
-		return map;
 	}
 
 	/**

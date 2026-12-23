@@ -6,8 +6,9 @@
  * 2. Batched queries with $in (depth 2+) - one query per level, clean and maintainable
  */
 
-import type { Document, Filter } from "mongodb";
+import type { CommandOperationOptions, Document, Filter } from "mongodb";
 import type {
+	OrderByItem,
 	QueryPopulate,
 	QueryPopulateOptions,
 	QuerySelectObject,
@@ -17,6 +18,7 @@ import type { MongoClient } from "../mongo-client";
 import type { MongoDBQueryTranslator } from "../query-translator";
 import { throwMaxDepthExceeded } from "@datrix/core";
 import { validateIdentifier } from "../helpers";
+import { buildSort, findDocuments, sortStages, type SortSpec } from "../find";
 import { resolveNestedWhere } from "../nested-where";
 import { resolveJunctionForeignKeys } from "./junction";
 
@@ -46,7 +48,7 @@ export class MongoDBPopulator<T extends DatrixEntry> {
 		query: QuerySelectObject<T>,
 		filter: Filter<Document>,
 		projection?: Document,
-		sort?: Document,
+		order?: SortSpec,
 	): Promise<readonly T[]> {
 		if (!query.populate) return [];
 
@@ -61,10 +63,10 @@ export class MongoDBPopulator<T extends DatrixEntry> {
 		}
 
 		if (maxDepth === 1) {
-			return this.executeLookup(query, filter, projection, sort);
+			return this.executeLookup(query, filter, projection, order);
 		}
 
-		return this.executeBatched(query, filter, projection, sort);
+		return this.executeBatched(query, filter, projection, order);
 	}
 
 	/**
@@ -81,7 +83,7 @@ export class MongoDBPopulator<T extends DatrixEntry> {
 		query: QuerySelectObject<T>,
 		filter: Filter<Document>,
 		projection?: Document,
-		sort?: Document,
+		order?: SortSpec,
 	): Promise<readonly T[]> {
 		const modelName = this.schemaRegistry.findModelByTableName(query.table);
 		if (!modelName) return [];
@@ -174,9 +176,8 @@ export class MongoDBPopulator<T extends DatrixEntry> {
 		}
 
 		// $sort
-		if (sort && Object.keys(sort).length > 0) {
-			pipeline.push({ $sort: sort });
-		}
+		const sorting = order && sortStages(order);
+		if (sorting) pipeline.push(...sorting.stages);
 
 		// $skip
 		if (query.offset !== undefined) {
@@ -187,6 +188,7 @@ export class MongoDBPopulator<T extends DatrixEntry> {
 		if (query.limit !== undefined) {
 			pipeline.push({ $limit: query.limit });
 		}
+		if (sorting) pipeline.push(...sorting.cleanup);
 
 		// $project - exclude _id, apply field selection
 		const finalProjection = this.buildFinalProjection(
@@ -219,7 +221,7 @@ export class MongoDBPopulator<T extends DatrixEntry> {
 		query: QuerySelectObject<T>,
 		filter: Filter<Document>,
 		projection?: Document,
-		sort?: Document,
+		order?: SortSpec,
 	): Promise<readonly T[]> {
 		const modelName = this.schemaRegistry.findModelByTableName(query.table);
 		if (!modelName) return [];
@@ -238,16 +240,18 @@ export class MongoDBPopulator<T extends DatrixEntry> {
 		const collection = this.client.getCollection(query.table);
 		const sessionOpts = this.client.sessionOptions();
 
-		let cursor = collection.find(filter, {
-			...sessionOpts,
-			projection: { ...enrichedProjection, _id: 0 },
-		});
-		if (sort) cursor = cursor.sort(sort);
-		if (query.offset !== undefined) cursor = cursor.skip(query.offset);
-		if (query.limit !== undefined) cursor = cursor.limit(query.limit);
-
 		const rows = (await this.client.execute(`find:${query.table}`, () =>
-			cursor.toArray(),
+			findDocuments(
+				collection,
+				filter,
+				{
+					order,
+					skip: query.offset,
+					limit: query.limit,
+					projection: enrichedProjection,
+				},
+				sessionOpts,
+			),
 		)) as unknown as T[];
 
 		if (rows.length === 0) return rows;
@@ -260,6 +264,9 @@ export class MongoDBPopulator<T extends DatrixEntry> {
 
 	/**
 	 * Populate relations on already-fetched rows using batched $in queries
+	 *
+	 * The rows keep the foreign keys that were read for this: a parent needs
+	 * them to find its related rows. projectRecords removes them at the end.
 	 */
 	private async populateBatchedRows(
 		rows: T[],
@@ -341,7 +348,6 @@ export class MongoDBPopulator<T extends DatrixEntry> {
 					const fkValue = row[fkColumn as keyof T];
 					row[relationName as keyof T] = (dataMap.get(fkValue as number) ??
 						null) as T[keyof T];
-					delete row[fkColumn as keyof T];
 				}
 			} else if (relation.kind === "hasOne") {
 				const fkColumn = relation.foreignKey!;
@@ -464,7 +470,7 @@ export class MongoDBPopulator<T extends DatrixEntry> {
 		targetCollection: string,
 		filter: Filter<Document>,
 		projection: Document | undefined,
-		sessionOpts: Filter<Document>,
+		sessionOpts: CommandOperationOptions,
 		options: QueryPopulateOptions<T>,
 	): Promise<T[]> {
 		// Merge user where into the base filter
@@ -485,23 +491,7 @@ export class MongoDBPopulator<T extends DatrixEntry> {
 			}
 		}
 
-		// Build sort document from orderBy
-		let sort: Document | undefined;
-		if (options.orderBy && options.orderBy.length > 0) {
-			sort = {};
-			for (const item of options.orderBy) {
-				validateIdentifier(item.field as string);
-				sort[item.field as string] = item.direction === "asc" ? 1 : -1;
-			}
-		}
-
 		const targetCol = this.client.getCollection(targetCollection);
-		let cursor = targetCol.find(mergedFilter, {
-			...sessionOpts,
-			projection: { _id: 0, ...projection },
-		});
-
-		if (sort) cursor = cursor.sort(sort);
 		// limit/offset are intentionally NOT applied here: they are per-parent
 		// windows, but this cursor spans the whole parent batch ($in query).
 		// hasMany/manyToMany apply the window in memory after grouping; for
@@ -510,7 +500,19 @@ export class MongoDBPopulator<T extends DatrixEntry> {
 
 		const relatedDocs = await this.client.execute(
 			`batch:${targetCollection}`,
-			() => cursor.toArray(),
+			() =>
+				findDocuments(
+					targetCol,
+					mergedFilter,
+					{
+						order: buildSort(
+							options.orderBy as
+								readonly OrderByItem<DatrixEntry>[] | undefined,
+						),
+						projection,
+					},
+					sessionOpts,
+				),
 		);
 
 		const relatedRows = relatedDocs as unknown as T[];
@@ -581,14 +583,11 @@ export class MongoDBPopulator<T extends DatrixEntry> {
 		}
 
 		// $sort for orderBy
-		if (options.orderBy && options.orderBy.length > 0) {
-			const sort: Document = {};
-			for (const item of options.orderBy) {
-				validateIdentifier(item.field as string);
-				sort[item.field as string] = item.direction === "asc" ? 1 : -1;
-			}
-			innerPipeline.push({ $sort: sort });
-		}
+		const order = buildSort(
+			options.orderBy as readonly OrderByItem<DatrixEntry>[] | undefined,
+		);
+		const sorting = order && sortStages(order);
+		if (sorting) innerPipeline.push(...sorting.stages);
 
 		// $skip for offset
 		if (options.offset !== undefined && options.offset > 0) {
@@ -597,8 +596,14 @@ export class MongoDBPopulator<T extends DatrixEntry> {
 
 		// $limit for limit
 		if (options.limit !== undefined) {
-			innerPipeline.push({ $limit: options.limit });
+			innerPipeline.push(
+				// $limit has to be positive
+				options.limit === 0
+					? { $match: { $expr: false } }
+					: { $limit: options.limit },
+			);
 		}
+		if (sorting) innerPipeline.push(...sorting.cleanup);
 
 		// $project for select (always exclude _id)
 		const selectProjection = this.buildSelectProjection(

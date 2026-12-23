@@ -46,7 +46,7 @@ await datrix.create("post", {
   tags: [1, 2, 3],
 })
 
-// { id } objects also work
+// { id } objects also work, for a single id as well
 await datrix.create("post", {
   title: "Hello",
   tags: [{ id: 1 }, { id: 2 }],
@@ -108,7 +108,12 @@ await datrix.update("user", 1, {
 ### set
 
 Replace all current connections with the given IDs. Pass an empty array to
-clear all connections.
+clear all connections. Together with `set`, the records of `connect` and
+`create` are added to the list.
+
+A `hasOne` / `hasMany` record that requires its parent cannot be unlinked, by
+`set`, `disconnect` or `null`: the write fails with `VALIDATION_FAILED`. Delete
+it, or link it to another parent.
 
 ```typescript
 // Replace all tags
@@ -124,7 +129,8 @@ await datrix.update("post", 1, {
 
 ### delete
 
-Delete the related record entirely.
+Delete the related record entirely. `true` stands for the linked record of a
+`belongsTo` / `hasOne` relation.
 
 ```typescript
 await datrix.update("user", 1, {

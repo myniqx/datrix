@@ -405,6 +405,10 @@ export async function handleDelete<T extends DatrixEntry>(ctx: {
 	// Pass queryOptions to avoid re-acquiring the already-held lock
 	await applyOnDeleteActions(query.table, idsToDelete, adapter, queryOptions);
 
+	// A relation of the table to itself changed other rows of it
+	const current = await adapter.getCachedTable(query.table);
+	if (current) tableData.data = current.data.map((row) => ({ ...row }));
+
 	const idsSet = new Set(idsToDelete);
 	const originalLength = tableData.data.length;
 	tableData.data = tableData.data.filter((d) => !idsSet.has(d["id"] as IdValue));

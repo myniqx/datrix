@@ -639,6 +639,7 @@ function validateRelation(
 			"create",
 			"update",
 			"delete",
+			"deleteLinked",
 		];
 
 		// Check if at least one valid key exists

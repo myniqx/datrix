@@ -265,14 +265,19 @@ function normalizePopulateDotNotation<T extends DatrixEntry>(
 		);
 	}
 
-	const result: Record<string, any> = {};
-
+	// Paths with the same start belong to the same relation
+	const nestedPaths = new Map<string, string[]>();
 	for (const path of paths) {
-		const parts = path.split(".");
-		const firstPart = parts[0]!;
+		const [firstPart, ...rest] = path.split(".") as [string, ...string[]];
+		const nested = nestedPaths.get(firstPart) ?? [];
+		if (rest.length > 0) nested.push(rest.join("."));
+		nestedPaths.set(firstPart, nested);
+	}
 
-		// Validate that first part is a relation field
-		const field = schema.fields[firstPart];
+	const result: Record<string, object> = {};
+
+	for (const [relationName, nested] of nestedPaths) {
+		const field = schema.fields[relationName];
 
 		// Field doesn't exist
 		if (!field) {
@@ -280,51 +285,32 @@ function normalizePopulateDotNotation<T extends DatrixEntry>(
 				.filter(([_, f]) => f.type === "relation")
 				.map(([name]) => name);
 
-			throwInvalidField("populate", firstPart, availableRelations);
+			throwInvalidField("populate", relationName, availableRelations);
 		}
 
 		// Field exists but is not a relation
 		if (field.type !== "relation") {
-			throwInvalidValue("populate", firstPart, field.type, "relation");
+			throwInvalidValue("populate", relationName, field.type, "relation");
 		}
 
-		const relationField = field as RelationField;
-		const targetModel = relationField.model;
+		const targetModel = (field as RelationField).model;
+		const targetSchema = registry.get(targetModel);
 
-		if (parts.length === 1) {
-			// Simple path: 'category' → { category: { select: [...] } }
-			result[firstPart] = {
-				select: registry.getCachedSelectFields(targetModel),
-			};
-		} else {
-			// Nested path: 'author.company' → { author: { populate: { company: { select: [...] } } } }
-			const nestedPath = parts.slice(1).join(".");
-
-			if (!result[firstPart]) {
-				result[firstPart] = {
-					select: registry.getCachedSelectFields(targetModel),
-					populate: {},
-				};
-			}
-
-			if (!result[firstPart].populate) {
-				result[firstPart].populate = {};
-			}
-
-			// Recursively normalize the nested path
-			const targetSchema = registry.get(targetModel);
-			if (targetSchema) {
-				const nested = normalizePopulateDotNotation(
-					[nestedPath],
-					targetSchema,
-					targetModel,
-					registry,
-					depth + 1,
-				);
-				// Merge nested populate
-				Object.assign(result[firstPart].populate, nested);
-			}
-		}
+		// 'category' → { category: { select: [...] } }
+		// 'author.company' → { author: { select: [...], populate: { company: { select: [...] } } } }
+		result[relationName] = {
+			select: registry.getCachedSelectFields(targetModel),
+			...(nested.length > 0 &&
+				targetSchema && {
+					populate: normalizePopulateDotNotation(
+						nested,
+						targetSchema,
+						targetModel,
+						registry,
+						depth + 1,
+					),
+				}),
+		};
 	}
 
 	return result as PopulateClause<T>;

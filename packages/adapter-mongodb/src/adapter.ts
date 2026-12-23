@@ -26,6 +26,12 @@ import { MongoDBPopulator } from "./populate";
 import { MongoClient } from "./mongo-client";
 import { resolveNestedWhere } from "./nested-where";
 import {
+	findDocuments,
+	projectRecords,
+	selectedFields,
+	sortStages,
+} from "./find";
+import {
 	validateFkReferences,
 	validateFkReferencesForUpdate,
 } from "./fk-validator";
@@ -313,18 +319,9 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 		const collection = client.getCollection(op.collection);
 		const sessionOpts = client.sessionOptions();
 
-		const projection = op.projection
-			? { ...op.projection, _id: 0 }
-			: { _id: 0 };
-
-		let cursor = collection.find(op.filter, { ...sessionOpts, projection });
-		if (op.sort) cursor = cursor.sort(op.sort);
-		if (op.skip !== undefined) cursor = cursor.skip(op.skip);
-		if (op.limit !== undefined) cursor = cursor.limit(op.limit);
-
 		const rows = await client.execute(
 			`find:${op.collection}`,
-			() => cursor.toArray(),
+			() => findDocuments(collection, op.filter, op, sessionOpts),
 			{ filter: op.filter },
 		);
 
@@ -333,7 +330,13 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 			affectedRows: rows.length,
 		};
 
-		return { rows: rows as unknown as readonly TResult[], metadata };
+		return {
+			rows: projectRecords(
+				rows as unknown as TResult[],
+				op.projection && selectedFields(op.projection),
+			),
+			metadata,
+		};
 	}
 
 	/**
@@ -364,9 +367,11 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 		if (op.having && Object.keys(op.having).length > 0) {
 			pipeline.push({ $match: op.having });
 		}
-		if (op.sort) pipeline.push({ $sort: op.sort });
+		const sorting = op.order && sortStages(op.order);
+		if (sorting) pipeline.push(...sorting.stages);
 		if (op.skip !== undefined) pipeline.push({ $skip: op.skip });
 		if (op.limit !== undefined) pipeline.push({ $limit: op.limit });
+		if (sorting) pipeline.push(...sorting.cleanup);
 
 		if (op.resultFields) {
 			const projection: Record<string, number> = { _id: 0 };
@@ -766,7 +771,7 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 			query,
 			resolved.filter,
 			resolved.projection,
-			resolved.sort as Document | undefined,
+			resolved.order,
 		);
 
 		const metadata: QueryMetadata = {
@@ -774,7 +779,14 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 			affectedRows: rows.length,
 		};
 
-		return { rows, metadata };
+		return {
+			rows: projectRecords(
+				rows,
+				resolved.projection && selectedFields(resolved.projection),
+				query.populate,
+			),
+			metadata,
+		};
 	}
 
 	/**
@@ -1257,8 +1269,7 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 					}
 					case "renameColumn": {
 						const blocking = (await collection.indexes()).filter(
-							(index) =>
-								index.unique && emptyAsValue(index)?.includes(op.from),
+							(index) => index.unique && emptyAsValue(index)?.includes(op.from),
 						);
 						if (blocking.length === 0) {
 							await collection.updateMany(

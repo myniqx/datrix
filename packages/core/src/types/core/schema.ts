@@ -278,6 +278,7 @@ export type RelationIdRefs = RelationIdRef | RelationIdRef[];
  * author: { disconnect: true }
  * author: { create: { name: 'John' } }
  * author: { update: { where: { id: 5 }, data: { name: 'John' } } }
+ * author: { delete: true }
  * ```
  */
 export type RelationBelongsTo<T extends DatrixEntry> =
@@ -289,7 +290,7 @@ export type RelationBelongsTo<T extends DatrixEntry> =
 			disconnect?: true;
 			create?: Partial<T>;
 			update?: { where: { id: DatrixId }; data: Partial<T> };
-			delete?: RelationIdRef;
+			delete?: RelationIdRef | true;
 	  };
 
 /**
@@ -369,7 +370,7 @@ export type AnyRelationInputObject = {
 	connect?: RelationIdRefs;
 	disconnect?: RelationIdRefs | true;
 	set?: RelationIdRefs;
-	delete?: RelationIdRefs;
+	delete?: RelationIdRefs | true;
 	create?: Record<string, unknown> | Record<string, unknown>[];
 	update?:
 		| { where: { id: DatrixId }; data: Record<string, unknown> }

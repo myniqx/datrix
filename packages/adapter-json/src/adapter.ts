@@ -896,7 +896,11 @@ export class JsonAdapter implements DatabaseAdapter<JsonAdapterConfig> {
 						runner,
 						query,
 						adapter: this,
-						queryOptions: { skipLock: true, skipWrite },
+						queryOptions: {
+							skipLock: true,
+							skipWrite,
+							...(options?.deleting && { deleting: options.deleting }),
+						},
 					});
 					break;
 			}

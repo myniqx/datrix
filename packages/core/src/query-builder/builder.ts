@@ -513,7 +513,16 @@ export class DatrixQueryBuilder<
 			case "upsert": {
 				const { data, relations } = this.processDataItems("upsert");
 				const conflictOn = this.resolveConflictOn(data);
-				const update = this.resolveUpsertUpdate(data, conflictOn);
+				let update = this.resolveUpsertUpdate(data, conflictOn);
+				// Relations are fields to update as well. An empty list would leave
+				// matched records untouched.
+				if (
+					update.length === 0 &&
+					relations !== undefined &&
+					this.query.updateFields === undefined
+				) {
+					update = ["updatedAt"];
+				}
 				return {
 					type: "upsert" as const,
 					table,

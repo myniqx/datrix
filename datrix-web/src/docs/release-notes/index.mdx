@@ -60,6 +60,10 @@ This also applies to `update`, `delete`, `count` and API requests, so check such
 
 **Breaking with file uploads: limits of `file` fields are enforced.** `allowedTypes` and `maxSize` on a field were accepted but never checked. Linking a file that does not fit now fails with an error that names the field. Files that are linked already stay. See [Limits of a field](/docs/api/upload#limits-of-a-field).
 
+**Breaking: a record that requires its parent cannot be unlinked.** `set`, `disconnect` and `null` on a `hasOne` or `hasMany` relation now fail with `VALIDATION_FAILED` on every database if they would leave a required foreign key empty. SQL databases refused it with their own error, MongoDB and JSON left the record without a parent. Delete the record or link it to another parent instead.
+
+**Breaking: `disconnect: true` on `hasMany` and `manyToMany` is refused.** It did nothing. Use `{ set: [] }` to clear all links.
+
 **MongoDB and JSON: `migrate` can ask about existing rows.** A relation that is new, required or points to another model is now checked there as on SQL databases. In CI, or with `migration.auto`, such a migration stops until it has an answer; see [Existing data that does not fit](/docs/cli#existing-data-that-does-not-fit).
 
 **All databases: `migrate` can ask for a value.** When a field becomes required and rows have no value for it, `migrate` asks for one, unless the field has a fixed `default`. This applies to MySQL / MariaDB as well, where a new required field silently got `''`, `0` or `false`. In CI, answer with `--resolve "items.status=value:draft"`; `migration.auto` stops with an error.
@@ -81,6 +85,23 @@ This also applies to `update`, `delete`, `count` and API requests, so check such
 - A new table that refers to a table renamed in the same migration.
 - Tables that depend on each other are dropped in the right order. A drop that fails is reported instead of ignored.
 - `disconnect` on `hasOne` and `hasMany` also unlinked records of another parent, and `set` failed for required relations.
+- **Writing relations:**
+  - `{ delete: true }` and `{ author: { id: 5 } }` were refused although they are documented.
+  - Creating a required related record along with the new one (`create("comment", { post: { create: {…} } })`) failed on SQL databases, and creating records that require the new one (`create("post", { comments: { create: {…} } })`) failed everywhere.
+  - The same id twice in a list for a `manyToMany` relation failed or wrote two links.
+  - `set` with `connect` lost the connected records, and `create` with `disconnect: [id]` on `belongsTo` lost the new one. An empty `connect` on `belongsTo` cleared the link.
+  - Replacing a required parent and deleting the old one in the same update deleted the record itself.
+  - `updateMany` that matches nothing still created, updated and deleted related records.
+  - `upsert` with only relations next to the `conflictOn` fields did not write them to an existing record.
+- **`populate`:**
+  - `["posts.author", "posts.tags"]` loaded only the last of several paths that start with the same relation, and `select: "name"` left the field out, also in `findMany`.
+  - MySQL / MariaDB: related records had an additional `_fk` field on nested populates and those with `where`, `orderBy`, `limit` or `offset`.
+  - MongoDB: `hasOne` and `hasMany` came back empty if the relation back to the parent was populated below them. Foreign keys that were not asked for were in the result, `limit: 0` failed, and `nulls` in `orderBy` was ignored, also without `populate`.
+  - PostgreSQL, MySQL / MariaDB, MongoDB: a foreign key that is in `select` was missing if its relation was populated.
+  - JSON adapter: fields that never had a value were missing in the result instead of `null`.
+- `{ team: 5, teamId: { $ne: 3 } }` in one filter lost one of the two conditions.
+- MongoDB: a link to a missing record fails with `ADAPTER_FOREIGN_KEY_CONSTRAINT`, as everywhere else.
+- JSON adapter: deleting a record left links to it in other records of the same model, and `cascade` in a circle never ended. Links to missing records were accepted in the hidden foreign key of a `hasOne` or `hasMany` relation.
 - Filters on the id of a `hasOne` or `hasMany` relation, and on PostgreSQL a relation filter together with `populate`.
 - `{ profile: 5 }`, `{ profile: null }` and `{ profile: { $null: true } }` on a `hasOne` relation failed. They now find records by the id of, or [with or without](/docs/core/query#filter-by-the-relation-itself), a related record. With adapters from an older version they are refused.
 - PostgreSQL, MySQL / MariaDB: a filter that leads to the same model again, such as `{ parent: { parent: { name: "x" } } }`, failed with a duplicate table name.

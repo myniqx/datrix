@@ -235,7 +235,7 @@ export class PostgresPopulator {
 				if (fkValues.length === 0) {
 					for (const row of rows) {
 						row[relationName as keyof T] = null as T[keyof T];
-						delete row[fkColumn as keyof T];
+						if (!baseSelect.includes(fkColumn)) delete row[fkColumn as keyof T];
 					}
 					continue;
 				}
@@ -263,7 +263,7 @@ export class PostgresPopulator {
 					const fkValue = row[fkColumn as keyof T];
 					row[relationName as keyof T] = (dataMap.get(fkValue as number) ??
 						null) as T[keyof T];
-					delete row[fkColumn as keyof T];
+					if (!baseSelect.includes(fkColumn)) delete row[fkColumn as keyof T];
 				}
 			} else if (relation.kind === "hasOne") {
 				const fkColumn = relation.foreignKey!;
@@ -449,7 +449,7 @@ export class PostgresPopulator {
 				if (fkValues.length === 0) {
 					for (const row of rows) {
 						row[relationName as keyof T] = null as T[keyof T];
-						delete row[fkColumn as keyof T];
+						if (!baseSelect.includes(fkColumn)) delete row[fkColumn as keyof T];
 					}
 					continue;
 				}
@@ -484,6 +484,7 @@ export class PostgresPopulator {
 						relatedRows,
 						targetTable,
 						nestedPopulate,
+						options.select as readonly string[],
 					);
 				}
 
@@ -497,7 +498,7 @@ export class PostgresPopulator {
 					row[relationName as keyof T] = (dataMap.get(fkValue as number) ||
 						null) as T[keyof T];
 					// Remove the hidden FK column injected for this lookup
-					delete row[fkColumn as keyof T];
+					if (!baseSelect.includes(fkColumn)) delete row[fkColumn as keyof T];
 				}
 			} else if (relation.kind === "hasOne") {
 				// hasOne: FK is in the TARGET table (like hasMany but single result)
@@ -529,6 +530,7 @@ export class PostgresPopulator {
 						batchRows.map((r) => r.data),
 						targetTable,
 						nestedPopulate,
+						options.select as readonly string[],
 					);
 				}
 
@@ -571,6 +573,7 @@ export class PostgresPopulator {
 						batchRows.map((r) => r.data),
 						targetTable,
 						nestedPopulate,
+						options.select as readonly string[],
 					);
 				}
 
@@ -625,6 +628,7 @@ export class PostgresPopulator {
 						batchRows.map((r) => r.data),
 						targetTable,
 						nestedPopulate,
+						options.select as readonly string[],
 					);
 				}
 
@@ -654,6 +658,7 @@ export class PostgresPopulator {
 		rows: T[],
 		tableName: string,
 		populate: QueryPopulate<T>,
+		select: readonly string[] | undefined,
 	): Promise<T[]> {
 		const modelName = this.schemaRegistry.findModelByTableName(tableName);
 		if (!modelName) return rows;
@@ -695,7 +700,7 @@ export class PostgresPopulator {
 				if (fkValues.length === 0) {
 					for (const row of rows) {
 						row[relationName as keyof T] = null as T[keyof T];
-						delete row[fkColumn as keyof T];
+						if (!select?.includes(fkColumn)) delete row[fkColumn as keyof T];
 					}
 					continue;
 				}
@@ -724,6 +729,7 @@ export class PostgresPopulator {
 						relatedRows,
 						targetTable,
 						nestedPopulate,
+						opts.select as readonly string[],
 					);
 				}
 
@@ -735,7 +741,7 @@ export class PostgresPopulator {
 					const fkValue = row[fkColumn as keyof T];
 					row[relationName as keyof T] = (dataMap.get(fkValue as number) ||
 						null) as T[keyof T];
-					delete row[fkColumn as keyof T];
+					if (!select?.includes(fkColumn)) delete row[fkColumn as keyof T];
 				}
 			} else if (relation.kind === "hasOne") {
 				const fkColumn = relation.foreignKey!;
@@ -759,6 +765,7 @@ export class PostgresPopulator {
 						batchRows.map((r) => r.data),
 						targetTable,
 						nestedPopulate,
+						opts.select as readonly string[],
 					);
 				}
 
@@ -794,6 +801,7 @@ export class PostgresPopulator {
 						batchRows.map((r) => r.data),
 						targetTable,
 						nestedPopulate,
+						opts.select as readonly string[],
 					);
 				}
 
@@ -840,6 +848,7 @@ export class PostgresPopulator {
 						batchRows.map((r) => r.data),
 						targetTable,
 						nestedPopulate,
+						opts.select as readonly string[],
 					);
 				}
 

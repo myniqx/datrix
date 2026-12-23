@@ -4,6 +4,9 @@
 
 ### Patch Changes
 
+- **Fixed:** deleting a record left links to it in other records of the same table, and `onDelete: "cascade"` in a circle never ended.
+- **Fixed:** fields that never had a value were missing in the result instead of `null`.
+- **Fixed:** the foreign key a `hasOne` or `hasMany` relation adds to the other model accepted ids of missing records.
 - **Breaking:** a record without a value matches no positive filter. `{ active: false }`, `{ stock: 0 }` and patterns such as `%` found it. A null in the list of `$in` or `$nin` stands for "no value", also for records that never had one.
 - **Fixed:** `{ team: { id: null } }` found nothing instead of the records without a team.
 - **Fixed:** `$eq` and `$ne` on `json` and `array` fields never found an equal value.
