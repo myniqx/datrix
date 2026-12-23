@@ -1,6 +1,7 @@
 # `datrix panel` — plan
 
-Status: phases 1 to 3 are done, phase 4 is next. Nothing is released yet.
+Status: phases 1 to 4 are done, which completes the first release. It is not
+published yet: the version number is still to be set.
 
 A local web panel started from the CLI. It reads `datrix.config.ts`, connects to
 whatever database the config points at, and lets the developer browse and edit
@@ -148,7 +149,7 @@ Each phase ends with passing tests and something usable.
    record detail with relations; system tables.
 3. **Write** (done) — create, edit and delete forms, field components, relation picker,
    server errors shown on fields.
-4. **Migrate and doctor** — plan view, questions, data conflicts, apply; issue
+4. **Migrate and doctor** (done) — plan view, questions, data conflicts, apply; issue
    list and fix. First release.
 5. **File upload** — goes through the `handleRequest` of `api-upload` rather than
    CRUD, so it needs its own endpoint.
@@ -318,11 +319,65 @@ Checked by hand-written browser scripts (not in the repository) on json,
 PostgreSQL 17, MySQL 8.0 and MongoDB 8, with integer and UUID ids. There is
 still no automated browser test.
 
+### Notes from phase 4
+
+Where things are:
+
+- `packages/panel/src/migrations.ts` — status, plan, answers, apply.
+  `changes.ts` — operations as sentences. `doctor.ts` — diagnose and fix.
+  `jobs.ts` — runs all of these one after the other. Tested in
+  `tests/migrate.test.ts`, which also runs with `ADAPTER` / `ID_TYPE`.
+- `web/src/lib/structure.ts` — queries, wording and `refreshStructure(client)`,
+  to be called after anything that changes the structure. Tested in
+  `tests/structure.test.ts`.
+- `web/src/pages/migrate.tsx`, `pages/doctor.tsx`, `components/migrate/`,
+  `components/confirm-dialog.tsx` (names the database),
+  `components/mismatch.tsx` (use `DataError` for errors of data queries).
+- core: `migration/questions.ts` and `migration/describe.ts`, moved from the CLI
+  and used by both. `MigrationFailedError.result.operations` has the result of
+  each operation.
+- cli: `commands/convert-ids.ts`, used by `migrate` and handed to the panel as
+  `convertIds`.
+
+Decisions:
+
+- **Plan ids:** a session cannot take an answer back, so `migrate.resolve` gets
+  all answers, starts a new session and returns a new id. An id stands for
+  exactly what was shown. Only the latest plan can be applied, and only once.
+- **Before applying** the plan is made again. If the result differs, e.g. because
+  the CLI migrated in between, it is refused. Row counts may differ.
+- **While the structure changes,** writes through the panel are refused, and
+  stopping the panel waits.
+- **Status** (the badge) is loaded after the page. It creates no tables, unlike a
+  session, which creates `_datrix` in a new database.
+- **Id type:** done here too, since the panel is started by the CLI. Without
+  `convertIds` the page refers to `datrix migrate`.
+- **Assigning a record** uses the record picker. If the target table lacks
+  columns itself, its records cannot be listed and the id is typed.
+- **MySQL:** changes before a failure are shown as "May remain", because MySQL
+  commits structure changes right away.
+
+Known limits:
+
+- Two processes (two panels, or the panel and the CLI) can still migrate at the
+  same moment. Core has no lock across processes; the check before applying only
+  makes the gap small.
+- After a page is closed during a migration, its result is only in the
+  `_datrix_migration` table.
+
+Checked with hand-written browser scripts (not in the repository) on json,
+PostgreSQL 17, MySQL 8.0 and MongoDB 8, with integer and UUID ids. The databases
+were compared with those the CLI makes for the same changes and are the same.
+There is still no automated browser test.
+
 ### Release checklist
 
-- Add `panel` to `PACKAGES` in `.github/workflows/publish.yml`, before `cli`.
-- README, CHANGELOG, a datrix-web docs page and release notes.
-- Check that the published package contains the built web files.
+- (done) `panel` in `PACKAGES` of `.github/workflows/publish.yml`, before `cli`.
+- (done) README, CHANGELOG, a datrix-web docs page and release notes.
+- (done) The packed package contains the built web files.
+- Set the version in every `package.json`, in `DATRIX_VERSION`
+  (`datrix-web/src/data/constants.ts`) and wherever the docs and changelogs say
+  "Unreleased". A push to `main` publishes.
 
 ## Tests
 
