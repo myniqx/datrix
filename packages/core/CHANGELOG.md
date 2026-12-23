@@ -25,6 +25,7 @@
 - `getPlan()` includes the data transfers between foreign keys and junction tables.
 - Added the field option `sensitive`, which tools that show data use to mask a value. It never causes a migration.
 - Added `ambiguousQuestion`, `conflictQuestion`, `answerAmbiguous`, `answerConflict`, `describeOperation` and `suggestsStructureMismatch` for tools that run migrations.
+- Added `buildRelationExists` for SQL adapters: the `EXISTS` condition of a filter on a relation.
 - Adapter contract: `migrationLevel` 3. Adapters enforce `unique` in every operation that creates or changes a column, handle `setUnique` and `fillForeignKey`, and implement `findDuplicates` and `findRows` (moved from `inspector.foreignKeys`). `beginMigrate()` and `diagnose()` refuse older adapters; queries still work.
 
 ## 0.3.2

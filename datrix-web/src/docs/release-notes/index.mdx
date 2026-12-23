@@ -41,6 +41,9 @@ Adds a [local web panel](/docs/cli/panel), and fixes unique fields, foreign keys
 - `disconnect` on `hasOne` and `hasMany` also unlinked records of another parent, and `set` failed for required relations.
 - Filters on the id of a `hasOne` or `hasMany` relation, and on PostgreSQL a relation filter together with `populate`.
 - `{ profile: 5 }`, `{ profile: null }` and `{ profile: { $null: true } }` on a `hasOne` relation failed. They now find records by the id of, or [with or without](/docs/core/query#filter-by-the-relation-itself), a related record. With adapters from an older version they are refused.
+- PostgreSQL, MySQL / MariaDB: a filter that leads to the same model again, such as `{ parent: { parent: { name: "x" } } }`, failed with a duplicate table name.
+- PostgreSQL, MySQL / MariaDB: `$and` with two conditions on the same `hasMany` or `manyToMany` relation found nothing unless one related record matched both. `{ $and: [{ tags: { name: "a" } }, { tags: { name: "b" } }] }` now finds records that have both tags, as on MongoDB and JSON.
+- PostgreSQL and MongoDB: the `where` of `populate` refused filters on relations of the populated records.
 - MongoDB: null checks on `json` and `array` fields also found lists that contain null.
 - JSON adapter: `{ $eq: null }` and `{ $ne: null }` treated records that never had a value the wrong way round.
 - JSON adapter: a unique index on a relation was not enforced.

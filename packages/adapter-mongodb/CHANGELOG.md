@@ -10,6 +10,7 @@
 - **Fixed:** renaming a column of a unique index failed with a duplicate key error.
 - **Fixed:** null checks on `json` and `array` fields also matched lists that contain null, and their negation left them out.
 - **Fixed:** filters on the id of a `hasOne` or `hasMany` relation (`{ posts: { id: 1 } }`) looked for the foreign key in the wrong table.
+- **Fixed:** the `where` of `populate` refused filters on relations.
 - Filters for records with or without a related `hasOne` record: `{ profile: { $null: true } }`, also in `update`, `delete`, `count` and the `where` of `populate`.
 - **Fixed:** `$endsWith` also matched text followed by a line break.
 - Added `findDuplicates`, `findRows` and the `fillForeignKey` operation for the data checks of `datrix migrate` and `datrix doctor`.

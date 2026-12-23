@@ -36,6 +36,9 @@ export {
 	isUniqueColumn,
 } from "./migration/structure";
 
+// Filters on relations — shared by the SQL adapters
+export { buildRelationExists } from "./query-builder/relation-sql";
+
 // ID utilities (int/uuid primary key strategies) — shared by core and adapters
 export {
 	type IdKind,

@@ -17,7 +17,7 @@ import { JoinBuilder } from "./join-builder";
 import { resolveJunctionForeignKeys } from "./junction";
 import { AggregationBuilder } from "./aggregation-builder";
 import { ResultProcessor } from "./result-processor";
-import { throwMaxDepthExceeded, throwQueryError } from "@datrix/core";
+import { throwMaxDepthExceeded } from "@datrix/core";
 import { DatrixEntry, SchemaDefinition } from "@datrix/core";
 import { PostgresQueryObject } from "../types";
 import { ISchemaRegistry } from "@datrix/core";
@@ -244,7 +244,6 @@ export class PostgresPopulator {
 					options,
 					targetTable,
 					1,
-					relationName,
 				);
 				const lateralSql = `
           SELECT t."id" as _fk, ${rowToJson} as data
@@ -272,7 +271,6 @@ export class PostgresPopulator {
 					options,
 					targetTable,
 					1,
-					relationName,
 				);
 				const lateralSql = `
           SELECT t.${this.translator.escapeIdentifier(fkColumn)} as _fk, ${rowToJson} as data
@@ -299,7 +297,6 @@ export class PostgresPopulator {
 					this.buildOneToManyBatchQuery(
 						options,
 						targetTable,
-						relationName,
 						fkExpr,
 						fkExpr,
 						this.translator.escapeIdentifier(targetTable) + " t",
@@ -337,7 +334,6 @@ export class PostgresPopulator {
 					this.buildOneToManyBatchQuery(
 						options,
 						targetTable,
-						relationName,
 						fkExpr,
 						fkExpr,
 						fromClause,
@@ -467,7 +463,6 @@ export class PostgresPopulator {
 					options,
 					targetTable,
 					1,
-					relationName,
 				);
 				batchQuery = `
           SELECT t."id" as _fk, ${rowToJson} as data
@@ -516,7 +511,6 @@ export class PostgresPopulator {
 					options,
 					targetTable,
 					1,
-					relationName,
 				);
 				batchQuery = `
           SELECT t.${this.translator.escapeIdentifier(fkColumn)} as _fk, ${hasOneRowToJson} as data
@@ -559,7 +553,6 @@ export class PostgresPopulator {
 					this.buildOneToManyBatchQuery(
 						options,
 						targetTable,
-						relationName,
 						hasManyFkExpr,
 						hasManyFkExpr,
 						this.translator.escapeIdentifier(targetTable) + " t",
@@ -614,7 +607,6 @@ export class PostgresPopulator {
 					this.buildOneToManyBatchQuery(
 						options,
 						targetTable,
-						relationName,
 						m2mFkExpr,
 						m2mFkExpr,
 						m2mFromClause,
@@ -712,7 +704,6 @@ export class PostgresPopulator {
 					opts,
 					targetTable,
 					1,
-					relationName,
 				);
 				const batchQuery = `
           SELECT t."id" as _fk, ${nestedRowToJson} as data
@@ -749,12 +740,7 @@ export class PostgresPopulator {
 			} else if (relation.kind === "hasOne") {
 				const fkColumn = relation.foreignKey!;
 				const nestedParentIds = parentIds;
-				const hasOneExtra = this.buildBatchOptionsClause(
-					opts,
-					targetTable,
-					1,
-					relationName,
-				);
+				const hasOneExtra = this.buildBatchOptionsClause(opts, targetTable, 1);
 
 				const batchQuery = `
           SELECT t.${this.translator.escapeIdentifier(fkColumn)} as _fk, ${nestedRowToJson} as data
@@ -791,7 +777,6 @@ export class PostgresPopulator {
 					this.buildOneToManyBatchQuery(
 						opts,
 						targetTable,
-						relationName,
 						nestedHasManyFkExpr,
 						nestedHasManyFkExpr,
 						this.translator.escapeIdentifier(targetTable) + " t",
@@ -838,7 +823,6 @@ export class PostgresPopulator {
 					this.buildOneToManyBatchQuery(
 						opts,
 						targetTable,
-						relationName,
 						nestedM2mFkExpr,
 						nestedM2mFkExpr,
 						nestedM2mFromClause,
@@ -1071,18 +1055,11 @@ export class PostgresPopulator {
 	 * `t` (or `j`/`t` for manyToMany — the alias is always "t" for the target
 	 * table itself). Returns the ` AND <cond>` SQL fragment (empty string if no
 	 * `where`) plus the extra params, starting at `startParamIndex`.
-	 *
-	 * Nested relation filters (conditions whose translation needs a JOIN, e.g.
-	 * `{ author: { verified: true } }` inside a populate-level `where`) are not
-	 * wired into the batch SQL — the joins that `translateWhere` would produce
-	 * have no attachment point here. Per contract §4 ("never silently ignore a
-	 * condition"), this is a hard error rather than a silent drop.
 	 */
 	private translateOptionsWhere<T extends DatrixEntry>(
 		options: QueryPopulateOptions<T>,
 		targetTable: string,
 		startParamIndex: number,
-		relationName: string,
 	): { sql: string; params: unknown[] } {
 		if (!options.where) {
 			return { sql: "", params: [] };
@@ -1094,17 +1071,6 @@ export class PostgresPopulator {
 			targetTable,
 			"t",
 		);
-
-		if (whereResult.joins.length > 0) {
-			throwQueryError({
-				adapter: "postgres",
-				message:
-					`Populate "where" on relation "${relationName}" contains a nested ` +
-					`relation condition, which is not supported in the batched/lateral ` +
-					`populate strategies. Move the nested-relation filter to the top-level ` +
-					`query WHERE, or filter on scalar fields of "${targetTable}" only.`,
-			});
-		}
 
 		return { sql: ` AND ${whereResult.sql}`, params: [...whereResult.params] };
 	}
@@ -1122,13 +1088,11 @@ export class PostgresPopulator {
 		options: QueryPopulateOptions<T>,
 		targetTable: string,
 		startParamIndex: number,
-		relationName: string,
 	): { sql: string; params: unknown[] } {
 		const { sql: whereSQL, params } = this.translateOptionsWhere(
 			options,
 			targetTable,
 			startParamIndex,
-			relationName,
 		);
 
 		return { sql: whereSQL, params };
@@ -1151,7 +1115,6 @@ export class PostgresPopulator {
 	private buildOneToManyBatchQuery<T extends DatrixEntry>(
 		options: QueryPopulateOptions<T>,
 		targetTable: string,
-		relationName: string,
 		fkSelectExpr: string,
 		partitionExpr: string,
 		fromClause: string,
@@ -1161,7 +1124,6 @@ export class PostgresPopulator {
 			options,
 			targetTable,
 			1,
-			relationName,
 		);
 
 		const needsWindow =

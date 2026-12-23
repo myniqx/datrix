@@ -18,11 +18,16 @@ import type {
 	QueryCountObject,
 } from "@datrix/core";
 import type { QueryTranslator } from "@datrix/core";
-import { DatrixAdapterError, throwQueryError } from "@datrix/core";
+import {
+	buildRelationExists,
+	DatrixAdapterError,
+	throwQueryError,
+} from "@datrix/core";
 import type {
 	SchemaDefinition,
 	FieldDefinition,
 	ISchemaRegistry,
+	RelationField,
 } from "@datrix/core";
 import { DatrixEntry } from "@datrix/core";
 import { MySQLQueryObject, TranslateResult } from "./types";
@@ -32,7 +37,6 @@ import {
 	escapeLikePattern,
 	buildOrderByClause,
 } from "./helpers";
-import { resolveJunctionForeignKeys } from "./populate/junction";
 
 /**
  * Maximum nesting depth for WHERE clauses to prevent stack overflow
@@ -45,8 +49,8 @@ const MAX_WHERE_DEPTH = 10;
 export class MySQLQueryTranslator implements QueryTranslator {
 	private paramIndex = 0;
 	private params: unknown[] = [];
-	/** Table that the query being translated updates or deletes from */
-	private modifiedTable: string | undefined;
+	/** Whether the last translated where clause has a filter on a relation */
+	private readsRelations = false;
 	private schemaRegistry: ISchemaRegistry;
 
 	constructor(schemaRegistry: ISchemaRegistry) {
@@ -226,11 +230,9 @@ export class MySQLQueryTranslator implements QueryTranslator {
 					sql = this.translateUpsert(query);
 					break;
 				case "update":
-					this.modifiedTable = query.table;
 					sql = this.translateUpdate(query);
 					break;
 				case "delete":
-					this.modifiedTable = query.table;
 					sql = this.translateDelete(query);
 					break;
 				default:
@@ -253,8 +255,6 @@ export class MySQLQueryTranslator implements QueryTranslator {
 				message: `Query translation failed: ${error instanceof Error ? error.message : String(error)}`,
 				cause: error instanceof Error ? error : undefined,
 			});
-		} finally {
-			this.modifiedTable = undefined;
 		}
 	}
 
@@ -284,8 +284,7 @@ export class MySQLQueryTranslator implements QueryTranslator {
 				: undefined;
 
 			let whereResult:
-				| ReturnType<MySQLQueryTranslator["translateWhere"]>
-				| undefined;
+				ReturnType<MySQLQueryTranslator["translateWhere"]> | undefined;
 			if (query.where) {
 				whereResult = this.translateWhere(
 					query.where,
@@ -294,26 +293,17 @@ export class MySQLQueryTranslator implements QueryTranslator {
 				);
 			}
 
-			// Relation-WHERE joins (hasMany/manyToMany) multiply rows —
-			// count distinct entities, not joined rows
-			const countExpr =
-				whereResult && whereResult.joins.length > 0
-					? `COUNT(DISTINCT ${tableEsc}.\`id\`)`
-					: "COUNT(*)";
 			// Grouped count returns one row per group: SELECT the group fields
 			// alongside COUNT(*) so the adapter can read the group's own field
 			// values back off each row, not just a bare total.
 			parts.push(
 				groupByFields
-					? `SELECT ${groupByFields}, ${countExpr} as \`count\``
-					: `SELECT ${countExpr} as \`count\``,
+					? `SELECT ${groupByFields}, COUNT(*) as \`count\``
+					: `SELECT COUNT(*) as \`count\``,
 			);
 			parts.push(`FROM ${tableEsc}`);
 
 			if (whereResult) {
-				if (whereResult.joins.length > 0) {
-					parts.push(whereResult.joins.join(" "));
-				}
 				parts.push(`WHERE ${whereResult.sql}`);
 				this.paramIndex += whereResult.params.length;
 				this.params.push(...whereResult.params);
@@ -339,8 +329,7 @@ export class MySQLQueryTranslator implements QueryTranslator {
 
 			const metadata = query._metadata;
 			const populateAggregations = metadata?.populateAggregations as
-				| string
-				| undefined;
+				string | undefined;
 
 			if (populateAggregations) {
 				parts.push(`SELECT ${baseSelect}, ${populateAggregations}`);
@@ -357,9 +346,8 @@ export class MySQLQueryTranslator implements QueryTranslator {
 		// FROM clause
 		parts.push(`FROM ${escapeIdentifier(query.table)}`);
 
-		// WHERE clause (collect JOINs)
+		// WHERE clause
 		let whereSQL: string | undefined;
-		let whereJoins: string[] = [];
 		if (query.where) {
 			const whereResult = this.translateWhere(
 				query.where,
@@ -367,7 +355,6 @@ export class MySQLQueryTranslator implements QueryTranslator {
 				query.table,
 			);
 			whereSQL = whereResult.sql;
-			whereJoins = whereResult.joins;
 			this.paramIndex += whereResult.params.length;
 			this.params.push(...whereResult.params);
 		}
@@ -378,20 +365,6 @@ export class MySQLQueryTranslator implements QueryTranslator {
 
 		if (populateJoins) {
 			parts.push(populateJoins);
-		}
-
-		// Add WHERE JOINs (only if not already in populate JOINs)
-		if (whereJoins.length > 0) {
-			const populateJoinSQL = populateJoins || "";
-			const uniqueWhereJoins = whereJoins.filter(
-				(join) => !populateJoinSQL.includes(join),
-			);
-
-			if (uniqueWhereJoins.length > 0) {
-				parts.push(uniqueWhereJoins.join(" "));
-				// WHERE JOINs (especially manyToMany) can produce duplicate rows
-				parts[0] = parts[0]!.replace("SELECT", "SELECT DISTINCT");
-			}
 		}
 
 		// Add WHERE clause
@@ -600,46 +573,24 @@ export class MySQLQueryTranslator implements QueryTranslator {
 
 		parts.push(`UPDATE ${tableName}`);
 
-		// Process WHERE first to get JOINs, but defer adding params
-		let whereSql: string | undefined;
-		let whereJoins: string[] = [];
-		if (query.where) {
-			const whereResult = this.translateWhere(
-				query.where,
-				0, // placeholder index, will be adjusted
-				query.table,
-			);
-			whereSql = whereResult.sql;
-			whereJoins = whereResult.joins;
-		}
-
-		// MySQL UPDATE JOIN syntax: UPDATE t JOIN ... SET ... WHERE ...
-		if (whereJoins.length > 0) {
-			parts.push(whereJoins.join(" "));
-		}
-
-		const hasJoins = whereJoins.length > 0;
 		for (const [key, value] of Object.entries(query.data)) {
-			const col = hasJoins
-				? `${tableName}.${escapeIdentifier(key)}`
-				: escapeIdentifier(key);
-			sets.push(`${col} = ${this.addParam(value, currentSchema, key)}`);
-		}
-
-		parts.push(`SET ${sets.join(", ")}`);
-
-		// Now add WHERE params (after SET params, matching SQL order)
-		if (whereSql) {
-			// Re-translate WHERE with correct param offset
-			const whereResult = this.translateWhere(
-				query.where!,
-				this.paramIndex,
-				query.table,
+			sets.push(
+				`${tableName}.${escapeIdentifier(key)} = ${this.addParam(value, currentSchema, key)}`,
 			);
-			parts.push(`WHERE ${whereResult.sql}`);
-			this.paramIndex += whereResult.params.length;
-			this.params.push(...whereResult.params);
 		}
+		const set = `SET ${sets.join(", ")}`;
+		if (!query.where) return [...parts, set].join(" ");
+
+		const matching = this.translateMatching(query.where, query.table);
+		if (matching.join) {
+			// Comes before SET, so its parameters do too
+			parts.push(matching.join, set);
+			this.params.unshift(...matching.params);
+		} else {
+			parts.push(set, `WHERE ${matching.sql}`);
+			this.params.push(...matching.params);
+		}
+		this.paramIndex += matching.params.length;
 
 		return parts.join(" ");
 	}
@@ -655,28 +606,46 @@ export class MySQLQueryTranslator implements QueryTranslator {
 
 		// WHERE clause
 		if (query.where) {
-			const whereResult = this.translateWhere(
-				query.where,
-				this.paramIndex,
-				query.table,
+			const matching = this.translateMatching(query.where, query.table);
+			parts.push(
+				matching.join
+					? `DELETE ${tableName} FROM ${tableName} ${matching.join}`
+					: `DELETE FROM ${tableName} WHERE ${matching.sql}`,
 			);
-
-			if (whereResult.joins.length > 0) {
-				// MySQL multi-table DELETE syntax: DELETE t FROM t JOIN ... WHERE ...
-				parts.push(`DELETE ${tableName} FROM ${tableName}`);
-				parts.push(whereResult.joins.join(" "));
-			} else {
-				parts.push(`DELETE FROM ${tableName}`);
-			}
-
-			parts.push(`WHERE ${whereResult.sql}`);
-			this.paramIndex += whereResult.params.length;
-			this.params.push(...whereResult.params);
+			this.paramIndex += matching.params.length;
+			this.params.push(...matching.params);
 		} else {
 			parts.push(`DELETE FROM ${tableName}`);
 		}
 
 		return parts.join(" ");
+	}
+
+	/**
+	 * Condition for UPDATE and DELETE. MySQL refuses to read the table it
+	 * changes in a subquery (error 1093), which filters on relations may do, but
+	 * not in a derived table. DISTINCT keeps that one from being merged.
+	 */
+	private translateMatching<T extends DatrixEntry>(
+		where: WhereClause<T>,
+		tableName: string,
+	): {
+		readonly sql: string;
+		readonly params: readonly unknown[];
+		/** Use this instead of the condition */
+		readonly join: string | undefined;
+	} {
+		this.readsRelations = false;
+		const { sql, params } = this.translateWhere(
+			where,
+			this.paramIndex,
+			tableName,
+		);
+		const table = escapeIdentifier(tableName);
+		const join = this.readsRelations
+			? `JOIN (SELECT DISTINCT ${table}.\`id\` FROM ${table} WHERE ${sql}) AS \`_match\` ON \`_match\`.\`id\` = ${table}.\`id\``
+			: undefined;
+		return { sql, params, join };
 	}
 
 	/**
@@ -690,14 +659,12 @@ export class MySQLQueryTranslator implements QueryTranslator {
 	): {
 		readonly sql: string;
 		readonly params: readonly unknown[];
-		readonly joins: string[];
 	} {
 		const savedIndex = this.paramIndex;
 		const savedParams = [...this.params];
 
 		this.paramIndex = startIndex;
 		this.params = [];
-		const whereJoins: string[] = [];
 
 		try {
 			// Schema lookup - ONLY ONCE at the beginning
@@ -714,7 +681,6 @@ export class MySQLQueryTranslator implements QueryTranslator {
 				0,
 				tableName,
 				tableAlias,
-				whereJoins,
 				currentSchema,
 			);
 			const params = [...this.params];
@@ -723,7 +689,7 @@ export class MySQLQueryTranslator implements QueryTranslator {
 			this.paramIndex = savedIndex;
 			this.params = savedParams;
 
-			return { sql, params, joins: whereJoins };
+			return { sql, params };
 		} catch (error) {
 			// Restore state on error
 			this.paramIndex = savedIndex;
@@ -737,9 +703,8 @@ export class MySQLQueryTranslator implements QueryTranslator {
 	 *
 	 * @param where - WHERE clause to translate
 	 * @param depth - Current nesting depth
-	 * @param tableName - Table name (for JOIN generation)
+	 * @param tableName - Table name
 	 * @param tableAlias - Table alias (for qualified field names)
-	 * @param joins - Array to collect JOIN clauses
 	 * @param currentSchema - Current schema context (passed down, avoids repeated lookups)
 	 */
 	private translateWhereConditions<T extends DatrixEntry>(
@@ -747,7 +712,6 @@ export class MySQLQueryTranslator implements QueryTranslator {
 		depth = 0,
 		tableName?: string,
 		tableAlias?: string,
-		joins?: string[],
 		currentSchema?: SchemaDefinition,
 	): string {
 		// Check depth limit to prevent stack overflow
@@ -768,7 +732,7 @@ export class MySQLQueryTranslator implements QueryTranslator {
 				const joinedConditions = (value as readonly WhereClause<T>[])
 					.map(
 						(condition) =>
-							`(${this.translateWhereConditions(condition, depth + 1, tableName, tableAlias, joins, currentSchema)})`,
+							`(${this.translateWhereConditions(condition, depth + 1, tableName, tableAlias, currentSchema)})`,
 					)
 					.join(` ${operator} `);
 				conditions.push(`(${joinedConditions})`);
@@ -781,214 +745,78 @@ export class MySQLQueryTranslator implements QueryTranslator {
 					depth + 1,
 					tableName,
 					tableAlias,
-					joins,
 					currentSchema,
 				);
 				conditions.push(`NOT (${notCondition})`);
 				continue;
 			}
 
-			// Check if this is a relation field (use currentSchema - no lookup!)
-			if (currentSchema) {
-				const field = currentSchema.fields[key];
+			const field = currentSchema?.fields[key];
 
-				if (field && field.type === "relation") {
-					// Relation field with nested conditions
-					const relationField = field as {
-						foreignKey?: string;
-						model?: string;
-						kind?: string;
-					};
+			if (currentSchema && field?.type === "relation") {
+				const isObject =
+					typeof value === "object" &&
+					value !== null &&
+					!Array.isArray(value) &&
+					!(value instanceof Date);
+				const nested = value as WhereClause<T>;
 
-					// Case 1: Simple value (number/string) -> foreign key equality
-					if (
-						typeof value === "number" ||
-						typeof value === "string" ||
-						value === null
-					) {
-						if (relationField.foreignKey) {
-							const fkFieldName = escapeIdentifier(relationField.foreignKey);
-							const qualifiedFK = currentTableAlias
-								? `${escapeIdentifier(currentTableAlias)}.${fkFieldName}`
-								: fkFieldName;
-
-							if (value === null) {
-								conditions.push(`${qualifiedFK} IS NULL`);
-							} else {
-								conditions.push(
-									`${qualifiedFK} = ${this.addParam(value, currentSchema, relationField.foreignKey)}`,
-								);
-							}
-							continue;
-						}
-					}
-
-					// Case 2: Nested object (relation filtering)
-					if (
-						typeof value === "object" &&
-						value !== null &&
-						!Array.isArray(value) &&
-						!(value instanceof Date)
-					) {
-						const nestedValue = value as Record<string, unknown>;
-
-						// { profile: { $null: true } } on hasOne: no related record
-						if (relationField.kind === "hasOne" && "$null" in nestedValue) {
-							const exists = this.relatedRecordExists(
-								relationField.model!,
-								relationField.foreignKey!,
-								currentTableAlias!,
-							);
-							conditions.push(
-								nestedValue["$null"] ? `NOT ${exists}` : exists,
-							);
-							continue;
-						}
-
-						// Check if this is a simple foreign key filter (id with operators).
-						// Only belongsTo has the foreign key in this table.
-						const hasOnlyId =
-							Object.keys(nestedValue).length === 1 && "id" in nestedValue;
-
-						if (
-							hasOnlyId &&
-							relationField.kind === "belongsTo" &&
-							relationField.foreignKey
-						) {
-							// Simple case: { category: { id: { $ne: 1 } } } -> categoryId <> 1
-							const idValue = nestedValue["id"];
-							const fkFieldName = escapeIdentifier(relationField.foreignKey);
-							const qualifiedFK = currentTableAlias
-								? `${escapeIdentifier(currentTableAlias)}.${fkFieldName}`
-								: fkFieldName;
-
-							if (
-								typeof idValue === "object" &&
-								idValue !== null &&
-								!Array.isArray(idValue)
-							) {
-								// Has operators: { id: { $ne: 1 } }
-								const ops = idValue as ComparisonOperators;
-								for (const [operator, opValue] of Object.entries(ops)) {
-									conditions.push(
-										this.translateComparisonOperator(
-											qualifiedFK,
-											operator,
-											opValue,
-										),
-									);
-								}
-							} else {
-								// Simple equality: { id: 1 }
-								if (idValue === null) {
-									conditions.push(`${qualifiedFK} IS NULL`);
-								} else {
-									conditions.push(
-										`${qualifiedFK} = ${this.addParam(idValue, currentSchema, relationField.foreignKey)}`,
-									);
-								}
-							}
-							continue;
-						} else {
-							// Complex nested relation filtering - requires JOIN
-							const targetSchema = this.schemaRegistry.get(
-								relationField.model!,
-							);
-							if (!targetSchema) {
-								// TODO: bunlar zaten query builderde yakalaniyor.. tekrara gerek var mi
-								throwQueryError({
-									adapter: "mysql",
-									message: `Target model '${relationField.model}' not found for relation '${key}'`,
-								});
-							}
-
-							const targetTable =
-								targetSchema.tableName ?? relationField.model!.toLowerCase();
-
-							const sourceTableEsc = escapeIdentifier(
-								currentTableAlias || tableName!,
-							);
-							const targetTableEsc = escapeIdentifier(targetTable);
-							const relationAlias = escapeIdentifier(key);
-
-							// Generate JOIN based on relation kind
-							let joinSQL: string;
-							const relKind = relationField.kind;
-
-							if (relKind === "belongsTo") {
-								const foreignKeyEsc = escapeIdentifier(
-									relationField.foreignKey!,
-								);
-								// Source has FK: source.foreignKey = target.id
-								joinSQL = `LEFT JOIN ${targetTableEsc} AS ${relationAlias} ON ${sourceTableEsc}.${foreignKeyEsc} = ${relationAlias}.\`id\``;
-							} else if (relKind === "hasOne" || relKind === "hasMany") {
-								const foreignKeyEsc = escapeIdentifier(
-									relationField.foreignKey!,
-								);
-								// Target has FK: source.id = target.foreignKey
-								joinSQL = `LEFT JOIN ${targetTableEsc} AS ${relationAlias} ON ${sourceTableEsc}.\`id\` = ${relationAlias}.${foreignKeyEsc}`;
-							} else if (relKind === "manyToMany") {
-								// ManyToMany: requires junction table (two JOINs)
-								const junctionTable = (relationField as { through?: string })
-									.through!;
-								const currentModelName =
-									this.schemaRegistry.findModelByTableName(tableName!);
-								const currentSchemaForFK = currentModelName
-									? this.schemaRegistry.get(currentModelName)
-									: currentSchema;
-								const { sourceFK, targetFK } = resolveJunctionForeignKeys(
-									junctionTable,
-									currentSchemaForFK?.name ?? currentModelName ?? "",
-									relationField.model!,
-									this.schemaRegistry,
-								);
-
-								const junctionAlias = `${key}_junction`;
-								const junctionTableEsc = escapeIdentifier(junctionTable);
-								const junctionAliasEsc = escapeIdentifier(junctionAlias);
-								const sourceFKEsc = escapeIdentifier(sourceFK);
-								const targetFKEsc = escapeIdentifier(targetFK);
-
-								const junctionJoin = `LEFT JOIN ${junctionTableEsc} AS ${junctionAliasEsc} ON ${sourceTableEsc}.\`id\` = ${junctionAliasEsc}.${sourceFKEsc}`;
-								const targetJoin = `LEFT JOIN ${targetTableEsc} AS ${relationAlias} ON ${junctionAliasEsc}.${targetFKEsc} = ${relationAlias}.\`id\``;
-
-								if (joins && !joins.includes(junctionJoin)) {
-									joins.push(junctionJoin);
-								}
-								joinSQL = targetJoin;
-							} else {
-								throwQueryError({
-									adapter: "mysql",
-									message: `Relation kind '${relKind}' not supported for nested WHERE filtering`,
-								});
-							}
-
-							// Add JOIN to collection
-							if (joins && !joins.includes(joinSQL)) {
-								joins.push(joinSQL);
-							}
-
-							// Recursively translate nested conditions with TARGET SCHEMA context
-							const nestedCondition = this.translateWhereConditions(
-								nestedValue as WhereClause<T>,
-								depth + 1,
-								targetTable,
-								key, // Use relation name as alias
-								joins,
-								targetSchema,
-							);
-
-							// The LEFT JOIN yields a row of nulls where nothing is
-							// related, which has no related record of its own either
-							conditions.push(
-								nestedCondition.includes("`$rel`")
-									? `(${relationAlias}.\`id\` IS NOT NULL AND ${nestedCondition})`
-									: nestedCondition,
-							);
-							continue;
-						}
-					}
+				// { profile: { $null: true } } on hasOne: no related record
+				if (isObject && field.kind === "hasOne" && "$null" in nested) {
+					const exists = this.relationExists(
+						field,
+						currentSchema,
+						currentTableAlias!,
+					);
+					conditions.push(nested["$null"] ? `NOT ${exists}` : exists);
+					continue;
 				}
+
+				// Only an id, and the foreign key is in this table:
+				// { category: 1 }, { category: { id: { $ne: 1 } } }
+				const isOnlyId =
+					isObject && Object.keys(nested).length === 1 && "id" in nested;
+				if (!isObject || (isOnlyId && field.kind === "belongsTo")) {
+					const foreignKey = field.foreignKey!;
+					const column = currentTableAlias
+						? `${escapeIdentifier(currentTableAlias)}.${escapeIdentifier(foreignKey)}`
+						: escapeIdentifier(foreignKey);
+					const id: unknown = isObject
+						? (nested as Record<string, unknown>)["id"]
+						: value;
+					const operators =
+						typeof id === "object" && id !== null && !Array.isArray(id)
+							? (id as ComparisonOperators)
+							: { $eq: id };
+					for (const [operator, operand] of Object.entries(operators)) {
+						const condition = this.translateComparisonOperator(
+							column,
+							operator,
+							operand,
+							currentSchema,
+							foreignKey,
+						);
+						conditions.push(condition);
+					}
+					continue;
+				}
+
+				conditions.push(
+					this.relationExists(
+						field,
+						currentSchema,
+						currentTableAlias!,
+						(target, table, alias) =>
+							this.translateWhereConditions(
+								nested,
+								depth + 1,
+								table,
+								alias,
+								target,
+							),
+					),
+				);
+				continue;
 			}
 
 			// Regular field handling
@@ -1005,24 +833,22 @@ export class MySQLQueryTranslator implements QueryTranslator {
 			) {
 				const ops = value as ComparisonOperators;
 				for (const [operator, opValue] of Object.entries(ops)) {
-					conditions.push(
-						this.translateComparisonOperator(
-							fieldName,
-							operator,
-							opValue,
-							currentSchema,
-							key,
-						),
+					const condition = this.translateComparisonOperator(
+						fieldName,
+						operator,
+						opValue,
+						currentSchema,
+						key,
 					);
+					conditions.push(condition);
 				}
 			} else {
 				// Simple equality
 				if (value === null) {
 					conditions.push(`${fieldName} IS NULL`);
 				} else {
-					conditions.push(
-						`${fieldName} = ${this.addParam(value, currentSchema, key)}`,
-					);
+					const condition = `${fieldName} = ${this.addParam(value, currentSchema, key)}`;
+					conditions.push(condition);
 				}
 			}
 		}
@@ -1030,29 +856,22 @@ export class MySQLQueryTranslator implements QueryTranslator {
 		return conditions.length > 0 ? conditions.join(" AND ") : "TRUE";
 	}
 
-	/**
-	 * Whether a record of `model` points at the current row. The alias cannot
-	 * be the name of a field or table, so it never hides the outer one.
-	 *
-	 * MySQL refuses to read the table an UPDATE or DELETE changes (error 1093),
-	 * except from a derived table. DISTINCT keeps that one from being merged.
-	 */
-	private relatedRecordExists(
-		model: string,
-		foreignKey: string,
-		outerAlias: string,
+	/** Whether the current row has a related record, one that matches if given */
+	private relationExists(
+		relation: RelationField,
+		source: SchemaDefinition,
+		sourceAlias: string,
+		condition?: Parameters<typeof buildRelationExists>[0]["condition"],
 	): string {
-		const table =
-			this.schemaRegistry.get(model)?.tableName ?? model.toLowerCase();
-		const fk = escapeIdentifier(foreignKey);
-		const source =
-			table === this.modifiedTable
-				? `(SELECT DISTINCT ${fk} FROM ${escapeIdentifier(table)})`
-				: escapeIdentifier(table);
-		return (
-			`EXISTS (SELECT 1 FROM ${source} AS \`$rel\` ` +
-			`WHERE \`$rel\`.${fk} = ${escapeIdentifier(outerAlias)}.\`id\`)`
-		);
+		this.readsRelations = true;
+		return buildRelationExists({
+			relation,
+			source,
+			sourceAlias,
+			registry: this.schemaRegistry,
+			quote: escapeIdentifier,
+			...(condition && { condition }),
+		});
 	}
 
 	/**

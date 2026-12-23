@@ -242,12 +242,12 @@ Fixed outside the panel, because system tables and relation filters failed:
   in the json adapter).
 - postgres: a relation filter together with a populated single relation failed
   with "no equality operator for type json".
+- SQL adapters: the same relation twice in a row, as in
+  `{ parent: { parent: { name: "x" } } }`, failed because both joins got the same
+  alias. Relation filters are `EXISTS` now (`buildRelationExists` in core).
 
 Known and not fixed:
 
-- SQL adapters: the same relation twice in a row, as in
-  `{ parent: { parent: { name: "x" } } }`, fails because both joins get the same
-  alias.
 - SQL adapters: `$not` around a relation filter leaves out records without a
   related one, and a null check below a relation (`{ author: { bio: null } }`)
   includes them. MongoDB and json do the opposite.

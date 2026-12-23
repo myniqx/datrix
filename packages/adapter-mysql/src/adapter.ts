@@ -264,10 +264,7 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 					0,
 					query.table,
 				);
-				const joinClause =
-					whereResult.joins.length > 0 ? ` ${whereResult.joins.join(" ")}` : "";
-				// DISTINCT: relation-WHERE joins (hasMany/manyToMany) multiply rows
-				const idSelectSQL = `SELECT DISTINCT ${escapedTable}.\`id\` FROM ${escapedTable}${joinClause} WHERE ${whereResult.sql}`;
+				const idSelectSQL = `SELECT ${escapedTable}.\`id\` FROM ${escapedTable} WHERE ${whereResult.sql}`;
 				const [idRows] = await client.execute(
 					idSelectSQL,
 					whereResult.params as unknown[],

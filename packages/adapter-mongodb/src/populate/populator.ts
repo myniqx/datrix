@@ -473,7 +473,6 @@ export class MongoDBPopulator<T extends DatrixEntry> {
 			const whereFilter = this.translator.translateWhere(
 				options.where,
 				targetCollection,
-				{ rejectNestedRelationFiltersIn: "populate.where" },
 			);
 			if (Object.keys(whereFilter).length > 0) {
 				const resolved = await resolveNestedWhere(
@@ -539,9 +538,8 @@ export class MongoDBPopulator<T extends DatrixEntry> {
 		group: DatrixEntry[],
 		options: QueryPopulateOptions<T>,
 	): DatrixEntry[] {
-		const start = options.offset !== undefined && options.offset > 0
-			? options.offset
-			: 0;
+		const start =
+			options.offset !== undefined && options.offset > 0 ? options.offset : 0;
 		const hasWindow = options.limit !== undefined || start > 0;
 		if (!hasWindow) return group;
 
@@ -569,7 +567,6 @@ export class MongoDBPopulator<T extends DatrixEntry> {
 			const filter = this.translator.translateWhere(
 				options.where,
 				targetCollection,
-				{ rejectNestedRelationFiltersIn: "populate.where" },
 			);
 			if (Object.keys(filter).length > 0) {
 				innerPipeline.push({

@@ -222,7 +222,7 @@ export class MySQLPopulator {
 				const where = this.buildPopulateWhere(options, targetTable);
 				const batchQuery = `
           SELECT t.\`id\` as _fk, ${jsonObj} as data
-          FROM ${targetTableEsc} t${where.joins}
+          FROM ${targetTableEsc} t
           WHERE t.\`id\` IN (?)${where.sql}
         `;
 
@@ -258,7 +258,7 @@ export class MySQLPopulator {
 
 				const batchQuery = `
           SELECT t.${fkColumnEsc} as _fk, ${jsonObj} as data
-          FROM ${targetTableEsc} t${where.joins}
+          FROM ${targetTableEsc} t
           WHERE t.${fkColumnEsc} IN (?)${where.sql}
         `;
 
@@ -412,7 +412,7 @@ export class MySQLPopulator {
 				const where = this.buildPopulateWhere(opts, targetTable);
 				const batchQuery = `
           SELECT t.\`id\` as _fk, ${jsonObj} as data
-          FROM ${targetTableEsc} t${where.joins}
+          FROM ${targetTableEsc} t
           WHERE t.\`id\` IN (?)${where.sql}
         `;
 
@@ -438,7 +438,7 @@ export class MySQLPopulator {
 
 				const batchQuery = `
           SELECT t.${fkColumnEsc} as _fk, ${jsonObj} as data
-          FROM ${targetTableEsc} t${where.joins}
+          FROM ${targetTableEsc} t
           WHERE t.${fkColumnEsc} IN (?)${where.sql}
         `;
 
@@ -680,8 +680,7 @@ export class MySQLPopulator {
 		return Object.entries(schema.fields)
 			.filter(
 				([, field]) =>
-					field.type !== "relation" &&
-					!(field as { hidden?: boolean }).hidden,
+					field.type !== "relation" && !(field as { hidden?: boolean }).hidden,
 			)
 			.map(([name]) => name);
 	}
@@ -805,15 +804,13 @@ export class MySQLPopulator {
 
 	/**
 	 * Translate populate-level WHERE against the target schema.
-	 * Relation sub-conditions produce JOINs — they are wired into the batch
-	 * SQL (never discarded, the aliases they introduce must exist).
 	 */
 	private buildPopulateWhere<T extends DatrixEntry>(
 		options: QueryPopulateOptions<T>,
 		targetTable: string,
-	): { sql: string; joins: string; params: unknown[] } {
+	): { sql: string; params: unknown[] } {
 		if (!options.where) {
-			return { sql: "", joins: "", params: [] };
+			return { sql: "", params: [] };
 		}
 		const whereResult = this.translator.translateWhere(
 			options.where,
@@ -823,8 +820,6 @@ export class MySQLPopulator {
 		);
 		return {
 			sql: ` AND ${whereResult.sql}`,
-			joins:
-				whereResult.joins.length > 0 ? ` ${whereResult.joins.join(" ")}` : "",
 			params: [...whereResult.params],
 		};
 	}
@@ -861,7 +856,7 @@ export class MySQLPopulator {
 		if (limit === undefined && (offset === undefined || offset === 0)) {
 			const orderSQL = orderClause ? ` ORDER BY ${orderClause}` : "";
 			return {
-				sql: `SELECT ${fkExpr} as _fk, ${jsonObj} as data ${fromClause}${where.joins} WHERE ${fkExpr} IN (?)${where.sql}${orderSQL}`,
+				sql: `SELECT ${fkExpr} as _fk, ${jsonObj} as data ${fromClause} WHERE ${fkExpr} IN (?)${where.sql}${orderSQL}`,
 				params: where.params,
 			};
 		}
@@ -877,7 +872,7 @@ export class MySQLPopulator {
 		const innerOrder = orderClause || "t.`id` ASC";
 
 		return {
-			sql: `SELECT w.\`_fk\`, w.\`data\` FROM ( SELECT ${fkExpr} as _fk, ${jsonObj} as data, ROW_NUMBER() OVER (PARTITION BY ${fkExpr} ORDER BY ${innerOrder}) as _rn ${fromClause}${where.joins} WHERE ${fkExpr} IN (?)${where.sql} ) w WHERE ${rnConditions.join(" AND ")} ORDER BY w.\`_fk\`, w.\`_rn\``,
+			sql: `SELECT w.\`_fk\`, w.\`data\` FROM ( SELECT ${fkExpr} as _fk, ${jsonObj} as data, ROW_NUMBER() OVER (PARTITION BY ${fkExpr} ORDER BY ${innerOrder}) as _rn ${fromClause} WHERE ${fkExpr} IN (?)${where.sql} ) w WHERE ${rnConditions.join(" AND ")} ORDER BY w.\`_fk\`, w.\`_rn\``,
 			params: where.params,
 		};
 	}

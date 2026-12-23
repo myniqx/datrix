@@ -2,7 +2,7 @@
  * PostgreSQL Query Translator (~350 LOC)
  *
  * Translates database-agnostic QueryObject to PostgreSQL SQL.
- * Handles WHERE clauses, JOINs, pagination, and all operators.
+ * Handles WHERE clauses, pagination, and all operators.
  */
 
 import type {
@@ -18,15 +18,19 @@ import type {
 	QueryUpsertObject,
 } from "@datrix/core";
 import type { QueryTranslator } from "@datrix/core";
-import { DatrixAdapterError, throwQueryError } from "@datrix/core";
+import {
+	buildRelationExists,
+	DatrixAdapterError,
+	throwQueryError,
+} from "@datrix/core";
 import type {
 	SchemaDefinition,
 	FieldDefinition,
 	ISchemaRegistry,
+	RelationField,
 } from "@datrix/core";
 import { DatrixEntry } from "@datrix/core";
 import { PostgresQueryObject, TranslateResult } from "./types";
-import { resolveJunctionForeignKeys } from "./populate/junction";
 
 /**
  * Maximum nesting depth for WHERE clauses to prevent stack overflow
@@ -331,11 +335,12 @@ export class PostgresQueryTranslator implements QueryTranslator {
 			const hasGroupBy = query.groupBy && query.groupBy.length > 0;
 			const groupByFields = hasGroupBy
 				? query
-						.groupBy!.map((field) => `${tableEsc}.${this.escapeIdentifier(field)}`)
+						.groupBy!.map(
+							(field) => `${tableEsc}.${this.escapeIdentifier(field)}`,
+						)
 						.join(", ")
 				: undefined;
 
-			const countIndex = parts.length;
 			// Grouped count returns one row per group: SELECT the group fields
 			// alongside COUNT(*) so the adapter can read the group's own field
 			// values back off each row, not just a bare total.
@@ -352,12 +357,6 @@ export class PostgresQueryTranslator implements QueryTranslator {
 					this.paramIndex,
 					query.table,
 				);
-				if (whereResult.joins.length > 0) {
-					parts.push(whereResult.joins.join(" "));
-					parts[countIndex] = groupByFields
-						? `SELECT ${groupByFields}, COUNT(DISTINCT ${tableEsc}."id") AS count`
-						: `SELECT COUNT(DISTINCT ${tableEsc}."id")`;
-				}
 				parts.push(`WHERE ${whereResult.sql}`);
 				this.paramIndex += whereResult.params.length;
 				this.params.push(...whereResult.params);
@@ -383,8 +382,7 @@ export class PostgresQueryTranslator implements QueryTranslator {
 
 			const metadata = query._metadata;
 			const populateAggregations = metadata?.populateAggregations as
-				| string
-				| undefined;
+				string | undefined;
 
 			if (populateAggregations) {
 				parts.push(`SELECT ${baseSelect}, ${populateAggregations}`);
@@ -401,9 +399,8 @@ export class PostgresQueryTranslator implements QueryTranslator {
 		// FROM clause
 		parts.push(`FROM ${this.escapeIdentifier(query.table)}`);
 
-		// WHERE clause (must come before adding JOINs to parts, to collect WHERE JOINs)
+		// WHERE clause
 		let whereSQL: string | undefined;
-		let whereJoins: string[] = [];
 		if (query.where) {
 			const whereResult = this.translateWhere(
 				query.where,
@@ -411,7 +408,6 @@ export class PostgresQueryTranslator implements QueryTranslator {
 				query.table,
 			);
 			whereSQL = whereResult.sql;
-			whereJoins = whereResult.joins;
 			this.paramIndex += whereResult.params.length;
 			this.params.push(...whereResult.params);
 		}
@@ -422,26 +418,6 @@ export class PostgresQueryTranslator implements QueryTranslator {
 
 		if (populateJoins) {
 			parts.push(populateJoins);
-		}
-
-		// Add WHERE JOINs (only if not already in populate JOINs)
-		// This prevents duplicate JOINs when WHERE filters on populated relations
-		if (whereJoins.length > 0) {
-			const populateJoinSQL = populateJoins || "";
-			const uniqueWhereJoins = whereJoins.filter(
-				(join) => !populateJoinSQL.includes(join),
-			);
-
-			if (uniqueWhereJoins.length > 0) {
-				parts.push(uniqueWhereJoins.join(" "));
-				// WHERE JOINs (especially manyToMany) can produce duplicate rows.
-				// With populate aggregations the GROUP BY below removes them, and
-				// DISTINCT would fail: type json has no equality operator.
-				const isGrouped = metadata?.populateAggregations && query.populate;
-				if (!isGrouped) {
-					parts[0] = parts[0]!.replace("SELECT", "SELECT DISTINCT");
-				}
-			}
 		}
 
 		// Add WHERE clause
@@ -554,7 +530,9 @@ export class PostgresQueryTranslator implements QueryTranslator {
 	private translateUpsert<T extends DatrixEntry>(
 		query: QueryUpsertObject<T>,
 	): string {
-		const conflictColumns = query.conflictOn.map((c) => this.escapeIdentifier(c));
+		const conflictColumns = query.conflictOn.map((c) =>
+			this.escapeIdentifier(c),
+		);
 		const updateColumns =
 			query.update.length > 0 ? query.update : [query.conflictOn[0]!];
 		const sets = updateColumns.map((c) => {
@@ -655,10 +633,7 @@ export class PostgresQueryTranslator implements QueryTranslator {
 
 		// WHERE clause (important for UPDATE!)
 		if (query.where) {
-			const whereSQL = this.translateRelationAwareWhere(
-				query.where,
-				query.table,
-			);
+			const whereSQL = this.appendWhere(query.where, query.table);
 			parts.push(`WHERE ${whereSQL}`);
 		}
 
@@ -680,10 +655,7 @@ export class PostgresQueryTranslator implements QueryTranslator {
 
 		// WHERE clause (important for DELETE!)
 		if (query.where) {
-			const whereSQL = this.translateRelationAwareWhere(
-				query.where,
-				query.table,
-			);
+			const whereSQL = this.appendWhere(query.where, query.table);
 			parts.push(`WHERE ${whereSQL}`);
 		}
 
@@ -693,59 +665,16 @@ export class PostgresQueryTranslator implements QueryTranslator {
 		return parts.join(" ");
 	}
 
-	/**
-	 * Translate a WHERE clause for UPDATE/DELETE, accounting for relation
-	 * joins.
-	 *
-	 * PostgreSQL's UPDATE/DELETE statements don't support arbitrary JOINs the
-	 * way SELECT does (no plain `LEFT JOIN` target). When the WHERE clause
-	 * needs relation joins (nested relation conditions, e.g.
-	 * `{ author: { verified: true } }`), converting those joins into
-	 * `FROM`/`USING` + ANDed conditions silently turns LEFT JOIN semantics
-	 * into INNER JOIN semantics: rows with a NULL FK (no related row) can
-	 * never match, and `$or` branches that don't involve the relation are
-	 * incorrectly filtered by the ANDed join condition. It also duplicates
-	 * ids for hasMany/manyToMany joins, which is harmful for
-	 * DELETE ... RETURNING.
-	 *
-	 * Instead, when joins are present we emit an id-subquery that reuses the
-	 * exact same join/condition SQL the SELECT path builds (including its
-	 * DISTINCT handling for row-multiplying joins), and match on
-	 * `"table"."id" IN (SELECT "table"."id" FROM "table" LEFT JOIN ... WHERE
-	 * <conditions>)`. This preserves LEFT JOIN semantics and de-duplicates
-	 * matched ids for free via the IN check.
-	 */
-	private translateRelationAwareWhere<T extends DatrixEntry>(
+	/** Condition for the end of the statement; its parameters are added */
+	private appendWhere<T extends DatrixEntry>(
 		where: WhereClause<T>,
 		table: string,
 	): string {
-		const whereResult = this.translateWhere(where, this.paramIndex, table);
-
-		// Params are allocated by translateWhere starting at the current
-		// paramIndex, so advance the shared counter/params array before
-		// building the subquery string (which doesn't consume params itself)
-		// to keep numbering consistent with any params allocated afterward
-		// (e.g. RETURNING has none, but this keeps the invariant general).
-		this.paramIndex += whereResult.params.length;
-		this.params.push(...whereResult.params);
-
-		if (whereResult.joins.length === 0) {
-			return whereResult.sql;
-		}
-
-		const tableEsc = this.escapeIdentifier(table);
-		const joinsSQL = whereResult.joins.join(" ");
-
-		return (
-			`${tableEsc}."id" IN (` +
-			`SELECT ${tableEsc}."id" FROM ${tableEsc} ${joinsSQL} ` +
-			`WHERE ${whereResult.sql})`
-		);
+		const { sql, params } = this.translateWhere(where, this.paramIndex, table);
+		this.paramIndex += params.length;
+		this.params.push(...params);
+		return sql;
 	}
-
-	/**
-	 * Translate SELECT clause
-	 */
 
 	/**
 	 * Translate ORDER BY clause
@@ -780,14 +709,12 @@ export class PostgresQueryTranslator implements QueryTranslator {
 	): {
 		readonly sql: string;
 		readonly params: readonly unknown[];
-		readonly joins: string[];
 	} {
 		const savedIndex = this.paramIndex;
 		const savedParams = [...this.params];
 
 		this.paramIndex = startIndex;
 		this.params = [];
-		const whereJoins: string[] = [];
 
 		try {
 			// Schema lookup - ONLY ONCE at the beginning
@@ -804,7 +731,6 @@ export class PostgresQueryTranslator implements QueryTranslator {
 				0,
 				tableName,
 				tableAlias,
-				whereJoins,
 				currentSchema,
 			);
 			const params = [...this.params];
@@ -813,7 +739,7 @@ export class PostgresQueryTranslator implements QueryTranslator {
 			this.paramIndex = savedIndex;
 			this.params = savedParams;
 
-			return { sql, params, joins: whereJoins };
+			return { sql, params };
 		} catch (error) {
 			// Restore state on error
 			this.paramIndex = savedIndex;
@@ -827,9 +753,8 @@ export class PostgresQueryTranslator implements QueryTranslator {
 	 *
 	 * @param where - WHERE clause to translate
 	 * @param depth - Current nesting depth
-	 * @param tableName - Table name (for JOIN generation)
+	 * @param tableName - Table name
 	 * @param tableAlias - Table alias (for qualified field names)
-	 * @param joins - Array to collect JOIN clauses
 	 * @param currentSchema - Current schema context (passed down, avoids repeated lookups)
 	 */
 	private translateWhereConditions<T extends DatrixEntry>(
@@ -837,7 +762,6 @@ export class PostgresQueryTranslator implements QueryTranslator {
 		depth = 0,
 		tableName?: string,
 		tableAlias?: string,
-		joins?: string[],
 		currentSchema?: SchemaDefinition,
 	): string {
 		// Check depth limit to prevent stack overflow
@@ -861,7 +785,6 @@ export class PostgresQueryTranslator implements QueryTranslator {
 					depth,
 					tableName,
 					tableAlias,
-					joins,
 					currentSchema,
 				);
 				conditions.push(joined);
@@ -874,218 +797,78 @@ export class PostgresQueryTranslator implements QueryTranslator {
 					depth + 1,
 					tableName,
 					tableAlias,
-					joins,
 					currentSchema,
 				);
 				conditions.push(`NOT (${notCondition})`);
 				continue;
 			}
 
-			// Check if this is a relation field (use currentSchema - no lookup!)
-			if (currentSchema) {
-				const field = currentSchema.fields[key];
+			const field = currentSchema?.fields[key];
 
-				if (field && field.type === "relation") {
-					// Relation field with nested conditions
-					const relationField = field;
+			if (currentSchema && field?.type === "relation") {
+				const isObject =
+					typeof value === "object" &&
+					value !== null &&
+					!Array.isArray(value) &&
+					!(value instanceof Date);
+				const nested = value as WhereClause<T>;
 
-					// Case 1: Simple value (number/string) → foreign key equality
-					// { category: 1 } → categoryId = 1
-					if (
-						typeof value === "number" ||
-						typeof value === "string" ||
-						value === null
-					) {
-						if (relationField.foreignKey) {
-							const fkFieldName = this.escapeIdentifier(
-								relationField.foreignKey,
-							);
-							const qualifiedFK = currentTableAlias
-								? `${this.escapeIdentifier(currentTableAlias)}.${fkFieldName}`
-								: fkFieldName;
-
-							if (value === null) {
-								conditions.push(`${qualifiedFK} IS NULL`);
-							} else {
-								// Foreign key is always number type
-								conditions.push(
-									`${qualifiedFK} = ${this.addParam(value, currentSchema, relationField.foreignKey)}`,
-								);
-							}
-							continue;
-						}
-					}
-
-					// Case 2: Nested object (relation filtering)
-					if (
-						typeof value === "object" &&
-						value !== null &&
-						!Array.isArray(value) &&
-						!(value instanceof Date)
-					) {
-						const nestedValue = value as Record<string, unknown>;
-
-						// { profile: { $null: true } } on hasOne: no related record
-						if (relationField.kind === "hasOne" && "$null" in nestedValue) {
-							const exists = this.relatedRecordExists(
-								relationField.model!,
-								relationField.foreignKey!,
-								currentTableAlias!,
-							);
-							conditions.push(
-								nestedValue["$null"] ? `NOT ${exists}` : exists,
-							);
-							continue;
-						}
-
-						// Check if this is a simple foreign key filter (id with operators).
-						// Only belongsTo has the foreign key in this table.
-						const hasOnlyId =
-							Object.keys(nestedValue).length === 1 && "id" in nestedValue;
-
-						if (
-							hasOnlyId &&
-							relationField.kind === "belongsTo" &&
-							relationField.foreignKey
-						) {
-							// Simple case: { category: { id: { $ne: 1 } } } → categoryId <> 1
-							const idValue = nestedValue["id"];
-							const fkFieldName = this.escapeIdentifier(
-								relationField.foreignKey,
-							);
-							const qualifiedFK = currentTableAlias
-								? `${this.escapeIdentifier(currentTableAlias)}.${fkFieldName}`
-								: fkFieldName;
-
-							if (
-								typeof idValue === "object" &&
-								idValue !== null &&
-								!Array.isArray(idValue)
-							) {
-								// Has operators: { id: { $ne: 1 } }
-								const ops = idValue as ComparisonOperators;
-								for (const [operator, opValue] of Object.entries(ops)) {
-									conditions.push(
-										this.translateComparisonOperator(
-											qualifiedFK,
-											operator,
-											opValue,
-										),
-									);
-								}
-							} else {
-								// Simple equality: { id: 1 }
-								if (idValue === null) {
-									conditions.push(`${qualifiedFK} IS NULL`);
-								} else {
-									conditions.push(
-										`${qualifiedFK} = ${this.addParam(idValue, currentSchema, relationField.foreignKey)}`,
-									);
-								}
-							}
-							continue;
-						} else {
-							// Complex nested relation filtering - requires JOIN
-							const relKind = relationField.kind;
-
-							// Lookup target schema ONCE for nested level
-							const targetSchema = this.schemaRegistry.get(
-								relationField.model!,
-							);
-							if (!targetSchema) {
-								throwQueryError({
-									adapter: "postgres",
-									message: `Target model '${relationField.model}' not found for relation '${key}'`,
-									suggestion: `Ensure model '${relationField.model}' is registered in schema registry`,
-								});
-							}
-
-							const targetTable =
-								targetSchema.tableName ?? relationField.model!.toLowerCase();
-
-							const sourceTableEsc = this.escapeIdentifier(
-								currentTableAlias || tableName!,
-							);
-							const targetTableEsc = this.escapeIdentifier(targetTable);
-							const relationAlias = this.escapeIdentifier(key);
-
-							// Generate JOIN based on relation kind
-							let joinSQL: string;
-
-							if (relKind === "belongsTo") {
-								const foreignKeyEsc = this.escapeIdentifier(
-									relationField.foreignKey!,
-								);
-								// Source has FK: source.foreignKey = target.id
-								joinSQL = `LEFT JOIN ${targetTableEsc} AS ${relationAlias} ON ${sourceTableEsc}.${foreignKeyEsc} = ${relationAlias}."id"`;
-							} else if (relKind === "hasOne" || relKind === "hasMany") {
-								const foreignKeyEsc = this.escapeIdentifier(
-									relationField.foreignKey!,
-								);
-								// Target has FK: source.id = target.foreignKey
-								joinSQL = `LEFT JOIN ${targetTableEsc} AS ${relationAlias} ON ${sourceTableEsc}."id" = ${relationAlias}.${foreignKeyEsc}`;
-							} else if (relKind === "manyToMany") {
-								// ManyToMany: requires junction table
-								const junctionTable = relationField.through!;
-								const currentModelName =
-									this.schemaRegistry.findModelByTableName(tableName!);
-								const currentSchemaForFK = currentModelName
-									? this.schemaRegistry.get(currentModelName)
-									: currentSchema;
-								const { sourceFK, targetFK } = resolveJunctionForeignKeys(
-									junctionTable,
-									currentSchemaForFK?.name ?? currentModelName ?? "",
-									relationField.model,
-									this.schemaRegistry,
-								);
-
-								const junctionAlias = `${key}_junction`;
-								const junctionTableEsc = this.escapeIdentifier(junctionTable);
-								const junctionAliasEsc = this.escapeIdentifier(junctionAlias);
-								const sourceFKEsc = this.escapeIdentifier(sourceFK);
-								const targetFKEsc = this.escapeIdentifier(targetFK);
-
-								// Two JOINs: source -> junction -> target
-								const junctionJoin = `LEFT JOIN ${junctionTableEsc} AS ${junctionAliasEsc} ON ${sourceTableEsc}."id" = ${junctionAliasEsc}.${sourceFKEsc}`;
-								const targetJoin = `LEFT JOIN ${targetTableEsc} AS ${relationAlias} ON ${junctionAliasEsc}.${targetFKEsc} = ${relationAlias}."id"`;
-
-								if (joins && !joins.includes(junctionJoin)) {
-									joins.push(junctionJoin);
-								}
-								joinSQL = targetJoin;
-							} else {
-								throwQueryError({
-									adapter: "postgres",
-									message: `Relation kind '${relKind}' not supported for nested WHERE filtering`,
-								});
-							}
-
-							// Add JOIN to collection
-							if (joins && !joins.includes(joinSQL)) {
-								joins.push(joinSQL);
-							}
-
-							// Recursively translate nested conditions with TARGET SCHEMA context
-							const nestedCondition = this.translateWhereConditions(
-								nestedValue as WhereClause<T>,
-								depth + 1,
-								targetTable,
-								key, // Use relation name as alias
-								joins,
-								targetSchema,
-							);
-
-							// The LEFT JOIN yields a row of nulls where nothing is
-							// related, which has no related record of its own either
-							conditions.push(
-								nestedCondition.includes('"$rel"')
-									? `(${relationAlias}."id" IS NOT NULL AND ${nestedCondition})`
-									: nestedCondition,
-							);
-							continue;
-						}
-					}
+				// { profile: { $null: true } } on hasOne: no related record
+				if (isObject && field.kind === "hasOne" && "$null" in nested) {
+					const exists = this.relationExists(
+						field,
+						currentSchema,
+						currentTableAlias!,
+					);
+					conditions.push(nested["$null"] ? `NOT ${exists}` : exists);
+					continue;
 				}
+
+				// Only an id, and the foreign key is in this table:
+				// { category: 1 }, { category: { id: { $ne: 1 } } }
+				const isOnlyId =
+					isObject && Object.keys(nested).length === 1 && "id" in nested;
+				if (!isObject || (isOnlyId && field.kind === "belongsTo")) {
+					const foreignKey = field.foreignKey!;
+					const column = currentTableAlias
+						? `${this.escapeIdentifier(currentTableAlias)}.${this.escapeIdentifier(foreignKey)}`
+						: this.escapeIdentifier(foreignKey);
+					const id: unknown = isObject
+						? (nested as Record<string, unknown>)["id"]
+						: value;
+					const operators =
+						typeof id === "object" && id !== null && !Array.isArray(id)
+							? (id as ComparisonOperators)
+							: { $eq: id };
+					for (const [operator, operand] of Object.entries(operators)) {
+						const condition = this.translateComparisonOperator(
+							column,
+							operator,
+							operand,
+							currentSchema,
+							foreignKey,
+						);
+						conditions.push(condition);
+					}
+					continue;
+				}
+
+				conditions.push(
+					this.relationExists(
+						field,
+						currentSchema,
+						currentTableAlias!,
+						(target, table, alias) =>
+							this.translateWhereConditions(
+								nested,
+								depth + 1,
+								table,
+								alias,
+								target,
+							),
+					),
+				);
+				continue;
 			}
 
 			// Regular field handling
@@ -1102,24 +885,22 @@ export class PostgresQueryTranslator implements QueryTranslator {
 			) {
 				const ops = value as ComparisonOperators;
 				for (const [operator, opValue] of Object.entries(ops)) {
-					conditions.push(
-						this.translateComparisonOperator(
-							fieldName,
-							operator,
-							opValue,
-							currentSchema,
-							key,
-						),
+					const condition = this.translateComparisonOperator(
+						fieldName,
+						operator,
+						opValue,
+						currentSchema,
+						key,
 					);
+					conditions.push(condition);
 				}
 			} else {
 				// Simple equality
 				if (value === null) {
 					conditions.push(`${fieldName} IS NULL`);
 				} else {
-					conditions.push(
-						`${fieldName} = ${this.addParam(value, currentSchema, key)}`,
-					);
+					const condition = `${fieldName} = ${this.addParam(value, currentSchema, key)}`;
+					conditions.push(condition);
 				}
 			}
 		}
@@ -1127,22 +908,21 @@ export class PostgresQueryTranslator implements QueryTranslator {
 		return conditions.length > 0 ? conditions.join(" AND ") : "TRUE";
 	}
 
-	/**
-	 * Whether a record of `model` points at the current row. The alias cannot
-	 * be the name of a field or table, so it never hides the outer one.
-	 */
-	private relatedRecordExists(
-		model: string,
-		foreignKey: string,
-		outerAlias: string,
+	/** Whether the current row has a related record, one that matches if given */
+	private relationExists(
+		relation: RelationField,
+		source: SchemaDefinition,
+		sourceAlias: string,
+		condition?: Parameters<typeof buildRelationExists>[0]["condition"],
 	): string {
-		const table =
-			this.schemaRegistry.get(model)?.tableName ?? model.toLowerCase();
-		return (
-			`EXISTS (SELECT 1 FROM ${this.escapeIdentifier(table)} AS "$rel" ` +
-			`WHERE "$rel".${this.escapeIdentifier(foreignKey)} = ` +
-			`${this.escapeIdentifier(outerAlias)}."id")`
-		);
+		return buildRelationExists({
+			relation,
+			source,
+			sourceAlias,
+			registry: this.schemaRegistry,
+			quote: (identifier) => this.escapeIdentifier(identifier),
+			...(condition && { condition }),
+		});
 	}
 
 	/**
@@ -1154,13 +934,12 @@ export class PostgresQueryTranslator implements QueryTranslator {
 		depth: number,
 		tableName?: string,
 		tableAlias?: string,
-		joins?: string[],
 		currentSchema?: SchemaDefinition,
 	): string {
 		const separator = operator === "$and" ? " AND " : " OR ";
 		const parts = conditions.map(
 			(condition) =>
-				`(${this.translateWhereConditions(condition, depth + 1, tableName, tableAlias, joins, currentSchema)})`,
+				`(${this.translateWhereConditions(condition, depth + 1, tableName, tableAlias, currentSchema)})`,
 		);
 		return `(${parts.join(separator)})`;
 	}

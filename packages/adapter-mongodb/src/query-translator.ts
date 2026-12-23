@@ -428,8 +428,8 @@ export class MongoDBQueryTranslator {
 	/**
 	 * Translate WHERE conditions recursively
 	 *
-	 * `rejectNestedRelationFiltersIn` names a context (e.g. "populate.where",
-	 * "having") that has no resolveNestedWhere pass — nested relation
+	 * `rejectNestedRelationFiltersIn` names a context (e.g. "having") that
+	 * has no resolveNestedWhere pass — nested relation
 	 * conditions throw there instead of being forwarded.
 	 */
 	private translateWhereConditions<T extends DatrixEntry>(
@@ -572,8 +572,7 @@ export class MongoDBQueryTranslator {
 										[fk]: extra,
 									}));
 									const existingAnd = filter["$and"] as
-										| Record<string, unknown>[]
-										| undefined;
+										Record<string, unknown>[] | undefined;
 									filter["$and"] = existingAnd
 										? [...existingAnd, ...andConditions]
 										: andConditions;
@@ -630,8 +629,7 @@ export class MongoDBQueryTranslator {
 						[key]: extra,
 					}));
 					const existingAnd = filter["$and"] as
-						| Record<string, unknown>[]
-						| undefined;
+						Record<string, unknown>[] | undefined;
 					filter["$and"] = existingAnd
 						? [...existingAnd, ...andConditions]
 						: andConditions;
