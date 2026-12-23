@@ -6,6 +6,7 @@
 
 - **Fixed:** filters on the id of a `hasOne` or `hasMany` relation (`{ posts: { id: 1 } }`) looked for the foreign key in the wrong table; `hasOne` never matched.
 - **Fixed:** after a model was renamed, populating a relation to it failed with "Target model not found", filters on the relation matched nothing and links to missing records were accepted.
+- **Fixed:** `{ $eq: null }` did not match records that never had a value, and `{ $ne: null }` did.
 - **Fixed:** a unique index on a relation was not enforced.
 - Keeps the name of an index when its table is renamed, like the other adapters.
 - New operators `$istartsWith` and `$iendsWith`, which ignore case.

@@ -557,6 +557,9 @@ export class JsonQueryRunner {
 		queryValue: any,
 		fieldName: string,
 	): boolean {
+		// A missing value counts as null
+		if (queryValue === null) return (itemValue ?? null) === null;
+
 		const schema = this.schema as any;
 		const fieldDef = schema?.fields?.[fieldName];
 

@@ -36,6 +36,13 @@ import type {
 import { validateIdentifier } from "./helpers";
 
 /**
+ * For fields whose value can be a list: `null` alone also matches one that
+ * contains null.
+ */
+export const IS_NULL = { $eq: null, $not: { $type: "array" } };
+export const IS_NOT_NULL = { $not: IS_NULL };
+
+/**
  * Maximum nesting depth for WHERE clauses to prevent stack overflow
  */
 const MAX_WHERE_DEPTH = 10;
@@ -633,7 +640,9 @@ export class MongoDBQueryTranslator {
 				// Simple equality
 				filter[key] =
 					value === null
-						? null
+						? this.canHoldNulls(currentSchema, key)
+							? IS_NULL
+							: null
 						: this.convertValueForField(value, currentSchema, key);
 			}
 		}
@@ -678,12 +687,25 @@ export class MongoDBQueryTranslator {
 			}
 		};
 
+		const writeNullCheck = (isNull: boolean): void => {
+			if (this.canHoldNulls(currentSchema, fieldPath)) {
+				writePattern(isNull ? IS_NULL : IS_NOT_NULL);
+			} else {
+				result[isNull ? "$eq" : "$ne"] = null;
+			}
+		};
+
 		for (const [operator, opValue] of Object.entries(ops)) {
+			if ((operator === "$eq" || operator === "$ne") && opValue === null) {
+				writeNullCheck(operator === "$eq");
+				continue;
+			}
 			if (simpleOps.includes(operator as any)) {
-				result[operator] =
-					opValue === null
-						? null
-						: this.convertValueForField(opValue, currentSchema, fieldPath);
+				result[operator] = this.convertValueForField(
+					opValue,
+					currentSchema,
+					fieldPath,
+				);
 				continue;
 			}
 
@@ -762,18 +784,10 @@ export class MongoDBQueryTranslator {
 					// Contract semantics: $exists / $notNull ≡ IS NOT NULL.
 					// MongoDB's native $exists means "field present" (even if null),
 					// which is NOT the same thing — never emit it.
-					if (opValue) {
-						result["$ne"] = null;
-					} else {
-						result["$eq"] = null;
-					}
+					writeNullCheck(!opValue);
 					break;
 				case "$null":
-					if (opValue) {
-						result["$eq"] = null;
-					} else {
-						result["$ne"] = null;
-					}
+					writeNullCheck(Boolean(opValue));
 					break;
 				default:
 					throwQueryError({
@@ -784,6 +798,15 @@ export class MongoDBQueryTranslator {
 		}
 
 		return { fieldFilter: result, extraFilters };
+	}
+
+	/** Whether a value of the field can be a list, which may contain null */
+	private canHoldNulls(
+		currentSchema: SchemaDefinition | undefined,
+		fieldPath: string | undefined,
+	): boolean {
+		const type = fieldPath && currentSchema?.fields[fieldPath]?.type;
+		return type === "json" || type === "array";
 	}
 
 	/**

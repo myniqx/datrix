@@ -245,8 +245,6 @@ Fixed outside the panel, because system tables and relation filters failed:
 
 Known and not fixed:
 
-- MongoDB: "is null" on a `json` or `array` field also finds arrays that
-  contain null.
 - SQL adapters: the same relation twice in a row, as in
   `{ parent: { parent: { name: "x" } } }`, fails because both joins get the same
   alias.

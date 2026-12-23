@@ -12,6 +12,8 @@ import type {
 	RowSummary,
 } from "@datrix/core";
 
+import { IS_NOT_NULL, IS_NULL } from "./query-translator";
+
 /** Values per `$in`, far below the size limit of a command */
 const BATCH_SIZE = 1000;
 
@@ -46,9 +48,9 @@ function toCondition(
 		case "id":
 			return { id: filter.id };
 		case "null":
-			return { [filter.column]: null };
+			return { [filter.column]: IS_NULL };
 		case "notNull":
-			return { [filter.column]: { $ne: null } };
+			return { [filter.column]: IS_NOT_NULL };
 	}
 }
 
