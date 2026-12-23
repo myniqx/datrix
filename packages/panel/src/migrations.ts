@@ -407,6 +407,9 @@ export class Migrations {
 				outdatedText: session.hasChanges()
 					? null
 					: (await session.findOutdatedText()).flatMap(({ tables }) => tables),
+				outdatedIndexes: session.hasChanges()
+					? null
+					: await session.findOutdatedIndexes(),
 			},
 		};
 	}

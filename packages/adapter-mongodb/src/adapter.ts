@@ -66,6 +66,7 @@ import type {
 	DuplicateSummary,
 	GroupCountData,
 	QueryMetadata,
+	PhysicalIndex,
 	QueryResult,
 	RowFilter,
 	RowSummary,
@@ -136,27 +137,39 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 			throwNotConnected({ adapter: "mongodb" });
 		}
 		const db = this.db!;
+		const getIndexes = async (
+			tableName: string,
+		): Promise<readonly PhysicalIndex[]> => {
+			const indexes = await db.collection(tableName).indexes();
+			const keys = new Set(indexes.map((i) => JSON.stringify(i.key)));
+			return indexes.flatMap((i) => {
+				const empty = emptyAsValue(i);
+				if (!empty) return [];
+				const columns = Object.keys(i.key);
+				const unique = i.unique ?? false;
+				const endsWithId = !unique && columns.at(-1) === "id";
+				return {
+					name: i.name!,
+					fields: endsWithId ? columns.slice(0, -1) : columns,
+					unique,
+					...(endsWithId && { endsWithId: true as const }),
+					...(!unique &&
+						!isSortedById(i.key, keys) && { lacksId: true as const }),
+					...(empty.length > 0 && { emptyAsValue: empty }),
+				};
+			});
+		};
 		return {
-			async getIndexes(tableName) {
-				const indexes = await db.collection(tableName).indexes();
-				const keys = new Set(indexes.map((i) => JSON.stringify(i.key)));
-				return indexes.flatMap((i) => {
-					const empty = emptyAsValue(i);
-					if (!empty) return [];
-					const columns = Object.keys(i.key);
-					const unique = i.unique ?? false;
-					const endsWithId = !unique && columns.at(-1) === "id";
-					return {
-						name: i.name!,
-						fields: endsWithId ? columns.slice(0, -1) : columns,
-						unique,
-						...(endsWithId && { endsWithId: true as const }),
-						...(!unique &&
-							!isSortedById(i.key, keys) && { lacksId: true as const }),
-						...(empty.length > 0 && { emptyAsValue: empty }),
-					};
-				});
-			},
+			getIndexes,
+			// MongoDB lists the indexes of one collection at a time
+			getSortIndexes: async (tableNames) =>
+				new Map(
+					await Promise.all(
+						tableNames.map(
+							async (name) => [name, await getIndexes(name)] as const,
+						),
+					),
+				),
 		};
 	}
 

@@ -30,6 +30,7 @@ export type {
 	DoctorFixOptions,
 	DoctorFixResult,
 	DoctorIssue,
+	OutdatedIndex,
 } from "./types";
 
 const DOCTOR_CHECKS: readonly DoctorCheck[] = [

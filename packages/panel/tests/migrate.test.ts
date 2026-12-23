@@ -282,10 +282,44 @@ describe("unique columns the database does not enforce", () => {
 		expect(await status()).toEqual({ pending: false, outdated: [] });
 	});
 
+	it("are listed next to indexes that do not help with sorting", async () => {
+		const instance = await setup({
+			...item(),
+			indexes: [{ fields: ["title"] }],
+		});
+		expect((await plan()).outdatedIndexes).toEqual([]);
+
+		const old = {
+			name: "old_index",
+			fields: ["title"],
+			unique: false,
+			lacksId: true,
+		};
+		const inspect = (getSortIndexes: () => Promise<unknown>) =>
+			Object.defineProperty(instance.getAdapter(), "inspector", {
+				configurable: true,
+				value: { getIndexes: async () => [old], getSortIndexes },
+			});
+		inspect(async () => new Map([["items", [old]]]));
+		expect(await plan()).toMatchObject({
+			pending: false,
+			outdatedIndexes: [{ table: "items", name: "old_index" }],
+		});
+
+		// Only a hint
+		inspect(async () => {
+			throw new Error("not allowed");
+		});
+		expect((await plan()).outdatedIndexes).toEqual([]);
+	});
+
 	it("are not looked for while there are changes", async () => {
 		await setup(item());
 		await open([item({ title: text, note: text })]);
-		expect((await plan()).unenforcedUnique).toBeNull();
+		expect(await plan()).toMatchObject({
+			unenforcedUnique: null,
+			outdatedIndexes: null,
+		});
 	});
 });
 

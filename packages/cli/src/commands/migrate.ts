@@ -492,6 +492,21 @@ async function warnAboutOutdatedText(session: MigrationSession): Promise<void> {
 	);
 }
 
+/** Indexes of older versions on PostgreSQL / MongoDB */
+async function warnAboutOutdatedIndexes(
+	session: MigrationSession,
+): Promise<void> {
+	const indexes = await session.findOutdatedIndexes();
+	if (indexes.length === 0) return;
+	logger.warn(
+		[
+			"Indexes from an older version do not help with sorting (orderBy):",
+			...indexes.map(({ table, name }) => `    ${table}: ${name}`),
+			"  Run 'datrix doctor' to check this and 'datrix doctor --fix' to create them again.",
+		].join("\n"),
+	);
+}
+
 /**
  * Run pending migrations
  */
@@ -506,6 +521,7 @@ async function runPendingMigrations(
 		logger.info("No pending migrations - database is up to date");
 		await warnAboutUnenforcedUnique(session);
 		await warnAboutOutdatedText(session);
+		await warnAboutOutdatedIndexes(session);
 		logger.log("");
 		return;
 	}
@@ -630,6 +646,9 @@ async function printJsonPreview(
 		outdatedText: session.hasChanges()
 			? null
 			: (await session.findOutdatedText()).flatMap(({ tables }) => tables),
+		outdatedIndexes: session.hasChanges()
+			? null
+			: await session.findOutdatedIndexes(),
 	};
 	await new Promise<void>((resolve) => {
 		process.stdout.write(`${JSON.stringify(preview, null, 2)}\n`, () =>
@@ -677,6 +696,7 @@ export async function displayMigrationStatus(
 		logger.info("Database is up to date - no pending changes");
 		await warnAboutUnenforcedUnique(session);
 		await warnAboutOutdatedText(session);
+		await warnAboutOutdatedIndexes(session);
 	} else if (session.idTypeChange) {
 		logger.log(
 			yellow(

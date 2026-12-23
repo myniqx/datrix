@@ -41,6 +41,8 @@ import { ForgeMigrationHistory } from "./history";
 import { ForgeMigrationRunner } from "./runner";
 import { assignIds, getSchemaIdKind, normalizeIdValue } from "../schema/id";
 import type { IdValue } from "../types/core/entry";
+import { findOutdatedIndexes } from "../doctor/index-records";
+import type { DoctorTable, OutdatedIndex } from "../doctor/types";
 import {
 	findUnenforcedUnique,
 	type UnenforcedUnique,
@@ -1646,13 +1648,42 @@ export class MigrationSession {
 	 */
 	async findUnenforcedUnique(): Promise<readonly UnenforcedUnique[]> {
 		const { inspector } = this.adapter;
-		if (!inspector) return [];
-		const tables = [...this.currentSchemas.values()].flatMap((schema) => {
+		return inspector
+			? findUnenforcedUnique(inspector, this.recordedTables())
+			: [];
+	}
+
+	/**
+	 * Indexes of older versions that do not help with `orderBy`. `diagnose()`
+	 * repairs them. Read-only, and looks at indexes only.
+	 */
+	async findOutdatedIndexes(): Promise<readonly OutdatedIndex[]> {
+		const { inspector } = this.adapter;
+		const tables = this.recordedTables().filter(
+			({ stored }) => stored.indexes?.length,
+		);
+		if (!inspector?.getSortIndexes || tables.length === 0) return [];
+		try {
+			const physical = await inspector.getSortIndexes(
+				tables.map(({ name }) => name),
+			);
+			return tables.flatMap(({ name: table, stored }) =>
+				findOutdatedIndexes(stored, physical.get(table) ?? []).map(
+					({ existing }) => ({ table, name: existing.name }),
+				),
+			);
+		} catch {
+			// Sorting is only slower, which must not stop a migration
+			return [];
+		}
+	}
+
+	private recordedTables(): readonly DoctorTable[] {
+		return [...this.currentSchemas.values()].flatMap((schema) => {
 			const name = schema.tableName ?? schema.name;
 			const stored = this.databaseSchemas.get(name);
 			return stored ? [{ name, schema, stored }] : [];
 		});
-		return findUnenforcedUnique(inspector, tables);
 	}
 
 	/**

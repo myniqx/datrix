@@ -312,6 +312,14 @@ export interface StructureInspector {
 	 */
 	getIndexes(tableName: string): Promise<readonly PhysicalIndex[]>;
 
+	/**
+	 * Same as `getIndexes`, for several tables with as few queries as possible.
+	 * Absent when indexes of older versions serve `orderBy` as well as new ones.
+	 */
+	getSortIndexes?(
+		tableNames: readonly string[],
+	): Promise<ReadonlyMap<string, readonly PhysicalIndex[]>>;
+
 	/** Column names of a table. Absent when the storage has no fixed columns */
 	getColumns?(tableName: string): Promise<readonly string[]>;
 

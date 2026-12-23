@@ -31,6 +31,7 @@ interface FakeSessionOverrides {
 	readonly conflicts?: unknown[];
 	readonly unenforced?: unknown[];
 	readonly outdated?: { tables: string[] }[];
+	readonly outdatedIndexes?: unknown[];
 }
 
 function fakeSession(overrides: FakeSessionOverrides = {}): {
@@ -64,6 +65,7 @@ function fakeSession(overrides: FakeSessionOverrides = {}): {
 		},
 		findUnenforcedUnique: async () => overrides.unenforced ?? [],
 		findOutdatedText: async () => overrides.outdated ?? [],
+		findOutdatedIndexes: async () => overrides.outdatedIndexes ?? [],
 		apply,
 	} as unknown as MigrationSession;
 
@@ -156,12 +158,14 @@ describe("unique columns the database does not enforce", () => {
 			hasChanges: false,
 			unenforced,
 			outdated: [{ tables: ["old_table"] }],
+			outdatedIndexes: [{ table: "tags", name: "old_index" }],
 		});
 		const text = await output(() => run(session));
 		expect(text).toContain("up to date");
 		expect(text).toContain("users: email");
 		expect(text).toContain("items: no + code");
 		expect(text).toContain("old_table");
+		expect(text).toContain("tags: old_index");
 		expect(text).toContain("datrix doctor");
 
 		const { session: healthy } = fakeSession({ hasChanges: false });
@@ -507,6 +511,17 @@ describe("answers without a terminal (--resolve, --json)", () => {
 		});
 		const { session: pending } = fakeSession({ outdated });
 		expect(await preview(pending)).toMatchObject({ outdatedText: null });
+	});
+
+	it("lists indexes that do not help with sorting", async () => {
+		const outdatedIndexes = [{ table: "users", name: "idx_users_name" }];
+		const { session: upToDate } = fakeSession({
+			hasChanges: false,
+			outdatedIndexes,
+		});
+		expect(await preview(upToDate)).toMatchObject({ outdatedIndexes });
+		const { session: pending } = fakeSession({ outdatedIndexes });
+		expect(await preview(pending)).toMatchObject({ outdatedIndexes: null });
 	});
 
 	it("rejects --json without --dry-run", async () => {
