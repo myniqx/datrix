@@ -3,6 +3,7 @@ import {
 	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { CircleCheck, RefreshCw, TriangleAlert } from "lucide-react";
 import * as React from "react";
 import type {
@@ -15,7 +16,7 @@ import { ChangeList } from "../components/migrate/change-list";
 import { Outcome } from "../components/migrate/outcome";
 import { QuestionCard } from "../components/migrate/question-card";
 import { PageHeader } from "../components/page-header";
-import { Alert, AlertDescription } from "../components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import {
 	Card,
@@ -89,6 +90,36 @@ function IdTypeChange({
 				)}
 			</CardContent>
 		</Card>
+	);
+}
+
+/** Nothing to migrate only means that the config matches Datrix's records */
+function UnenforcedUnique({
+	columns: found,
+}: {
+	columns: NonNullable<MigrationPlanView["unenforcedUnique"]>;
+}) {
+	if (found.length === 0) return null;
+	return (
+		<Alert variant="warning" data-testid="unenforced-unique">
+			<TriangleAlert />
+			<AlertTitle>
+				The database accepts duplicates in columns that have to be unique
+			</AlertTitle>
+			<AlertDescription>
+				<ul className="my-1.5 grid gap-0.5 font-mono text-[13px]">
+					{found.map(({ table, columns }) => (
+						<li key={`${table} ${columns.join()}`} className="break-words">
+							{table}: {columns.join(" + ")}
+						</li>
+					))}
+				</ul>
+				<Link to="/doctor" className="font-medium underline">
+					Open the doctor
+				</Link>{" "}
+				to check and repair this.
+			</AlertDescription>
+		</Alert>
 	);
 }
 
@@ -315,14 +346,17 @@ export function MigratePage() {
 		content = <Skeleton className="h-64 w-full" />;
 	} else if (!plan.pending) {
 		content = (
-			<Card>
-				<EmptyState
-					data-testid="up-to-date"
-					icon={<CircleCheck />}
-					title="The database matches the config"
-					description="The config is read when the panel starts. After changing a schema, restart the panel to see it here."
-				/>
-			</Card>
+			<>
+				<UnenforcedUnique columns={plan.unenforcedUnique ?? []} />
+				<Card>
+					<EmptyState
+						data-testid="up-to-date"
+						icon={<CircleCheck />}
+						title="Nothing to migrate"
+						description="The config is read when the panel starts. After changing a schema, restart the panel to see it here."
+					/>
+				</Card>
+			</>
 		);
 	} else {
 		content = (

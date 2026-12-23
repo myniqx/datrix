@@ -13,6 +13,7 @@
 - Migrations look for duplicates before a field or index becomes unique, on every database, and stop with the values and their rows. New conflict kind `"duplicate"` in `findDataConflicts()`.
 - `findDataConflicts()` finds rows that do not fit a new or changed relation on MongoDB and json too. Before, a relation could become required there while rows had no value, and `apply()` and `migration.auto` went through; now they throw until the conflict is resolved.
 - `diagnose()` finds unique fields the database does not enforce, and `fixIssues()` creates the index. On MongoDB and json it finds links to missing records.
+- Added `MigrationSession.findUnenforcedUnique()`: unique fields and indexes the database does not enforce, found without reading any rows. For tools that would otherwise report a database as up to date.
 - `apply()` throws a `MigrationFailedError` with the result of each operation when the database refuses a change. Results of successful migrations have `operations` too.
 - `getPlan()` includes the data transfers between foreign keys and junction tables.
 - Added the field option `sensitive`, which tools that show data use to mask a value. It never causes a migration.

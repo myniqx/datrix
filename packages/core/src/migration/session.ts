@@ -39,6 +39,10 @@ import { ForgeMigrationHistory } from "./history";
 import { ForgeMigrationRunner } from "./runner";
 import { assignIds, getSchemaIdKind, normalizeIdValue } from "../schema/id";
 import type { IdValue } from "../types/core/entry";
+import {
+	findUnenforcedUnique,
+	type UnenforcedUnique,
+} from "../doctor/unenforced-unique";
 import { assertMigrationSupport } from "./compatibility";
 import {
 	DataConflict,
@@ -1149,6 +1153,23 @@ export class MigrationSession {
 			for (const conflict of found) if (conflict) conflicts.push(conflict);
 		}
 		return conflicts;
+	}
+
+	/**
+	 * Unique fields and indexes the database does not enforce, although nothing
+	 * is left to migrate: versions up to 0.3.2 did not always create the index.
+	 * `diagnose()` tells more and repairs them. Read-only, and looks at indexes
+	 * only.
+	 */
+	async findUnenforcedUnique(): Promise<readonly UnenforcedUnique[]> {
+		const { inspector } = this.adapter;
+		if (!inspector) return [];
+		const tables = [...this.currentSchemas.values()].flatMap((schema) => {
+			const name = schema.tableName ?? schema.name;
+			const stored = this.databaseSchemas.get(name);
+			return stored ? [{ name, schema, stored }] : [];
+		});
+		return findUnenforcedUnique(inspector, tables);
 	}
 
 	private async findForeignKeyConflict(

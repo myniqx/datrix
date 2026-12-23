@@ -22,6 +22,7 @@ import type {
 	DoctorTable,
 } from "./types";
 
+export type { UnenforcedUnique } from "./unenforced-unique";
 export type {
 	DoctorCheckResult,
 	DoctorFixOptions,

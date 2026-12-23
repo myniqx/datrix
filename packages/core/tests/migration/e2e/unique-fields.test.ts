@@ -3,7 +3,7 @@
  * added, changed or renamed later, and rows that prevent it are found first.
  */
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { diagnose, fixIssues } from "@datrix/core";
 import type {
 	Datrix,
@@ -322,10 +322,10 @@ describe("Unique fields", () => {
 
 	/** What versions up to 0.3.2 left behind: recorded, but not enforced */
 	describe.runIf(adapterType !== "json")("missing unique index", () => {
-		async function dropUniqueIndex(): Promise<void> {
+		async function dropUniqueIndex(columns = "code"): Promise<void> {
 			const adapter = datrix.getAdapter();
 			const index = (await adapter.inspector!.getIndexes("items")).find(
-				(i) => i.unique && i.fields.join() === "code",
+				(i) => i.unique && i.fields.join() === columns,
 			)!;
 			if (adapterType === "mongodb") {
 				await mongoItems().dropIndex(index.name);
@@ -334,7 +334,9 @@ describe("Unique fields", () => {
 			await adapter.executeRawQuery(
 				isMySQL
 					? `ALTER TABLE items DROP INDEX \`${index.name}\``
-					: `ALTER TABLE items DROP CONSTRAINT "${index.name}"`,
+					: columns === "code"
+						? `ALTER TABLE items DROP CONSTRAINT "${index.name}"`
+						: `DROP INDEX "${index.name}"`,
 				[],
 			);
 		}
@@ -354,6 +356,40 @@ describe("Unique fields", () => {
 			expect(await fixIssues(issues)).toMatchObject([{ status: "fixed" }]);
 			await expectSettled();
 			await expect(create({ code: "a" })).rejects.toThrow();
+		});
+
+		it("is reported by a session without changes", async () => {
+			await setup(
+				item(uniqueCode, {
+					indexes: [
+						{ fields: ["no", "code"], unique: true },
+						{ fields: ["no"] },
+					],
+				}),
+				{ name: "other", fields: { name: { type: "string" } } },
+			);
+			expect(
+				await (await datrix.beginMigrate()).findUnenforcedUnique(),
+			).toEqual([]);
+
+			await dropUniqueIndex();
+			await dropUniqueIndex("no,code");
+			const adapter = datrix.getAdapter();
+			const findDuplicates = vi.spyOn(adapter, "findDuplicates");
+			const session = await datrix.beginMigrate();
+			expect(session.hasChanges()).toBe(false);
+			expect(await session.findUnenforcedUnique()).toEqual([
+				{ table: "items", columns: ["code"] },
+				{ table: "items", columns: ["no", "code"] },
+			]);
+			// Runs on every migrate, so it must not read all rows
+			expect(findDuplicates).not.toHaveBeenCalled();
+
+			await fixIssues((await diagnose(datrix)).flatMap((r) => r.issues));
+			await (await datrix.beginMigrate()).apply();
+			expect(
+				await (await datrix.beginMigrate()).findUnenforcedUnique(),
+			).toEqual([]);
 		});
 
 		it("does not surprise a migration that touches the field", async () => {
@@ -390,6 +426,12 @@ describe("Unique fields", () => {
 			expect(await fixIssues(issues)).toMatchObject([{ status: "skipped" }]);
 			expect(await datrix.count("item")).toBe(2);
 		});
+	});
+
+	it("has nothing to report while the database enforces it", async () => {
+		await setup(item(uniqueCode));
+		const session = await datrix.beginMigrate();
+		expect(await session.findUnenforcedUnique()).toEqual([]);
 	});
 
 	it.runIf(adapterType === "mongodb")(

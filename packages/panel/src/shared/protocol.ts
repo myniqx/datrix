@@ -8,6 +8,7 @@ import type {
 	OperationDescription,
 	OperationStatus,
 	RelationKind,
+	UnenforcedUnique,
 } from "@datrix/core";
 
 /** `POST` target of every RPC call */
@@ -198,6 +199,11 @@ export interface MigrationPlanView extends MigrationStatus {
 	readonly ready: boolean;
 	/** null while it depends on an open question */
 	readonly changes: readonly PanelChange[] | null;
+	/**
+	 * Unique columns the database does not enforce, a case for the doctor.
+	 * null: not checked, there are changes to apply first
+	 */
+	readonly unenforcedUnique: readonly UnenforcedUnique[] | null;
 }
 
 export interface PanelQuestion {

@@ -211,6 +211,33 @@ describe("plan", () => {
 	});
 });
 
+describe("unique columns the database does not enforce", () => {
+	it("are part of a plan without changes", async () => {
+		const unique = item({
+			title: { ...text, unique: true } as FieldDefinition,
+		});
+		const instance = await setup(unique);
+		expect((await plan()).unenforcedUnique).toEqual([]);
+
+		// What versions up to 0.3.2 left behind on some databases
+		Object.defineProperty(instance.getAdapter(), "inspector", {
+			value: { getIndexes: async () => [] },
+		});
+		expect(await plan()).toMatchObject({
+			pending: false,
+			unenforcedUnique: [{ table: "items", columns: ["title"] }],
+		});
+		// The badge only tells whether there is something to migrate
+		expect(await status()).toEqual({ pending: false, outdated: [] });
+	});
+
+	it("are not looked for while there are changes", async () => {
+		await setup(item());
+		await open([item({ title: text, note: text })]);
+		expect((await plan()).unenforcedUnique).toBeNull();
+	});
+});
+
 describe("answers", () => {
 	const renamed = item({ headline: text });
 	const question = "items.title->headline";

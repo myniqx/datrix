@@ -8,7 +8,10 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { MigrationSession } from "@datrix/core";
-import { migrateCommand } from "../src/commands/migrate";
+import {
+	displayMigrationStatus,
+	migrateCommand,
+} from "../src/commands/migrate";
 import { conflictQuestion } from "../src/commands/migrate-questions";
 import { CLIError } from "../src/types";
 import { ask, isInteractive } from "../src/utils/prompt";
@@ -26,6 +29,7 @@ interface FakeSessionOverrides {
 	readonly ambiguous?: unknown[];
 	readonly hasChanges?: boolean;
 	readonly conflicts?: unknown[];
+	readonly unenforced?: unknown[];
 }
 
 function fakeSession(overrides: FakeSessionOverrides = {}): {
@@ -50,6 +54,7 @@ function fakeSession(overrides: FakeSessionOverrides = {}): {
 		resolveAmbiguous,
 		findDataConflicts: async () => overrides.conflicts ?? [],
 		resolveDataConflict,
+		findUnenforcedUnique: async () => overrides.unenforced ?? [],
 		apply,
 	} as unknown as MigrationSession;
 
@@ -109,6 +114,44 @@ describe("migrate --yes / non-TTY (issue 1.7)", () => {
 		await migrateCommand({}, session);
 
 		expect(apply).not.toHaveBeenCalled();
+	});
+});
+
+describe("unique columns the database does not enforce", () => {
+	const unenforced = [
+		{ table: "users", columns: ["email"] },
+		{ table: "items", columns: ["no", "code"] },
+	];
+
+	async function output(run: () => Promise<void>): Promise<string> {
+		const lines: string[] = [];
+		const spies = (["log", "warn", "error", "info"] as const).map((method) =>
+			vi.spyOn(console, method).mockImplementation((...args) => {
+				lines.push(args.join(" "));
+			}),
+		);
+		try {
+			await run();
+		} finally {
+			for (const spy of spies) spy.mockRestore();
+		}
+		return lines.join("\n");
+	}
+
+	it.each([
+		["migrate", (s: MigrationSession) => migrateCommand({}, s)],
+		["--dry-run", (s: MigrationSession) => migrateCommand({ dryRun: true }, s)],
+		["--status", displayMigrationStatus],
+	])("%s refers to the doctor when up to date", async (_name, run) => {
+		const { session } = fakeSession({ hasChanges: false, unenforced });
+		const text = await output(() => run(session));
+		expect(text).toContain("up to date");
+		expect(text).toContain("users: email");
+		expect(text).toContain("items: no + code");
+		expect(text).toContain("datrix doctor");
+
+		const { session: healthy } = fakeSession({ hasChanges: false });
+		expect(await output(() => run(healthy))).not.toContain("doctor");
 	});
 });
 
@@ -425,6 +468,21 @@ describe("answers without a terminal (--resolve, --json)", () => {
 		});
 		expect(apply).not.toHaveBeenCalled();
 		expect(mockedAsk).not.toHaveBeenCalled();
+	});
+
+	it("lists unenforced unique columns once nothing is left to migrate", async () => {
+		const unenforced = [{ table: "users", columns: ["email"] }];
+		const { session: upToDate } = fakeSession({
+			hasChanges: false,
+			unenforced,
+		});
+		expect(await preview(upToDate)).toMatchObject({
+			hasChanges: false,
+			ready: true,
+			unenforcedUnique: unenforced,
+		});
+		const { session: pending } = fakeSession({ unenforced });
+		expect(await preview(pending)).toMatchObject({ unenforcedUnique: null });
 	});
 
 	it("rejects --json without --dry-run", async () => {

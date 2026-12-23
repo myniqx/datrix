@@ -1,7 +1,25 @@
-import { getIndexName } from "../migration/structure";
+import { getColumnName, getIndexName } from "../migration/structure";
 import type { AlterOperation, PhysicalIndex } from "../types/adapter";
 import type { IndexDefinition, SchemaDefinition } from "../types/core/schema";
 import type { DoctorCheck, DoctorIssue, DoctorTable } from "./types";
+
+/** Relations are indexed by their foreign key */
+export function getIndexColumns(
+	index: IndexDefinition,
+	schema: SchemaDefinition,
+): readonly string[] {
+	return index.fields.map((name) => getColumnName(schema.fields, name));
+}
+
+/** Indexes recorded in `_datrix` that are not in `physical` */
+export function findMissingIndexes(
+	stored: SchemaDefinition,
+	physical: readonly PhysicalIndex[],
+): readonly IndexDefinition[] {
+	return (stored.indexes ?? []).filter(
+		(index) => !physical.some((p) => matches(index, p, stored)),
+	);
+}
 
 /**
  * Same columns and uniqueness. The index type is ignored: databases may
@@ -12,10 +30,7 @@ function matches(
 	physical: PhysicalIndex,
 	schema: SchemaDefinition,
 ): boolean {
-	const columns = index.fields.map((name) => {
-		const field = schema.fields[name];
-		return field?.type === "relation" ? (field.foreignKey ?? name) : name;
-	});
+	const columns = getIndexColumns(index, schema);
 	return (
 		(index.unique ?? false) === physical.unique &&
 		[...columns].sort().join() === [...physical.fields].sort().join()
@@ -53,8 +68,7 @@ export const indexRecordsCheck: DoctorCheck = {
 				});
 			};
 
-			for (const index of recorded) {
-				if (physical.some((p) => matches(index, p, stored))) continue;
+			for (const index of findMissingIndexes(stored, physical)) {
 				const indexName = getIndexName(table, index);
 				report(
 					`index '${indexName}' is recorded in _datrix but missing in the database`,
@@ -111,10 +125,7 @@ function physicalTwin(
 	const asPhysical: PhysicalIndex = {
 		name: "",
 		unique: recorded.unique ?? false,
-		fields: recorded.fields.map((name) => {
-			const field = stored.fields[name];
-			return field?.type === "relation" ? (field.foreignKey ?? name) : name;
-		}),
+		fields: getIndexColumns(recorded, stored),
 	};
 	return matches(declared, asPhysical, schema);
 }

@@ -43,6 +43,7 @@ Adds a [local web panel](/docs/cli/panel), and fixes unique fields, foreign keys
 
 - **`datrix migrate` looks for duplicates** before a field or index becomes unique, on every database, and stops with the values and their rows. See [Existing data that does not fit](/docs/cli#existing-data-that-does-not-fit).
 - **Relations are checked against existing rows on MongoDB and JSON too.** Empty required relations and links to missing records are found before anything is changed, with the same questions and answers as on SQL databases.
+- **`datrix migrate` no longer just says "up to date"** when a unique index is missing in the database. It lists the columns and refers to `datrix doctor`, also with `--dry-run --json` and in the panel. The exit code stays `0`.
 - **`datrix doctor` checks unique fields** and creates missing indexes with `--fix`. On MongoDB and JSON it also finds links to missing records, so it can report problems and exit with `1` where it did not before.
 
 ### core

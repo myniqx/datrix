@@ -354,6 +354,9 @@ Decisions:
   `convertIds` the page refers to `datrix migrate`.
 - **Assigning a record** uses the record picker. If the target table lacks
   columns itself, its records cannot be listed and the id is typed.
+- **Missing unique indexes** are part of a plan without changes
+  (`unenforcedUnique`) and link to the doctor. They are not part of the status, so
+  the badge costs nothing extra.
 - **MySQL:** changes before a failure are shown as "May remain", because MySQL
   commits structure changes right away.
 

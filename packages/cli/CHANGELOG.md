@@ -7,6 +7,7 @@
 - Added `datrix panel`, which starts the local web panel of `@datrix/panel`.
 - `datrix migrate` stops before changing anything when a field or index becomes unique and rows share a value; the values and their rows are listed, also with `--dry-run --json`.
 - `datrix migrate` asks about empty required relations and links to missing records on MongoDB and json too, and `datrix doctor` finds such links there.
+- `datrix migrate` points to `datrix doctor` when nothing is left to migrate but a unique index is missing in the database, also with `--status` and as `unenforcedUnique` with `--dry-run --json`. The exit code stays `0`.
 - `datrix doctor` finds `unique` fields the database does not enforce, and creates the index with `--fix`.
 - The plan of `--dry-run --json` includes data that moves between foreign keys and junction tables.
 

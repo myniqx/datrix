@@ -373,6 +373,8 @@ do not apply index, unique and foreign key changes completely.
 
 `diagnose(datrix)` and `fixIssues(issues)` are the API behind `datrix doctor`:
 they compare the real database structure with the one recorded in `_datrix`.
+A session without changes only means that the schemas match these records;
+`session.findUnenforcedUnique()` quickly tells whether unique indexes are missing.
 
 Changing `idType` on existing data is reported separately as
 `session.idTypeChange` (`{ from, to }`) and applied with

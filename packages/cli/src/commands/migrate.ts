@@ -380,6 +380,25 @@ function mismatchHint(error: unknown): string {
 }
 
 /**
+ * Nothing to migrate only means that the config matches Datrix's records.
+ */
+async function warnAboutUnenforcedUnique(
+	session: MigrationSession,
+): Promise<void> {
+	const unenforced = await session.findUnenforcedUnique();
+	if (unenforced.length === 0) return;
+	logger.warn(
+		[
+			"The database accepts duplicates in columns that have to be unique:",
+			...unenforced.map(
+				({ table, columns }) => `    ${table}: ${columns.join(" + ")}`,
+			),
+			"  Run 'datrix doctor' to check this and 'datrix doctor --fix' to repair it.",
+		].join("\n"),
+	);
+}
+
+/**
  * Run pending migrations
  */
 async function runPendingMigrations(
@@ -391,6 +410,7 @@ async function runPendingMigrations(
 	if (!session.hasChanges()) {
 		logger.log("");
 		logger.info("No pending migrations - database is up to date");
+		await warnAboutUnenforcedUnique(session);
 		logger.log("");
 		return;
 	}
@@ -508,6 +528,10 @@ async function printJsonPreview(
 		questions,
 		unusedAnswers: answers.unused,
 		operations: plan && plan.operations.flatMap(describeOperation),
+		// For 'datrix doctor'. null: not checked, there are changes to apply first
+		unenforcedUnique: session.hasChanges()
+			? null
+			: await session.findUnenforcedUnique(),
 	};
 	await new Promise<void>((resolve) => {
 		process.stdout.write(`${JSON.stringify(preview, null, 2)}\n`, () =>
@@ -553,6 +577,7 @@ export async function displayMigrationStatus(
 
 	if (!session.hasChanges()) {
 		logger.info("Database is up to date - no pending changes");
+		await warnAboutUnenforcedUnique(session);
 	} else if (session.idTypeChange) {
 		logger.log(
 			yellow(

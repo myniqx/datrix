@@ -360,6 +360,9 @@ export class Migrations {
 				questions,
 				ready: questions.every(({ answer }) => answer !== null),
 				changes,
+				unenforcedUnique: session.hasChanges()
+					? null
+					: await session.findUnenforcedUnique(),
 			},
 		};
 	}

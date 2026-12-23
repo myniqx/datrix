@@ -136,7 +136,8 @@ datrix migrate --yes \
   "unusedAnswers": [],
   "operations": [
     { "type": "addColumn", "table": "orders", "column": "customerId" }
-  ]
+  ],
+  "unenforcedUnique": null
 }
 ```
 
@@ -144,6 +145,7 @@ datrix migrate --yes \
 - **Missing or invalid answers** stop the migration before anything is changed; the error lists the possible answers.
 - **Answers no question asked for** are ignored with a warning, so the same command works on a database that is already migrated or has no affected rows.
 - **Empty `options`** means the rows have to be corrected by hand.
+- **`unenforcedUnique`** (New in Unreleased) lists unique columns the database does not enforce, as `{ "table", "columns" }`. Run [`datrix doctor`](#datrix-doctor) if it is not empty. It is `null` while there are changes to apply.
 
 In a terminal, `--resolve` also works; only the remaining questions are asked.
 
@@ -209,6 +211,8 @@ export default defineConfig(() => ({
 ## datrix doctor
 
 **New in 0.3.2.** `migrate` compares your schemas with the structure Datrix recorded in its `_datrix` table. If the database itself differs from those records (after a manual `ALTER TABLE`, or because of a bug in an older version), `migrate` cannot see it. `doctor` compares the records with the real database.
+
+**New (Unreleased):** if nothing is left to migrate but a unique index is missing in the database, `migrate` lists the columns and refers to `doctor`. Its exit code stays `0`.
 
 ```bash
 datrix doctor                        # report only, changes nothing

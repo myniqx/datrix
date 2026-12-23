@@ -4,7 +4,28 @@ import {
 	maskDuplicates,
 } from "../migration/data-conflicts";
 import { isUniqueColumn } from "../migration/structure";
-import type { DoctorCheck, DoctorIssue } from "./types";
+import type { PhysicalIndex } from "../types/adapter";
+import type { DoctorCheck, DoctorIssue, DoctorTable } from "./types";
+
+/** Unique columns without a unique index in `physical` */
+export function findUnenforcedColumns(
+	{ schema, stored, columns }: DoctorTable,
+	physical: readonly PhysicalIndex[],
+): readonly string[] {
+	return Object.entries(stored.fields).flatMap(([column, field]) =>
+		// migrate is about to drop the column or its constraint otherwise
+		isUniqueColumn(field) &&
+		isUniqueColumn(schema.fields[column]) &&
+		// reported by the column check
+		(!columns || columns.has(column)) &&
+		!physical.some(
+			({ unique, fields }) =>
+				unique && fields.length === 1 && fields[0] === column,
+		)
+			? [column]
+			: [],
+	);
+}
 
 /**
  * Every field `_datrix` records as `unique` must be backed by a unique index.
@@ -20,31 +41,12 @@ export const uniqueFieldsCheck: DoctorCheck = {
 		if (!inspector) return [];
 		const issues: DoctorIssue[] = [];
 
-		for (const { name: table, schema, stored, columns } of tables) {
-			const unique = Object.entries(stored.fields).flatMap(([column, field]) =>
-				// migrate is about to drop the column or its constraint otherwise
-				isUniqueColumn(field) &&
-				isUniqueColumn(schema.fields[column]) &&
-				// reported by the column check
-				(!columns || columns.has(column))
-					? [column]
-					: [],
-			);
-			if (unique.length === 0) continue;
+		for (const entry of tables) {
+			const { name: table, schema } = entry;
+			if (findUnenforcedColumns(entry, []).length === 0) continue;
 
 			const physical = await inspector.getIndexes(table);
-			for (const column of unique) {
-				if (
-					physical.some(
-						(index) =>
-							index.unique &&
-							index.fields.length === 1 &&
-							index.fields[0] === column,
-					)
-				) {
-					continue;
-				}
-
+			for (const column of findUnenforcedColumns(entry, physical)) {
 				const base = {
 					check: "unique-fields",
 					table,

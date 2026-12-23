@@ -54,6 +54,10 @@ datrix migrate --yes --resolve "users.name->fullName=rename" --resolve "orders.c
 
 `migrate` asks when a change is ambiguous (rename or drop + add) and when existing rows do not fit it (a required relation added to a table with rows, or foreign keys pointing at records the target table does not have). Without a terminal, answer with `--resolve`; `--dry-run --json` lists the exact values. An answer can reveal a further question, so repeat until `ready` is `true`. While an answer is missing or invalid, nothing is changed.
 
+#### Missing unique indexes
+
+If nothing is left to migrate but the database lacks a unique index Datrix has recorded, `migrate` lists the columns and refers to `datrix doctor`. The exit code stays `0`. In `--dry-run --json` they are in `unenforcedUnique` (`null` while there are changes to apply).
+
 #### Changing `idType`
 
 When `idType` in the config differs from the database (`int` ↔ `uuid`), `migrate` runs a dedicated conversion instead of a regular migration:
