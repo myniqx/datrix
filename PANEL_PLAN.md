@@ -256,8 +256,6 @@ Known and not fixed:
   hasMany is processed before the required belongsTo on the other side, the
   column is nullable with `setNull` instead of required with `cascade`. The
   delete dialog shows what the column really does.
-- core: `disconnect` on hasOne and hasMany clears the foreign key of the given
-  records even if they belong to another record by now.
 
 Count on one million rows through Datrix, median of 5 runs, data in memory (a
 cold disk is slower):

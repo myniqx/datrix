@@ -340,12 +340,15 @@ async function processRelation<T extends DatrixEntry>({
 
 		// For hasOne, we need to ensure only one target is linked
 		if (ops.connect.length > 0) {
-			// First, disconnect any existing target
+			// First, disconnect any other existing target
 			await runner.executeQuery({
 				table: relationSchema.tableName!,
 				type: "update",
 				data: { [reverseForeignKey]: null },
-				where: { [reverseForeignKey]: parentId },
+				where: {
+					[reverseForeignKey]: parentId,
+					id: { $ne: ops.connect[0] },
+				},
 			});
 
 			// Then connect the new target (only first one for hasOne)
@@ -362,17 +365,24 @@ async function processRelation<T extends DatrixEntry>({
 				table: relationSchema.tableName!,
 				type: "update",
 				data: { [reverseForeignKey]: null },
-				where: { id: { $in: ops.disconnect } },
+				// Records that belong to another parent by now stay with it
+				where: {
+					id: { $in: ops.disconnect },
+					[reverseForeignKey]: parentId,
+				},
 			});
 		}
 
 		if (ops.set !== undefined) {
-			// 1. Disconnect current
+			// 1. Disconnect current, unless it stays (its FK may be required)
 			await runner.executeQuery<T>({
 				table: relationSchema.tableName!,
 				type: "update",
 				data: { [reverseForeignKey]: null } as Partial<T>,
-				where: { [reverseForeignKey]: parentId } as WhereClause<T>,
+				where: {
+					[reverseForeignKey]: parentId,
+					...(ops.set.length > 0 && { id: { $ne: ops.set[0] } }),
+				} as WhereClause<T>,
 			});
 
 			// 2. Connect new one (if any)
@@ -406,18 +416,23 @@ async function processRelation<T extends DatrixEntry>({
 				table: relationSchema.tableName!,
 				type: "update",
 				data: { [reverseForeignKey]: null },
-				where: { id: { $in: ops.disconnect } },
+				// Records that belong to another parent by now stay with it
+				where: {
+					id: { $in: ops.disconnect },
+					[reverseForeignKey]: parentId,
+				},
 			});
 		}
 
 		if (ops.set !== undefined) {
-			// 1. Disconnect all current
+			// 1. Disconnect current ones that do not stay (their FK may be required)
 			await runner.executeQuery({
 				table: relationSchema.tableName!,
 				type: "update",
 				data: { [reverseForeignKey]: null },
 				where: {
 					[reverseForeignKey]: parentId,
+					...(ops.set.length > 0 && { id: { $nin: ops.set } }),
 				},
 			});
 
