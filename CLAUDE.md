@@ -29,6 +29,10 @@ pnpm test:coverage         # Requires 80% coverage threshold
 # Run a single test file
 pnpm vitest run packages/core/tests/dispatcher.test.ts
 
+# Install the packed packages into an empty project and run the CLI there
+# (after `pnpm build`; needs the npm registry)
+pnpm smoke
+
 # Clean build artifacts
 pnpm clean
 ```
