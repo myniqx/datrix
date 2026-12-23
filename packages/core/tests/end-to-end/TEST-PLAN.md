@@ -29,7 +29,7 @@ packages/core/tests/end-to-end/
 │   ├── basic-read.test.ts            # Basit findOne, findMany, findById
 │   ├── where-operators.test.ts       # Tüm operatörler ($eq, $gt, $in, etc.)
 │   ├── nested-where.test.ts          # Relation üzerinden where
-│   ├── populate.test.ts              # Basit ve nested populate
+│   ├── populate-matrix.test.ts       # Her relation türü için populate
 │   ├── complex-populate.test.ts      # Çoklu derinlik, circular relations
 │   ├── pagination-sort.test.ts       # limit, offset, orderBy
 │   └── count.test.ts                 # Count operasyonları >> her test kategorisi icerisinde sadece ERROR atmasina neden olacak test turleri olmali. atiyorum where icinde type oldugunda throw olacak bunun oldugunu garanti eden etc etc...
@@ -37,7 +37,7 @@ packages/core/tests/end-to-end/
 ├── update/
 │   ├── single-update.test.ts         # Tekli update
 │   ├── multi-update.test.ts          # Where ile çoklu update
-│   ├── update-relations.test.ts      # Relation API (connect, set, disconnect)
+│   ├── (relations/relation-write-matrix.test.ts: connect, set, disconnect, ...)
 │   └── update-validation.test.ts     # Validation edge cases
 │
 ├── delete/
@@ -372,7 +372,7 @@ describe("Multi Update", () => {
   // Örnek: Update all posts where author.organization.name = "Acme"
 });
 
-// update/update-relations.test.ts
+// relations/relation-write-matrix.test.ts
 describe("Update Relations", () => {
   describe("connect", () => {
     it("should connect existing record to relation");

@@ -16,7 +16,19 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { Datrix } from "@datrix/core";
 import fs from "node:fs/promises";
-import { createTestConfig, getTmpDir, setupTables } from "../setup";
+import {
+	createTestConfig,
+	getTmpDir,
+	setupTables,
+	anyOrder,
+	inOrder,
+} from "../setup";
+
+/** Emails of the 500 users whose number passes the test */
+const emails = (test: (i: number) => boolean): string[] =>
+	Array.from({ length: 500 }, (_, i) => i)
+		.filter(test)
+		.map((i) => `perf500-${i}@test.com`);
 
 describe("Large Data Performance", () => {
 	let datrix: Datrix;
@@ -53,7 +65,7 @@ describe("Large Data Performance", () => {
 			const created = await datrix.createMany("user", users);
 			const duration = performance.now() - start;
 
-			expect(created).toHaveLength(100);
+			expect(created).toMatchObject(users);
 			expect(duration).toBeLessThan(5000); // 5 seconds
 
 			console.log(`100 records created in ${duration.toFixed(2)}ms`);
@@ -71,7 +83,7 @@ describe("Large Data Performance", () => {
 			const created = await datrix.createMany("user", users);
 			const duration = performance.now() - start;
 
-			expect(created).toHaveLength(500);
+			expect(created).toMatchObject(users);
 			expect(duration).toBeLessThan(15000); // 15 seconds
 
 			console.log(`500 records created in ${duration.toFixed(2)}ms`);
@@ -87,7 +99,7 @@ describe("Large Data Performance", () => {
 			const created = await datrix.createMany("tag", tags);
 			const duration = performance.now() - start;
 
-			expect(created).toHaveLength(1000);
+			expect(created).toMatchObject(tags);
 			expect(duration).toBeLessThan(30000); // 30 seconds
 
 			console.log(`1000 records created in ${duration.toFixed(2)}ms`);
@@ -106,7 +118,7 @@ describe("Large Data Performance", () => {
 			});
 			const duration = performance.now() - start;
 
-			expect(users.length).toBe(500);
+			expect(anyOrder(users, "email")).toEqual(emails(() => true).sort());
 			expect(duration).toBeLessThan(2000); // 2 seconds
 
 			console.log(`500 records read in ${duration.toFixed(2)}ms`);
@@ -120,7 +132,12 @@ describe("Large Data Performance", () => {
 			});
 			const duration = performance.now() - start;
 
-			expect(users.length).toBe(500);
+			// Users of the same age are in the order of their ids
+			expect(inOrder(users, "email")).toEqual(
+				Array.from({ length: 50 }, (_, age) =>
+					emails((i) => i % 50 === age),
+				).flat(),
+			);
 			expect(duration).toBeLessThan(3000); // 3 seconds
 
 			console.log(`500 records read with orderBy in ${duration.toFixed(2)}ms`);
@@ -140,6 +157,9 @@ describe("Large Data Performance", () => {
 			});
 			const duration = performance.now() - start;
 
+			expect(anyOrder(users, "email")).toEqual(
+				emails((i) => i % 2 === 0 && i % 50 >= 10 && i % 50 <= 30).sort(),
+			);
 			expect(duration).toBeLessThan(3000); // 3 seconds
 
 			console.log(
@@ -157,7 +177,7 @@ describe("Large Data Performance", () => {
 			const pageSize = 50;
 			const pages: number[] = [];
 			let offset = 0;
-			let total = 0;
+			const found: unknown[] = [];
 
 			const totalStart = performance.now();
 
@@ -174,20 +194,20 @@ describe("Large Data Performance", () => {
 
 				if (users.length === 0) break;
 
-				total += users.length;
+				found.push(...inOrder(users, "email"));
 				offset += pageSize;
 			}
 
 			const totalDuration = performance.now() - totalStart;
 
-			expect(total).toBe(500);
+			expect(found).toEqual(emails(() => true));
 			expect(pages.length).toBe(11); // 10 full pages + 1 empty
 
 			const avgPageTime = pages.reduce((a, b) => a + b, 0) / pages.length;
 			expect(avgPageTime).toBeLessThan(500); // 500ms per page average
 
 			console.log(
-				`Paginated ${total} records in ${pages.length - 1} pages, total ${totalDuration.toFixed(2)}ms, avg ${avgPageTime.toFixed(2)}ms/page`,
+				`Paginated ${found.length} records in ${pages.length - 1} pages, total ${totalDuration.toFixed(2)}ms, avg ${avgPageTime.toFixed(2)}ms/page`,
 			);
 		});
 
@@ -201,7 +221,9 @@ describe("Large Data Performance", () => {
 			});
 			const duration = performance.now() - start;
 
-			expect(users.length).toBe(10);
+			expect(inOrder(users, "email")).toEqual(
+				emails((i) => i >= 400 && i < 410),
+			);
 			expect(duration).toBeLessThan(1000); // 1 second
 
 			console.log(`Large offset query in ${duration.toFixed(2)}ms`);
@@ -222,7 +244,13 @@ describe("Large Data Performance", () => {
 			);
 			const duration = performance.now() - start;
 
-			expect(updated.length).toBe(100);
+			expect(updated).toHaveLength(100);
+			expect(
+				await datrix.count("user", {
+					email: { $like: "perf100-%" },
+					isActive: false,
+				}),
+			).toBe(100);
 			expect(duration).toBeLessThan(5000); // 5 seconds
 
 			console.log(`100 records updated in ${duration.toFixed(2)}ms`);
@@ -242,6 +270,16 @@ describe("Large Data Performance", () => {
 			);
 			const duration = performance.now() - start;
 
+			const expected = emails((i) => i % 50 >= 20).sort();
+			expect(anyOrder(updated, "email")).toEqual(expected);
+			expect(
+				anyOrder(
+					await datrix.findMany("user", {
+						where: { metadata: { $notNull: true } },
+					}),
+					"email",
+				),
+			).toEqual(expected);
 			expect(duration).toBeLessThan(10000); // 10 seconds
 
 			console.log(
@@ -262,7 +300,10 @@ describe("Large Data Performance", () => {
 			});
 			const duration = performance.now() - start;
 
-			expect(deleted.length).toBe(100);
+			expect(deleted).toHaveLength(100);
+			expect(anyOrder(await datrix.findMany("user"), "email")).toEqual(
+				emails(() => true).sort(),
+			);
 			expect(duration).toBeLessThan(5000); // 5 seconds
 
 			console.log(`100 records deleted in ${duration.toFixed(2)}ms`);
@@ -275,7 +316,8 @@ describe("Large Data Performance", () => {
 			});
 			const duration = performance.now() - start;
 
-			expect(deleted.length).toBe(1000);
+			expect(deleted).toHaveLength(1000);
+			expect(await datrix.count("tag")).toBe(0);
 			expect(duration).toBeLessThan(15000); // 15 seconds
 
 			console.log(`1000 records deleted in ${duration.toFixed(2)}ms`);
@@ -311,6 +353,8 @@ describe("Large Data Performance", () => {
 			});
 			const duration = performance.now() - start;
 
+			// 22 even numbers from 5 to 49, ten times
+			expect(count).toBe(220);
 			expect(duration).toBeLessThan(1500); // 1.5 seconds
 
 			console.log(
@@ -339,7 +383,8 @@ describe("Large Data Performance", () => {
 			});
 			const duration = performance.now() - start;
 
-			expect(found.length).toBe(100);
+			expect(ids).toHaveLength(100);
+			expect(anyOrder(found, "id")).toEqual(anyOrder(users, "id"));
 			expect(duration).toBeLessThan(2000); // 2 seconds
 
 			console.log(`$in with 100 IDs in ${duration.toFixed(2)}ms`);
@@ -358,7 +403,8 @@ describe("Large Data Performance", () => {
 			});
 			const duration = performance.now() - start;
 
-			expect(found.length).toBe(500);
+			expect(ids).toHaveLength(500);
+			expect(anyOrder(found, "id")).toEqual(anyOrder(users, "id"));
 			expect(duration).toBeLessThan(5000); // 5 seconds
 
 			console.log(`$in with 500 IDs in ${duration.toFixed(2)}ms`);
@@ -394,10 +440,10 @@ describe("Large Data Performance", () => {
 			});
 			const duration = performance.now() - start;
 
-			expect(users.length).toBe(50);
-			for (const user of users) {
-				expect(user["organization"]).toBeDefined();
-			}
+			expect(users).toHaveLength(50);
+			expect(users).toMatchObject(
+				Array(50).fill({ organization: { name: "Perf Org" } }),
+			);
 			expect(duration).toBeLessThan(3000); // 3 seconds
 
 			console.log(`50 records with populate in ${duration.toFixed(2)}ms`);

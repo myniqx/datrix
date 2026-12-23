@@ -4,17 +4,22 @@
  * Tests for multi-step operations that should behave atomically
  *
  * Covers:
- * - Create with relations (should all succeed or all fail)
  * - Update with relations
  * - Bulk operations atomicity
  * - Error recovery
- * - Data consistency after failures
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { Datrix } from "@datrix/core";
 import fs from "node:fs/promises";
-import { createTestConfig, getTmpDir, setupTables } from "../setup";
+import {
+	createTestConfig,
+	getTmpDir,
+	setupTables,
+	invalid,
+	expectRefused,
+	getMissingId,
+} from "../setup";
 import { DatrixEntry } from "@datrix/core";
 
 describe("Transaction-Like Behavior", () => {
@@ -39,76 +44,6 @@ describe("Transaction-Like Behavior", () => {
 	// Create with Relations Atomicity
 	// ==========================================================================
 
-	describe("Create with Relations Atomicity", () => {
-		it("should rollback create if relation fails", async () => {
-			const beforeCount = await datrix.count("user");
-
-			// Try to create user with non-existent organization
-			await expect(
-				datrix.create("user", {
-					email: "tx-fail@test.com",
-					name: "TX Fail User",
-					organization: 99999, // Non-existent
-				}),
-			).rejects.toThrow();
-
-			// User should not have been created
-			const afterCount = await datrix.count("user");
-			expect(afterCount).toBe(beforeCount);
-		});
-
-		it("should rollback create if manyToMany relation fails", async () => {
-			const beforeUserCount = await datrix.count("user");
-
-			// Try to create user with non-existent role
-			await expect(
-				datrix.create("user", {
-					email: "tx-m2m-fail@test.com",
-					name: "TX M2M Fail",
-					roles: { connect: [99999] },
-				}),
-			).rejects.toThrow();
-
-			// User should not have been created
-			const afterUserCount = await datrix.count("user");
-			expect(afterUserCount).toBe(beforeUserCount);
-		});
-
-		it("should succeed when all relations are valid", async () => {
-			// Create valid organization and roles
-			const org = await datrix.create("organization", {
-				name: "TX Success Org",
-				country: "USA",
-			});
-
-			const roles = await datrix.createMany("role", [
-				{ name: "TX Role 1", level: 10 },
-				{ name: "TX Role 2", level: 20 },
-			]);
-
-			// Create user with all valid relations
-			const user = await datrix.create("user", {
-				email: "tx-success@test.com",
-				name: "TX Success User",
-				organization: org.id,
-				roles: { connect: roles.map((r) => r.id) },
-			});
-
-			expect(user).toBeDefined();
-
-			// Verify relations
-			const fetched = await datrix.findById("user", user.id, {
-				populate: {
-					organization: { select: "*" },
-					roles: { select: "*" },
-				},
-			});
-
-			expect(fetched!["organization"]).not.toBeNull();
-			expect((fetched!["roles"] as []).length).toBe(2);
-		});
-	});
-
 	// ==========================================================================
 	// Bulk Operations Atomicity
 	// ==========================================================================
@@ -118,13 +53,16 @@ describe("Transaction-Like Behavior", () => {
 			const beforeCount = await datrix.count("user");
 
 			// One invalid item in batch
-			await expect(
-				datrix.createMany("user", [
-					{ email: "bulk-tx-1@test.com", name: "Bulk TX 1" },
-					{ email: "bulk-tx-2@test.com", name: "Bulk TX 2" },
-					{ email: "bulk-tx-3@test.com" }, // Missing name - might pass depending on schema
-				]),
-			).rejects.toThrow();
+			await expectRefused(
+				datrix,
+				() =>
+					datrix.createMany("user", [
+						{ email: "bulk-tx-1@test.com", name: "Bulk TX 1" },
+						{ email: "bulk-tx-2@test.com", name: "Bulk TX 2" },
+						{ email: "bulk-tx-3@test.com" }, // Missing name - might pass depending on schema
+					]),
+				invalid(["name", "REQUIRED"]),
+			);
 
 			// None should have been created
 			const afterCount = await datrix.count("user");
@@ -141,13 +79,16 @@ describe("Transaction-Like Behavior", () => {
 			const beforeCount = await datrix.count("user");
 
 			// Try batch with duplicate email
-			await expect(
-				datrix.createMany("user", [
-					{ email: "bulk-unique-1@test.com", name: "Bulk 1" },
-					{ email: "unique-tx@test.com", name: "Duplicate" }, // Duplicate
-					{ email: "bulk-unique-2@test.com", name: "Bulk 2" },
-				]),
-			).rejects.toThrow();
+			await expectRefused(
+				datrix,
+				() =>
+					datrix.createMany("user", [
+						{ email: "bulk-unique-1@test.com", name: "Bulk 1" },
+						{ email: "unique-tx@test.com", name: "Duplicate" }, // Duplicate
+						{ email: "bulk-unique-2@test.com", name: "Bulk 2" },
+					]),
+				"ADAPTER_UNIQUE_CONSTRAINT",
+			);
 
 			// None of the new ones should have been created
 			const afterCount = await datrix.count("user");
@@ -169,12 +110,15 @@ describe("Transaction-Like Behavior", () => {
 			const originalName = user["name"];
 
 			// Try to update with invalid role
-			await expect(
-				datrix.update("user", user.id, {
-					name: "Updated Name",
-					roles: { connect: [99999] },
-				}),
-			).rejects.toThrow();
+			await expectRefused(
+				datrix,
+				() =>
+					datrix.update("user", user.id, {
+						name: "Updated Name",
+						roles: { connect: [getMissingId()] },
+					}),
+				"ADAPTER_FOREIGN_KEY_CONSTRAINT",
+			);
 
 			// Verify user name was not changed
 			const fetched = await datrix.findById("user", user.id);
@@ -189,12 +133,15 @@ describe("Transaction-Like Behavior", () => {
 			});
 
 			// Try to update with invalid age
-			await expect(
-				datrix.update("user", user.id, {
-					name: "New Name",
-					age: -10, // Invalid
-				}),
-			).rejects.toThrow();
+			await expectRefused(
+				datrix,
+				() =>
+					datrix.update("user", user.id, {
+						name: "New Name",
+						age: -10, // Invalid
+					}),
+				invalid(["age", "MIN_VALUE"]),
+			);
 
 			// Verify nothing changed
 			const fetched = await datrix.findById<
@@ -209,88 +156,6 @@ describe("Transaction-Like Behavior", () => {
 	// Data Consistency
 	// ==========================================================================
 
-	describe("Data Consistency", () => {
-		it("should maintain junction table consistency", async () => {
-			// Create user and roles
-			const roles = await datrix.createMany("role", [
-				{ name: "Consistency Role 1", level: 10 },
-				{ name: "Consistency Role 2", level: 20 },
-			]);
-
-			const user = await datrix.create("user", {
-				email: "consistency@test.com",
-				name: "Consistency User",
-				roles: { connect: roles.map((r) => r.id) },
-			});
-
-			// Verify initial state
-			let fetched = await datrix.findById<
-				DatrixEntry & { roles: DatrixEntry[] }
-			>("user", user.id, {
-				populate: { roles: { select: "*" } },
-			});
-			expect((fetched!.roles as unknown[]).length).toBe(2);
-
-			// Disconnect one role
-			await datrix.update("user", user.id, {
-				roles: { disconnect: [roles[0]!.id] },
-			});
-
-			// Verify state
-			fetched = await datrix.findById("user", user.id, {
-				populate: { roles: { select: "*" } },
-			});
-			expect((fetched!.roles as unknown[]).length).toBe(1);
-
-			// Set to empty
-			await datrix.update("user", user.id, {
-				roles: { set: [] },
-			});
-
-			// Verify empty
-			fetched = await datrix.findById("user", user.id, {
-				populate: { roles: { select: "*" } },
-			});
-			expect((fetched!.roles as unknown[]).length).toBe(0);
-
-			// Roles should still exist
-			for (const role of roles) {
-				const exists = await datrix.findById("role", role.id);
-				expect(exists).not.toBeNull();
-			}
-		});
-
-		it("should maintain FK consistency on delete", async () => {
-			// Create org and users
-			const org = await datrix.create("organization", {
-				name: "FK Consistency Org",
-				country: "USA",
-			});
-
-			const users = await datrix.createMany("user", [
-				{
-					email: "fk-user-1@test.com",
-					name: "FK User 1",
-					organization: org.id,
-				},
-				{
-					email: "fk-user-2@test.com",
-					name: "FK User 2",
-					organization: org.id,
-				},
-			]);
-
-			// Delete organization
-			await datrix.delete("organization", org.id);
-
-			// Users should still exist (FK becomes null or behavior depends on schema)
-			for (const user of users) {
-				const exists = await datrix.findById("user", user.id);
-				expect(exists).not.toBeNull();
-			}
-		});
-	});
-
 	// ==========================================================================
 	// Recovery After Failure
 	// ==========================================================================
@@ -298,13 +163,16 @@ describe("Transaction-Like Behavior", () => {
 	describe("Recovery After Failure", () => {
 		it("should allow retry after failed create", async () => {
 			// First attempt fails
-			await expect(
-				datrix.create("user", {
-					email: "retry@test.com",
-					name: "Retry User",
-					organization: 99999,
-				}),
-			).rejects.toThrow();
+			await expectRefused(
+				datrix,
+				() =>
+					datrix.create("user", {
+						email: "retry@test.com",
+						name: "Retry User",
+						organization: getMissingId(),
+					}),
+				"ADAPTER_FOREIGN_KEY_CONSTRAINT",
+			);
 
 			// Create valid organization
 			const org = await datrix.create("organization", {
@@ -319,16 +187,25 @@ describe("Transaction-Like Behavior", () => {
 				organization: org.id,
 			});
 
-			expect(user).toBeDefined();
+			expect(
+				await datrix.findOne(
+					"user",
+					{ email: "retry@test.com" },
+					{ populate: { organization: true } },
+				),
+			).toMatchObject({ id: user.id, organization: { name: "Retry Org" } });
 		});
 
 		it("should allow operations after bulk failure", async () => {
 			// Failed bulk create
-			await expect(
-				datrix.createMany("department", [
-					{ name: "Recovery Dept 1", code: "RD1" }, // Invalid code
-				]),
-			).rejects.toThrow();
+			await expectRefused(
+				datrix,
+				() =>
+					datrix.createMany("department", [
+						{ name: "Recovery Dept 1", code: "RD1" }, // Invalid code
+					]),
+				invalid(["code", "PATTERN"]),
+			);
 
 			// Should be able to create valid records after
 			const org = await datrix.create("organization", {
@@ -342,7 +219,7 @@ describe("Transaction-Like Behavior", () => {
 				organization: org.id,
 			});
 
-			expect(dept).toBeDefined();
+			expect(await datrix.findMany("department")).toEqual([dept]);
 		});
 	});
 

@@ -24,8 +24,10 @@ import {
 	generateTags,
 	expectAutoFields,
 	measureTime,
+	inOrder,
+	invalid,
+	expectRefused,
 } from "../setup";
-import { expectDatrixErrorAsync } from "../../test/helpers";
 
 describe("Bulk Create", () => {
 	let datrix: Datrix;
@@ -59,10 +61,20 @@ describe("Bulk Create", () => {
 
 			const results = await datrix.createMany("organization", data);
 
-			expect(results).toHaveLength(3);
-			expect(results[0].name).toBe("Org 1");
-			expect(results[1].name).toBe("Org 2");
-			expect(results[2].name).toBe("Org 3");
+			// In the order of the input
+			expect(results).toEqual(
+				data.map((item) => ({
+					...item,
+					id: expect.anything(),
+					isActive: true,
+					createdAt: expect.any(Date),
+					updatedAt: expect.any(Date),
+				})),
+			);
+			expect(new Set(inOrder(results, "id")).size).toBe(3);
+			expect(
+				await datrix.findMany("organization", { orderBy: { name: "asc" } }),
+			).toEqual(results);
 		});
 
 		it("should return all created records with auto-generated fields", async () => {
@@ -73,6 +85,7 @@ describe("Bulk Create", () => {
 
 			const results = await datrix.createMany("organization", data);
 
+			expect(results).toHaveLength(2);
 			for (const record of results) {
 				expectAutoFields(record);
 			}
@@ -94,7 +107,8 @@ describe("Bulk Create", () => {
 		});
 
 		it("should throw error for empty array", async () => {
-			await expectDatrixErrorAsync(
+			await expectRefused(
+				datrix,
 				async () => datrix.createMany("organization", []),
 				"MISSING_DATA",
 			);
@@ -122,12 +136,16 @@ describe("Bulk Create", () => {
 				{ name: "Valid Org 3", country: "Germany" },
 			];
 
-			await expectDatrixErrorAsync(async () => {
-				await datrix.createMany(
-					"organization",
-					data as Parameters<typeof datrix.createMany>[1],
-				);
-			}, "VALIDATION_FAILED");
+			await expectRefused(
+				datrix,
+				async () => {
+					await datrix.createMany(
+						"organization",
+						data as Parameters<typeof datrix.createMany>[1],
+					);
+				},
+				invalid(["name", "REQUIRED"]),
+			);
 		});
 
 		it("should fail entire batch if one record violates constraint", async () => {
@@ -137,9 +155,13 @@ describe("Bulk Create", () => {
 				{ name: "Valid Role 2", level: 30 },
 			];
 
-			await expectDatrixErrorAsync(async () => {
-				await datrix.createMany("role", data);
-			}, "VALIDATION_FAILED");
+			await expectRefused(
+				datrix,
+				async () => {
+					await datrix.createMany("role", data);
+				},
+				invalid(["level", "MAX_VALUE"]),
+			);
 		});
 
 		it("should fail entire batch if pattern does not match", async () => {
@@ -155,9 +177,13 @@ describe("Bulk Create", () => {
 				{ name: "Dept 3", code: "TEST", organization: org.id },
 			];
 
-			await expectDatrixErrorAsync(async () => {
-				await datrix.createMany("department", data);
-			}, "VALIDATION_FAILED");
+			await expectRefused(
+				datrix,
+				async () => {
+					await datrix.createMany("department", data);
+				},
+				invalid(["code", "PATTERN"]),
+			);
 		});
 	});
 
@@ -172,9 +198,13 @@ describe("Bulk Create", () => {
 				{ name: "Dup Org", country: "UK" }, // duplicate name in same batch
 			];
 
-			await expectDatrixErrorAsync(async () => {
-				await datrix.createMany("organization", data);
-			}, "ADAPTER_UNIQUE_CONSTRAINT");
+			await expectRefused(
+				datrix,
+				async () => {
+					await datrix.createMany("organization", data);
+				},
+				"ADAPTER_UNIQUE_CONSTRAINT",
+			);
 		});
 
 		it("should fail if value already exists in database", async () => {
@@ -190,9 +220,13 @@ describe("Bulk Create", () => {
 				{ name: "Existing Org", country: "Germany" }, // already exists
 			];
 
-			await expectDatrixErrorAsync(async () => {
-				await datrix.createMany("organization", data);
-			}, "ADAPTER_UNIQUE_CONSTRAINT");
+			await expectRefused(
+				datrix,
+				async () => {
+					await datrix.createMany("organization", data);
+				},
+				"ADAPTER_UNIQUE_CONSTRAINT",
+			);
 		});
 	});
 
@@ -206,22 +240,19 @@ describe("Bulk Create", () => {
 				name: "Bulk Relation Org",
 				country: "USA",
 			});
-
-			const data = [
-				{ name: "Bulk Dept 1", code: "BLKA", organization: org.id },
-				{ name: "Bulk Dept 2", code: "BLKB", organization: org.id },
-				{ name: "Bulk Dept 3", code: "BLKC", organization: org.id },
-			];
+			const data = ["BLKA", "BLKB", "BLKC"].map((code) => ({
+				name: `Dept ${code}`,
+				code,
+				organization: org.id,
+			}));
 
 			const results = await datrix.createMany("department", data, {
 				populate: { organization: true },
 			});
 
-			expect(results).toHaveLength(3);
-			for (const dept of results) {
-				expect(dept.organization).toBeDefined();
-				expect((dept.organization as { id: number }).id).toBe(org.id);
-			}
+			expect(results).toMatchObject(
+				data.map((item) => ({ ...item, organization: { id: org.id } })),
+			);
 		});
 
 		it("should create records with different relation targets", async () => {
@@ -262,7 +293,6 @@ describe("Bulk Create", () => {
 				populate: { organization: true },
 			});
 
-			expect(results[0].organization).toBeDefined();
 			expect((results[0].organization as { id: number }).id).toBe(org.id);
 			expect(results[1].organization).toBeNull();
 		});
@@ -280,7 +310,10 @@ describe("Bulk Create", () => {
 				return datrix.createMany("user", users);
 			});
 
-			expect(result).toHaveLength(100);
+			expect(result).toMatchObject(users);
+			expect(
+				await datrix.count("user", { email: { $like: "user%@test.com" } }),
+			).toBe(100);
 			// Should complete in reasonable time (adjust threshold as needed)
 			console.log(`100 records inserted in ${ms.toFixed(2)}ms`);
 			expect(ms).toBeLessThan(10000); // 10 seconds max
@@ -293,7 +326,8 @@ describe("Bulk Create", () => {
 				return datrix.createMany("category", categories);
 			});
 
-			expect(result).toHaveLength(500);
+			expect(result).toMatchObject(categories);
+			expect(await datrix.count("category")).toBe(500);
 			console.log(`500 records inserted in ${ms.toFixed(2)}ms`);
 			expect(ms).toBeLessThan(30000); // 30 seconds max
 		});
@@ -305,7 +339,8 @@ describe("Bulk Create", () => {
 				return datrix.createMany("tag", tags);
 			});
 
-			expect(result).toHaveLength(200);
+			expect(result).toMatchObject(tags);
+			expect(await datrix.count("tag")).toBe(200);
 			console.log(`200 records inserted in ${ms.toFixed(2)}ms`);
 			expect(ms).toBeLessThan(15000); // 15 seconds max
 		});
@@ -326,14 +361,14 @@ describe("Bulk Create", () => {
 				select: ["id", "name"],
 			});
 
-			for (const record of results) {
-				expect(record).toHaveProperty("id");
-				expect(record).toHaveProperty("name");
-				expect(record).toHaveProperty("createdAt");
-				expect(record).toHaveProperty("updatedAt");
-				expect(record).not.toHaveProperty("country");
-				expect(record).not.toHaveProperty("isActive");
-			}
+			expect(results).toEqual(
+				data.map(({ name }) => ({
+					id: expect.anything(),
+					name,
+					createdAt: expect.any(Date),
+					updatedAt: expect.any(Date),
+				})),
+			);
 		});
 	});
 

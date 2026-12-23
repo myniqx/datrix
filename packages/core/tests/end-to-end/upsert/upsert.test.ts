@@ -14,7 +14,14 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { BasePlugin, Datrix, defineConfig, defineSchema } from "@datrix/core";
 import type { DatrixEntry, PluginContext, QueryContext } from "@datrix/core";
 import fs from "node:fs/promises";
-import { getTestEnv, getTmpDir } from "../setup";
+import {
+	getTestEnv,
+	getTmpDir,
+	anyOrder,
+	expectAutoFields,
+	invalid,
+	expectRefused,
+} from "../setup";
 
 interface UpProduct extends DatrixEntry {
 	sku: string;
@@ -61,7 +68,9 @@ describe("upsert / upsertMany", () => {
 		override async onAfterQuery<T>(result: T, ctx: QueryContext): Promise<T> {
 			pluginCreatedIds.push({
 				action: ctx.action,
-				ids: ctx.createdIds ? [...ctx.createdIds].sort((a, b) => a - b) : undefined,
+				ids: ctx.createdIds
+					? [...ctx.createdIds].sort((a, b) => a - b)
+					: undefined,
 			});
 			return result;
 		}
@@ -179,7 +188,7 @@ describe("upsert / upsertMany", () => {
 				{ conflictOn: ["sku"] },
 			);
 
-			expect(created.id).toBeDefined();
+			expectAutoFields(created);
 			expect(created.sku).toBe("ins-1");
 			expect(created.price).toBe(15);
 			expect(created.stock).toBe(0);
@@ -232,7 +241,10 @@ describe("upsert / upsertMany", () => {
 
 	describe("update columns", () => {
 		it("overwrites only the listed fields on conflict", async () => {
-			await datrix.create("upProduct", product("cols-1", { price: 5, stock: 3 }));
+			await datrix.create(
+				"upProduct",
+				product("cols-1", { price: 5, stock: 3 }),
+			);
 
 			const row = await datrix.upsert<UpProduct>(
 				"upProduct",
@@ -269,12 +281,20 @@ describe("upsert / upsertMany", () => {
 
 	describe("conflict targets", () => {
 		it("supports a composite unique index", async () => {
-			await datrix.upsert("upSlot", { tenant: "a", slug: "home", label: "A" }, {
-				conflictOn: ["tenant", "slug"],
-			});
-			await datrix.upsert("upSlot", { tenant: "b", slug: "home", label: "B" }, {
-				conflictOn: ["slug", "tenant"],
-			});
+			await datrix.upsert(
+				"upSlot",
+				{ tenant: "a", slug: "home", label: "A" },
+				{
+					conflictOn: ["tenant", "slug"],
+				},
+			);
+			await datrix.upsert(
+				"upSlot",
+				{ tenant: "b", slug: "home", label: "B" },
+				{
+					conflictOn: ["slug", "tenant"],
+				},
+			);
 			const updated = await datrix.upsert<UpSlot>(
 				"upSlot",
 				{ tenant: "a", slug: "home", label: "A2" },
@@ -290,19 +310,21 @@ describe("upsert / upsertMany", () => {
 				datrix.upsert("upProduct", product("bad-1"), { conflictOn: ["name"] }),
 			).rejects.toThrow(/unique/);
 			await expect(
-				datrix.upsert("upSlot", { tenant: "a", slug: "x", label: "x" }, {
-					conflictOn: ["slug"],
-				}),
+				datrix.upsert(
+					"upSlot",
+					{ tenant: "a", slug: "x", label: "x" },
+					{
+						conflictOn: ["slug"],
+					},
+				),
 			).rejects.toThrow(/unique/);
 		});
 
 		it("rejects rows without a value for the conflict target", async () => {
 			await expect(
-				datrix.upsertMany(
-					"upSlot",
-					[{ tenant: "a", label: "no slug" }],
-					{ conflictOn: ["tenant", "slug"] },
-				),
+				datrix.upsertMany("upSlot", [{ tenant: "a", label: "no slug" }], {
+					conflictOn: ["tenant", "slug"],
+				}),
 			).rejects.toThrow(/conflictOn/);
 		});
 
@@ -338,25 +360,39 @@ describe("upsert / upsertMany", () => {
 		it("validates rows as creates even when they match an existing row", async () => {
 			await datrix.create("upProduct", product("val-1"));
 
-			await expect(
-				datrix.upsert("upProduct", { sku: "val-1", price: 1 }, {
-					conflictOn: ["sku"],
-				}),
-			).rejects.toThrow();
-			await expect(
-				datrix.upsert("upProduct", product("val-1", { name: "x" }), {
-					conflictOn: ["sku"],
-				}),
-			).rejects.toThrow();
+			await expectRefused(
+				datrix,
+				() =>
+					datrix.upsert(
+						"upProduct",
+						{ sku: "val-1", price: 1 },
+						{
+							conflictOn: ["sku"],
+						},
+					),
+				invalid(["name", "REQUIRED"]),
+			);
+			await expectRefused(
+				datrix,
+				() =>
+					datrix.upsert("upProduct", product("val-1", { name: "x" }), {
+						conflictOn: ["sku"],
+					}),
+				invalid(["name", "MIN_LENGTH"]),
+			);
 		});
 
 		it("sets and overwrites a belongsTo relation", async () => {
 			const c1 = await datrix.create("upCategory", { name: "c1" });
 			const c2 = await datrix.create("upCategory", { name: "c2" });
 
-			await datrix.upsert("upProduct", product("rel-1", { category: c1.id } as never), {
-				conflictOn: ["sku"],
-			});
+			await datrix.upsert(
+				"upProduct",
+				product("rel-1", { category: c1.id } as never),
+				{
+					conflictOn: ["sku"],
+				},
+			);
 			const updated = await datrix.upsert<UpProduct>(
 				"upProduct",
 				product("rel-1", { category: c2.id } as never),
@@ -380,6 +416,7 @@ describe("upsert / upsertMany", () => {
 				{ conflictOn: ["sku"], populate: { tags: true } },
 			);
 
+			expect(anyOrder(rows, "sku")).toEqual(["m2m-1", "m2m-2"]);
 			for (const row of rows) {
 				expect(row.tags!.map((t) => t.id).sort()).toEqual(
 					[t1.id, t2.id].sort(),
@@ -390,7 +427,10 @@ describe("upsert / upsertMany", () => {
 		it("update: [] does not touch relations of matched rows", async () => {
 			const t1 = await datrix.create("upTag", { name: "keep" });
 			const t2 = await datrix.create("upTag", { name: "other" });
-			await datrix.create("upProduct", product("m2m-keep", { tags: [t1.id] } as never));
+			await datrix.create(
+				"upProduct",
+				product("m2m-keep", { tags: [t1.id] } as never),
+			);
 
 			const row = await datrix.upsert<UpProduct>(
 				"upProduct",
@@ -408,7 +448,10 @@ describe("upsert / upsertMany", () => {
 
 			const rows = await datrix.upsertMany<UpProduct>(
 				"upProduct",
-				[product("hook-1", { price: 2 }), product("hook-2", { name: "rename-me" })],
+				[
+					product("hook-1", { price: 2 }),
+					product("hook-2", { name: "rename-me" }),
+				],
 				{ conflictOn: ["sku"] },
 			);
 

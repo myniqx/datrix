@@ -21,8 +21,9 @@ import {
 	setupTables,
 	expectAutoFields,
 	expectValidTimestamps,
+	invalid,
+	expectRefused,
 } from "../setup";
-import { expectDatrixErrorAsync } from "../../test/helpers";
 
 describe("Single Create", () => {
 	let datrix: Datrix;
@@ -110,32 +111,44 @@ describe("Single Create", () => {
 
 	describe("Validation Errors", () => {
 		it("should throw error when required field is missing", async () => {
-			await expectDatrixErrorAsync(async () => {
-				await datrix.create("organization", {
-					country: "USA",
-					// name is required but missing
-				} as Parameters<typeof datrix.create>[1]);
-			}, "VALIDATION_FAILED");
+			await expectRefused(
+				datrix,
+				async () => {
+					await datrix.create("organization", {
+						country: "USA",
+						// name is required but missing
+					} as Parameters<typeof datrix.create>[1]);
+				},
+				invalid(["name", "REQUIRED"]),
+			);
 		});
 
 		it("should throw error when string is too short (minLength)", async () => {
-			await expectDatrixErrorAsync(async () => {
-				await datrix.create("organization", {
-					name: "A", // minLength is 2
-					country: "USA",
-				});
-			}, "VALIDATION_FAILED");
+			await expectRefused(
+				datrix,
+				async () => {
+					await datrix.create("organization", {
+						name: "A", // minLength is 2
+						country: "USA",
+					});
+				},
+				invalid(["name", "MIN_LENGTH"]),
+			);
 		});
 
 		it("should throw error when string is too long (maxLength)", async () => {
 			const longName = "A".repeat(201); // maxLength is 200
 
-			await expectDatrixErrorAsync(async () => {
-				await datrix.create("organization", {
-					name: longName,
-					country: "USA",
-				});
-			}, "VALIDATION_FAILED");
+			await expectRefused(
+				datrix,
+				async () => {
+					await datrix.create("organization", {
+						name: longName,
+						country: "USA",
+					});
+				},
+				invalid(["name", "MAX_LENGTH"]),
+			);
 		});
 
 		it("should throw error when number is below min", async () => {
@@ -145,23 +158,31 @@ describe("Single Create", () => {
 				country: "USA",
 			});
 
-			await expectDatrixErrorAsync(async () => {
-				await datrix.create("department", {
-					name: "Test Dept",
-					code: "TEST",
-					budget: -100, // min is 0
-					organization: org.id,
-				});
-			}, "VALIDATION_FAILED");
+			await expectRefused(
+				datrix,
+				async () => {
+					await datrix.create("department", {
+						name: "Test Dept",
+						code: "TEST",
+						budget: -100, // min is 0
+						organization: org.id,
+					});
+				},
+				invalid(["budget", "MIN_VALUE"]),
+			);
 		});
 
 		it("should throw error when number is above max", async () => {
-			await expectDatrixErrorAsync(async () => {
-				await datrix.create("role", {
-					name: "High Level Role",
-					level: 150, // max is 100
-				});
-			}, "VALIDATION_FAILED");
+			await expectRefused(
+				datrix,
+				async () => {
+					await datrix.create("role", {
+						name: "High Level Role",
+						level: 150, // max is 100
+					});
+				},
+				invalid(["level", "MAX_VALUE"]),
+			);
 		});
 
 		it("should throw error when pattern does not match", async () => {
@@ -170,22 +191,30 @@ describe("Single Create", () => {
 				country: "USA",
 			});
 
-			await expectDatrixErrorAsync(async () => {
-				await datrix.create("department", {
-					name: "Test Dept",
-					code: "lowercase", // pattern requires ^[A-Z]{2,10}$
-					organization: org.id,
-				});
-			}, "VALIDATION_FAILED");
+			await expectRefused(
+				datrix,
+				async () => {
+					await datrix.create("department", {
+						name: "Test Dept",
+						code: "lowercase", // pattern requires ^[A-Z]{2,10}$
+						organization: org.id,
+					});
+				},
+				invalid(["code", "PATTERN"]),
+			);
 		});
 
 		it("should throw error when email pattern is invalid", async () => {
-			await expectDatrixErrorAsync(async () => {
-				await datrix.create("user", {
-					email: "invalid-email", // must match email pattern
-					name: "Test User",
-				});
-			}, "VALIDATION_FAILED");
+			await expectRefused(
+				datrix,
+				async () => {
+					await datrix.create("user", {
+						email: "invalid-email", // must match email pattern
+						name: "Test User",
+					});
+				},
+				invalid(["email", "PATTERN"]),
+			);
 		});
 	});
 
@@ -202,12 +231,16 @@ describe("Single Create", () => {
 			});
 
 			// Try to create duplicate - adapter throws ADAPTER_UNIQUE_CONSTRAINT
-			await expectDatrixErrorAsync(async () => {
-				await datrix.create("organization", {
-					name: "Unique Org", // name is unique
-					country: "UK",
-				});
-			}, "ADAPTER_UNIQUE_CONSTRAINT");
+			await expectRefused(
+				datrix,
+				async () => {
+					await datrix.create("organization", {
+						name: "Unique Org", // name is unique
+						country: "UK",
+					});
+				},
+				"ADAPTER_UNIQUE_CONSTRAINT",
+			);
 		});
 
 		it("should throw error when unique email already exists", async () => {
@@ -216,12 +249,16 @@ describe("Single Create", () => {
 				name: "First User",
 			});
 
-			await expectDatrixErrorAsync(async () => {
-				await datrix.create("user", {
-					email: "unique@test.com", // email is unique
-					name: "Second User",
-				});
-			}, "ADAPTER_UNIQUE_CONSTRAINT");
+			await expectRefused(
+				datrix,
+				async () => {
+					await datrix.create("user", {
+						email: "unique@test.com", // email is unique
+						name: "Second User",
+					});
+				},
+				"ADAPTER_UNIQUE_CONSTRAINT",
+			);
 		});
 	});
 
@@ -230,82 +267,6 @@ describe("Single Create", () => {
 	// ==========================================================================
 
 	describe("BelongsTo Relations", () => {
-		it("should create record with belongsTo relation using existing ID", async () => {
-			const org = await datrix.create("organization", {
-				name: "Relation Test Org",
-				country: "USA",
-			});
-
-			const dept = await datrix.create(
-				"department",
-				{
-					name: "Engineering",
-					code: "ENGR",
-					organization: org.id,
-				},
-				{ populate: { organization: true } },
-			);
-
-			expect(dept).toHaveProperty("id");
-			expect(dept.name).toBe("Engineering");
-			// Check relation via populated object
-			expect(dept.organization).toBeDefined();
-			expect((dept.organization as { id: number }).id).toBe(org.id);
-		});
-
-		it("should create record with multiple belongsTo relations", async () => {
-			const org = await datrix.create("organization", {
-				name: "Multi Relation Org",
-				country: "USA",
-			});
-
-			const dept = await datrix.create("department", {
-				name: "Multi Dept",
-				code: "MULTI",
-				organization: org.id,
-			});
-
-			const user = await datrix.create(
-				"user",
-				{
-					email: "multi@test.com",
-					name: "Multi User",
-					organization: org.id,
-					department: dept.id,
-				},
-				{ populate: { organization: true, department: true } },
-			);
-
-			// Check relations via populated objects
-			expect(user.organization).toBeDefined();
-			expect((user.organization as { id: number }).id).toBe(org.id);
-			expect(user.department).toBeDefined();
-			expect((user.department as { id: number }).id).toBe(dept.id);
-		});
-
-		it("should create record with self-referencing relation", async () => {
-			// Parent category
-			const parent = await datrix.create("category", {
-				name: "Parent Category",
-				slug: "parent-cat",
-			});
-
-			// Child category
-			const child = await datrix.create(
-				"category",
-				{
-					name: "Child Category",
-					slug: "child-cat",
-					parent: parent.id,
-				},
-				{ populate: { parent: true } },
-			);
-
-			// Check self-reference via populated object
-			expect(child.parent).toBeDefined();
-			expect((child.parent as { id: number }).id).toBe(parent.id);
-		});
-
 		it("should allow null for optional belongsTo relation", async () => {
 			const user = await datrix.create(
 				"user",
@@ -331,24 +292,17 @@ describe("Single Create", () => {
 		it("should return only selected fields", async () => {
 			const result = await datrix.create(
 				"organization",
-				{
-					name: "Select Test Org",
-					country: "USA",
-					isActive: true,
-				},
-				{
-					select: ["id", "name"],
-				},
+				{ name: "Select Test Org", country: "USA", isActive: true },
+				{ select: ["id", "name"] },
 			);
 
-			expect(result).toHaveProperty("id");
-			expect(result).toHaveProperty("name");
 			// createdAt, updatedAt are always included (reserved fields)
-			expect(result).toHaveProperty("createdAt");
-			expect(result).toHaveProperty("updatedAt");
-			// Other fields should not be present
-			expect(result).not.toHaveProperty("country");
-			expect(result).not.toHaveProperty("isActive");
+			expect(result).toEqual({
+				id: expect.anything(),
+				name: "Select Test Org",
+				createdAt: expect.any(Date),
+				updatedAt: expect.any(Date),
+			});
 		});
 	});
 

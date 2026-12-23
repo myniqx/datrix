@@ -279,6 +279,84 @@ export function generateTags(count: number): Array<{
 // ============================================================================
 
 /**
+ * One field of every record, in the order of the result. For results with
+ * `orderBy`: a missing, additional or misplaced record fails.
+ */
+export function inOrder(records: readonly object[], field = "name"): unknown[] {
+	return records.map((record) => (record as Record<string, unknown>)[field]);
+}
+
+/**
+ * One field of every record, sorted. For results without `orderBy`, which have
+ * no defined order.
+ */
+export function anyOrder(
+	records: readonly object[],
+	field = "name",
+): unknown[] {
+	return inOrder(records, field).sort((a, b) =>
+		typeof a === "number" && typeof b === "number"
+			? a - b
+			: String(a) < String(b)
+				? -1
+				: 1,
+	);
+}
+
+/**
+ * The error for data that breaks the rules of a schema, with exactly these
+ * problems as [field, code]
+ */
+export function invalid(...problems: [field: string, code: string][]) {
+	return {
+		code: "VALIDATION_FAILED",
+		errors: problems.map(([field, code]) =>
+			expect.objectContaining({ field, code }),
+		),
+	};
+}
+
+/** Every record of every table, junction tables and foreign keys included */
+export async function allRecords(
+	datrix: Datrix,
+): Promise<Record<string, string[]>> {
+	const tables: Record<string, string[]> = {};
+	for (const schema of datrix.getAllSchemas()) {
+		const rows = await datrix.raw.findMany(schema.name, {
+			select: Object.keys(schema.fields).filter(
+				(name) => schema.fields[name]!.type !== "relation",
+			),
+		});
+		tables[schema.name] = rows
+			// A refused insert may use up an id
+			.filter((row) => !String(row["key"]).startsWith("_counter_"))
+			.map((row) =>
+				JSON.stringify(
+					Object.entries(row).sort(([a], [b]) => (a < b ? -1 : 1)),
+				),
+			)
+			.sort();
+	}
+	return tables;
+}
+
+/**
+ * Assert that an operation fails with this error (or error code) and leaves
+ * every table as it was
+ */
+export async function expectRefused(
+	datrix: Datrix,
+	operation: () => Promise<unknown>,
+	error: string | object,
+): Promise<void> {
+	const before = await allRecords(datrix);
+	await expect(operation()).rejects.toMatchObject(
+		typeof error === "string" ? { code: error } : error,
+	);
+	expect(await allRecords(datrix)).toEqual(before);
+}
+
+/**
  * Assert that object has all specified fields
  */
 export function expectToHaveFields<T extends DatrixEntry>(

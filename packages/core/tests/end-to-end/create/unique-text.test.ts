@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { defineConfig, defineSchema } from "@datrix/core";
 import type { Datrix } from "@datrix/core";
 import fs from "node:fs/promises";
-import { getTestEnv, getTmpDir, setupTables } from "../setup";
+import { getTestEnv, getTmpDir, setupTables, expectRefused } from "../setup";
 
 const VALUES = ["Ann", "ann", "ANN", "Änn", "änn", "Ann "];
 
@@ -57,15 +57,17 @@ describe("Unique text", () => {
 		expect(await datrix.count("account")).toBe(VALUES.length);
 		expect(await datrix.count("slot")).toBe(VALUES.length);
 		for (const value of VALUES) {
-			await expect(
-				datrix.create("account", { login: value } as never),
-			).rejects.toThrow();
-			await expect(
-				datrix.create("account", { login: "new", nick: value } as never),
-			).rejects.toThrow();
-			await expect(
-				datrix.create("slot", { tenant: "a", slug: value } as never),
-			).rejects.toThrow();
+			for (const [model, data] of [
+				["account", { login: value }],
+				["account", { login: "new", nick: value }],
+				["slot", { tenant: "a", slug: value }],
+			] as const) {
+				await expectRefused(
+					datrix,
+					() => datrix.create(model, data as never),
+					"ADAPTER_UNIQUE_CONSTRAINT",
+				);
+			}
 		}
 	});
 
@@ -75,9 +77,11 @@ describe("Unique text", () => {
 			await datrix.update("account", id, { login } as never);
 			expect(await datrix.findById("account", id)).toMatchObject({ login });
 		}
-		await expect(
-			datrix.update("account", id, { login: "ann" } as never),
-		).rejects.toThrow();
+		await expectRefused(
+			datrix,
+			() => datrix.update("account", id, { login: "ann" } as never),
+			"ADAPTER_UNIQUE_CONSTRAINT",
+		);
 		await datrix.delete("account", id);
 
 		const slot = await datrix.create("slot", {
@@ -85,9 +89,11 @@ describe("Unique text", () => {
 			slug: "tmp",
 		} as never);
 		await datrix.update("slot", slot.id, { slug: "aNN" } as never);
-		await expect(
-			datrix.update("slot", slot.id, { slug: "ann" } as never),
-		).rejects.toThrow();
+		await expectRefused(
+			datrix,
+			() => datrix.update("slot", slot.id, { slug: "ann" } as never),
+			"ADAPTER_UNIQUE_CONSTRAINT",
+		);
 		await datrix.delete("slot", slot.id);
 	});
 

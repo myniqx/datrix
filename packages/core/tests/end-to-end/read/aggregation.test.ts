@@ -34,14 +34,54 @@ describe("Aggregation (groupBy / having / distinct)", () => {
 
 		// 5 active, 3 inactive — enough to distinguish "grouped" from "plain total"
 		await datrix.createMany("user", [
-			{ email: "agg-1@test.com", name: "Agg Active 1", age: 20, isActive: true },
-			{ email: "agg-2@test.com", name: "Agg Active 2", age: 25, isActive: true },
-			{ email: "agg-3@test.com", name: "Agg Active 3", age: 30, isActive: true },
-			{ email: "agg-4@test.com", name: "Agg Active 4", age: 35, isActive: true },
-			{ email: "agg-5@test.com", name: "Agg Active 5", age: 40, isActive: true },
-			{ email: "agg-6@test.com", name: "Agg Inactive 1", age: 45, isActive: false },
-			{ email: "agg-7@test.com", name: "Agg Inactive 2", age: 50, isActive: false },
-			{ email: "agg-8@test.com", name: "Agg Inactive 3", age: 55, isActive: false },
+			{
+				email: "agg-1@test.com",
+				name: "Agg Active 1",
+				age: 20,
+				isActive: true,
+			},
+			{
+				email: "agg-2@test.com",
+				name: "Agg Active 2",
+				age: 25,
+				isActive: true,
+			},
+			{
+				email: "agg-3@test.com",
+				name: "Agg Active 3",
+				age: 30,
+				isActive: true,
+			},
+			{
+				email: "agg-4@test.com",
+				name: "Agg Active 4",
+				age: 35,
+				isActive: true,
+			},
+			{
+				email: "agg-5@test.com",
+				name: "Agg Active 5",
+				age: 40,
+				isActive: true,
+			},
+			{
+				email: "agg-6@test.com",
+				name: "Agg Inactive 1",
+				age: 45,
+				isActive: false,
+			},
+			{
+				email: "agg-7@test.com",
+				name: "Agg Inactive 2",
+				age: 50,
+				isActive: false,
+			},
+			{
+				email: "agg-8@test.com",
+				name: "Agg Inactive 3",
+				age: 55,
+				isActive: false,
+			},
 		]);
 	});
 
@@ -71,7 +111,7 @@ describe("Aggregation (groupBy / having / distinct)", () => {
 					select: ["isActive", "name"],
 					groupBy: ["isActive"],
 				}),
-			).rejects.toThrow();
+			).rejects.toMatchObject({ code: "INVALID_FIELD" });
 		});
 
 		it("throws on a groupBy field that does not exist in the schema", async () => {
@@ -80,7 +120,7 @@ describe("Aggregation (groupBy / having / distinct)", () => {
 					select: ["noSuchField"] as never,
 					groupBy: ["noSuchField"] as never,
 				}),
-			).rejects.toThrow();
+			).rejects.toMatchObject({ code: "INVALID_FIELD" });
 		});
 
 		it("throws when groupBy is given without select (wildcard select can't be a groupBy subset)", async () => {
@@ -89,7 +129,7 @@ describe("Aggregation (groupBy / having / distinct)", () => {
 					where: { email: { $startsWith: "agg-" } },
 					groupBy: ["isActive"],
 				}),
-			).rejects.toThrow();
+			).rejects.toMatchObject({ code: "INVALID_FIELD" });
 		});
 
 		it("narrows to a single group when where filters on the grouped field itself", async () => {
@@ -139,9 +179,8 @@ describe("Aggregation (groupBy / having / distinct)", () => {
 					groupBy: ["isActive"],
 					having: { age: { $gt: 30 } } as never,
 				}),
-			).rejects.toThrow();
+			).rejects.toMatchObject({ code: "INVALID_FIELD" });
 		});
-
 	});
 
 	describe("countMany", () => {
@@ -186,7 +225,7 @@ describe("Aggregation (groupBy / having / distinct)", () => {
 					groupBy: ["isActive"],
 					having: { age: { $gt: 30 } } as never,
 				}),
-			).rejects.toThrow();
+			).rejects.toMatchObject({ code: "INVALID_FIELD" });
 		});
 
 		// countMany without a groupBy is meaningless — it's just `count` — so
@@ -202,7 +241,7 @@ describe("Aggregation (groupBy / having / distinct)", () => {
 					where: { email: { $startsWith: "agg-" } },
 					groupBy: undefined as unknown as string[],
 				}),
-			).rejects.toThrow();
+			).rejects.toMatchObject({ code: "INVALID_VALUE" });
 		});
 	});
 
@@ -229,7 +268,7 @@ describe("Aggregation (groupBy / having / distinct)", () => {
 					where: { email: { $startsWith: "agg-" } },
 					distinct: true,
 				}),
-			).rejects.toThrow();
+			).rejects.toMatchObject({ code: "INVALID_VALUE" });
 		});
 
 		// countMany has no `distinct` option — groupBy already IS "distinct

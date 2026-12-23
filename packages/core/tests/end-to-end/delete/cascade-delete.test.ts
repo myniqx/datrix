@@ -4,16 +4,22 @@
  * Tests for delete behavior with relations
  *
  * Covers:
- * - ManyToMany junction cleanup
- * - BelongsTo orphan handling
  * - Delete with nested where
  * - Bulk delete with relations
+ *
+ * For links and foreign keys see relation-write-matrix.test.ts.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { Datrix } from "@datrix/core";
 import fs from "node:fs/promises";
-import { createTestConfig, getTmpDir, setupTables } from "../setup";
+import {
+	createTestConfig,
+	getTmpDir,
+	setupTables,
+	anyOrder,
+	allRecords,
+} from "../setup";
 
 describe("Cascade Delete", () => {
 	let datrix: Datrix;
@@ -37,175 +43,9 @@ describe("Cascade Delete", () => {
 	// ManyToMany Junction Cleanup
 	// ==========================================================================
 
-	describe("ManyToMany Junction Cleanup", () => {
-		it("should clean junction when deleting record with manyToMany", async () => {
-			// Create roles
-			const roles = await datrix.createMany("role", [
-				{ name: "Junction Clean Role 1", level: 10 },
-				{ name: "Junction Clean Role 2", level: 20 },
-			]);
-
-			// Create user with roles
-			const user = await datrix.create("user", {
-				email: "junction-clean@test.com",
-				name: "Junction Clean User",
-				roles: { connect: roles.map((r) => r.id) },
-			});
-
-			// Verify junction entries exist
-			const userWithRoles = await datrix.findById("user", user.id, {
-				populate: { roles: true },
-			});
-			expect((userWithRoles!.roles as unknown[]).length).toBe(2);
-
-			// Delete user
-			await datrix.delete("user", user.id);
-
-			// Roles should still exist
-			for (const role of roles) {
-				const existingRole = await datrix.findById("role", role.id);
-				expect(existingRole).not.toBeNull();
-			}
-		});
-
-		it("should clean junction from other side", async () => {
-			// Create tags
-			const tag = await datrix.create("tag", {
-				name: "Junction Other Side",
-				color: "#ABCDEF",
-			});
-
-			// Create posts with this tag
-			const category = await datrix.create("category", {
-				name: "Junction Post Cat",
-				slug: "junction-post-cat",
-			});
-			const author = await datrix.create("user", {
-				email: "junction-other@test.com",
-				name: "Junction Other Author",
-			});
-
-			const posts = await datrix.createMany("post", [
-				{
-					title: "Junction Post 1",
-					content: "Content 1",
-					slug: "junction-post-1",
-					author: author.id,
-					category: category.id,
-					tags: { connect: [tag.id] },
-				},
-				{
-					title: "Junction Post 2",
-					content: "Content 2",
-					slug: "junction-post-2",
-					author: author.id,
-					category: category.id,
-					tags: { connect: [tag.id] },
-				},
-			]);
-
-			// Delete tag
-			await datrix.delete("tag", tag.id);
-
-			// Posts should still exist but without the tag
-			for (const post of posts) {
-				const existingPost = await datrix.findById("post", post.id, {
-					populate: { tags: true },
-				});
-				expect(existingPost).not.toBeNull();
-				expect((existingPost!.tags as unknown[]).length).toBe(0);
-			}
-		});
-
-		it("should handle deleting record with multiple manyToMany relations", async () => {
-			// Create tags
-			const tags = await datrix.createMany("tag", [
-				{ name: "Multi M2M Tag 1", color: "#111111" },
-				{ name: "Multi M2M Tag 2", color: "#222222" },
-			]);
-
-			// Create category, author
-			const category = await datrix.create("category", {
-				name: "Multi M2M Cat",
-				slug: "multi-m2m-cat",
-			});
-			const author = await datrix.create("user", {
-				email: "multi-m2m@test.com",
-				name: "Multi M2M Author",
-			});
-
-			// Create post with tags
-			const post = await datrix.create("post", {
-				title: "Multi M2M Post",
-				content: "Content",
-				slug: "multi-m2m-post",
-				author: author.id,
-				category: category.id,
-				tags: { connect: tags.map((t) => t.id) },
-			});
-
-			// Delete post
-			await datrix.delete("post", post.id);
-
-			// Tags should still exist
-			for (const tag of tags) {
-				const existingTag = await datrix.findById("tag", tag.id);
-				expect(existingTag).not.toBeNull();
-			}
-
-			// Category should still exist
-			const existingCat = await datrix.findById("category", category.id);
-			expect(existingCat).not.toBeNull();
-		});
-	});
-
 	// ==========================================================================
 	// BelongsTo Orphan Behavior
 	// ==========================================================================
-
-	describe("BelongsTo Orphan Handling", () => {
-		it("should allow deleting parent (orphan children)", async () => {
-			// Note: This depends on your cascade settings
-			// Default behavior with JSON adapter: no FK constraints
-			const org = await datrix.create("organization", {
-				name: "Orphan Org",
-				country: "USA",
-			});
-
-			await datrix.create("department", {
-				name: "Orphan Dept",
-				code: "ORPH",
-				organization: org.id,
-			});
-
-			// Delete org - should succeed (no cascade enforcement in JSON)
-			const deleted = await datrix.delete("organization", org.id);
-			expect(deleted.id).toBe(org.id);
-
-			// Dept still exists but with orphan reference
-			// (In SQL DBs with FK, this would fail or cascade)
-		});
-
-		it("should delete child without affecting parent", async () => {
-			const org = await datrix.create("organization", {
-				name: "Parent Stays Org",
-				country: "UK",
-			});
-
-			const dept = await datrix.create("department", {
-				name: "Child Goes Dept",
-				code: "CHGO",
-				organization: org.id,
-			});
-
-			// Delete child
-			await datrix.delete("department", dept.id);
-
-			// Parent should still exist
-			const existingOrg = await datrix.findById("organization", org.id);
-			expect(existingOrg).not.toBeNull();
-		});
-	});
 
 	// ==========================================================================
 	// Delete with Nested Where
@@ -256,7 +96,7 @@ describe("Cascade Delete", () => {
 			const remaining = await datrix.findMany("user", {
 				where: { organization: { id: activeOrg.id } },
 			});
-			expect(remaining).toHaveLength(2);
+			expect(anyOrder(remaining)).toEqual(["Active 1", "Active 2"]);
 		});
 
 		it("should delete by deep nested where", async () => {
@@ -284,7 +124,10 @@ describe("Cascade Delete", () => {
 				},
 			});
 
-			expect(deleted).toHaveLength(2);
+			expect(anyOrder(deleted)).toEqual(["Deep User 1", "Deep User 2"]);
+			expect(
+				await datrix.count("user", { name: { $like: "Deep User%" } }),
+			).toBe(0);
 		});
 	});
 
@@ -293,44 +136,6 @@ describe("Cascade Delete", () => {
 	// ==========================================================================
 
 	describe("Bulk Delete Scenarios", () => {
-		it("should delete multiple records with manyToMany", async () => {
-			// Create roles
-			const sharedRole = await datrix.create("role", {
-				name: "Shared Bulk Role",
-				level: 30,
-			});
-
-			// Create users sharing the role
-			const users = await datrix.createMany("user", [
-				{
-					email: "bulk-m2m-1@test.com",
-					name: "Bulk M2M 1",
-					roles: { connect: [sharedRole.id] },
-				},
-				{
-					email: "bulk-m2m-2@test.com",
-					name: "Bulk M2M 2",
-					roles: { connect: [sharedRole.id] },
-				},
-				{
-					email: "bulk-m2m-3@test.com",
-					name: "Bulk M2M 3",
-					roles: { connect: [sharedRole.id] },
-				},
-			]);
-
-			// Delete all users with this role
-			const deleted = await datrix.deleteMany("user", {
-				email: { $like: "bulk-m2m-%@test.com" },
-			});
-
-			expect(deleted).toHaveLength(3);
-
-			// Role should still exist
-			const existingRole = await datrix.findById("role", sharedRole.id);
-			expect(existingRole).not.toBeNull();
-		});
-
 		it("should delete posts and clean all tag junctions", async () => {
 			// Create shared resources
 			const category = await datrix.create("category", {
@@ -367,16 +172,23 @@ describe("Cascade Delete", () => {
 				tags: { connect: [tags[0].id] },
 			});
 
+			const before = await allRecords(datrix);
+			const filled = Object.keys(before).filter((name) => before[name]!.length);
+
 			// Delete all unpublished posts
 			const deleted = await datrix.deleteMany("post", { isPublished: false });
+			expect(anyOrder(deleted, "slug")).toEqual(["bulk-del-1", "bulk-del-2"]);
 
-			expect(deleted.length).toBeGreaterThanOrEqual(2);
-
-			// Tags should still exist
-			for (const tag of tags) {
-				const existingTag = await datrix.findById("tag", tag.id);
-				expect(existingTag).not.toBeNull();
-			}
+			// Only the posts and their links to tags are gone
+			const after = await allRecords(datrix);
+			const links = datrix
+				.getAllSchemas()
+				.filter((schema) => schema._isJunctionTable)
+				.map((schema) => schema.name)
+				.filter((name) => filled.includes(name));
+			expect(links).toHaveLength(1);
+			expect(before[links[0]!]).toHaveLength(3);
+			expect(after).toEqual({ ...before, post: [], [links[0]!]: [] });
 		});
 	});
 
@@ -385,26 +197,25 @@ describe("Cascade Delete", () => {
 	// ==========================================================================
 
 	describe("Self-Referencing Delete", () => {
-		it("should delete parent category (children become orphan)", async () => {
+		it("should delete parent category and keep its children", async () => {
 			const parent = await datrix.create("category", {
 				name: "SR Delete Parent",
 				slug: "sr-delete-parent",
 			});
-
 			const child = await datrix.create("category", {
 				name: "SR Delete Child",
 				slug: "sr-delete-child",
 				parent: parent.id,
 			});
 
-			// Delete parent
 			await datrix.delete("category", parent.id);
 
-			// Child should still exist
-			const existingChild = await datrix.findById("category", child.id);
-			expect(existingChild).not.toBeNull();
-
-			// Child's parent reference is now orphan (points to non-existent)
+			expect(await datrix.findById("category", parent.id)).toBeNull();
+			expect(
+				await datrix.findById("category", child.id, {
+					populate: { parent: true },
+				}),
+			).toMatchObject({ slug: "sr-delete-child", parent: null });
 		});
 
 		it("should delete child without affecting parent", async () => {
@@ -412,19 +223,16 @@ describe("Cascade Delete", () => {
 				name: "SR Keep Parent",
 				slug: "sr-keep-parent",
 			});
-
 			const child = await datrix.create("category", {
 				name: "SR Delete Child 2",
 				slug: "sr-delete-child-2",
 				parent: parent.id,
 			});
 
-			// Delete child
 			await datrix.delete("category", child.id);
 
-			// Parent should still exist
-			const existingParent = await datrix.findById("category", parent.id);
-			expect(existingParent).not.toBeNull();
+			expect(await datrix.findById("category", child.id)).toBeNull();
+			expect(await datrix.findById("category", parent.id)).toEqual(parent);
 		});
 
 		it("should delete by parent filter", async () => {
@@ -443,7 +251,7 @@ describe("Cascade Delete", () => {
 				parent: { id: parent.id },
 			});
 
-			expect(deleted).toHaveLength(2);
+			expect(anyOrder(deleted)).toEqual(["Filter Child 1", "Filter Child 2"]);
 
 			// Parent should still exist
 			const existingParent = await datrix.findById("category", parent.id);
@@ -504,10 +312,14 @@ describe("Cascade Delete", () => {
 				],
 			});
 
-			expect(deleted).toHaveLength(2);
-			const names = deleted.map((u) => u.name);
-			expect(names).toContain("Complex A");
-			expect(names).toContain("Complex B");
+			expect(anyOrder(deleted)).toEqual(["Complex A", "Complex B"]);
+			expect(
+				anyOrder(
+					await datrix.findMany("user", {
+						where: { name: { $like: "Complex%" } },
+					}),
+				),
+			).toEqual(["Complex C"]);
 		});
 	});
 });

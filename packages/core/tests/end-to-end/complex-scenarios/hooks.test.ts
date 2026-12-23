@@ -131,7 +131,7 @@ describe("Lifecycle Hooks", () => {
 				// Should throw because validated data becomes undefined/null
 				await expect(
 					datrix.create("hookItem", { name: "test", value: "x" }),
-				).rejects.toThrow();
+				).rejects.toMatchObject({ code: "HOOK_INVALID_RETURN" });
 
 				await fs.rm(tmpDir, { recursive: true, force: true });
 			});
@@ -259,7 +259,7 @@ describe("Lifecycle Hooks", () => {
 
 				await expect(
 					datrix.update("hookItem", item.id, { value: "new" }),
-				).rejects.toThrow();
+				).rejects.toMatchObject({ code: "HOOK_INVALID_RETURN" });
 
 				await fs.rm(tmpDir, { recursive: true, force: true });
 			});
@@ -361,7 +361,9 @@ describe("Lifecycle Hooks", () => {
 				const datrix = await createIsolatedDatrix(tmpDir, schema);
 				const item = await datrix.create("hookItem", { name: "d", value: "v" });
 
-				await expect(datrix.delete("hookItem", item.id)).rejects.toThrow();
+				await expect(datrix.delete("hookItem", item.id)).rejects.toMatchObject({
+					code: "HOOK_INVALID_RETURN",
+				});
 
 				await fs.rm(tmpDir, { recursive: true, force: true });
 			});
@@ -470,7 +472,9 @@ describe("Lifecycle Hooks", () => {
 				const datrix = await createIsolatedDatrix(tmpDir, schema);
 				await datrix.create("hookItem", { name: "x", value: "v" });
 
-				await expect(datrix.findMany("hookItem")).rejects.toThrow();
+				await expect(datrix.findMany("hookItem")).rejects.toMatchObject({
+					code: "HOOK_INVALID_RETURN",
+				});
 				await fs.rm(tmpDir, { recursive: true, force: true });
 			});
 
