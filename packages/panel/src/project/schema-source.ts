@@ -214,14 +214,15 @@ const fields: Read = (value, path) => {
 	const result: Record<string, unknown> = {};
 	value.forEach((item: unknown, index) => {
 		const { name, ...definition } = (item ?? {}) as Record<string, unknown>;
-		if (typeof name !== "string") {
-			return invalid(`${path}[${index}]`, "has no name");
+		const itemPath = `${path}[${index}]`;
+		if (typeof name !== "string" || name === "") {
+			return invalid(`${itemPath}.name`, "is missing");
 		}
-		checkName(name, name);
+		checkName(name, `${itemPath}.name`);
 		if (Object.hasOwn(result, name)) {
-			invalid(name, "there is another field with this name");
+			invalid(`${itemPath}.name`, "there is another field with this name");
 		}
-		result[name] = field(definition, name);
+		result[name] = field(definition, itemPath);
 	});
 	return result;
 };
@@ -269,6 +270,15 @@ export function readSchema(description: unknown): SchemaDefinition {
 const tableOf = (schema: SchemaDefinition): string =>
 	(schema.tableName ?? schema.name).toLowerCase();
 
+/** `fields[2]`, because the name of a field can be the one of an option */
+function pathOfField(
+	schema: SchemaDefinition,
+	name: string | undefined,
+): string | undefined {
+	const index = Object.keys(schema.fields).indexOf(name ?? "");
+	return index < 0 ? undefined : `fields[${index}]`;
+}
+
 /** Lets core check the schema together with all that exist */
 export function validateSchema(datrix: Datrix, schema: SchemaDefinition): void {
 	const { name } = schema;
@@ -291,13 +301,28 @@ export function validateSchema(datrix: Datrix, schema: SchemaDefinition): void {
 		registry.register(defineSchema<SchemaDefinition>(schema));
 		registry.finalizeRegistry();
 	} catch (error) {
-		const { message, code, details } = error as Error & {
+		const { message, code, schemaName, details } = error as Error & {
 			code?: string;
+			schemaName?: string;
 			details?: unknown;
 		};
-		const list = Array.isArray(details)
-			? (details as SchemaValidationError[])
-			: [{ message, code: code ?? "INVALID_SCHEMA" }];
+		const own = schemaName === undefined || schemaName === name;
+		const list = (
+			Array.isArray(details)
+				? (details as SchemaValidationError[])
+				: [
+						{
+							field: (details as { field?: string } | undefined)?.field,
+							message,
+							code: code ?? "INVALID_SCHEMA",
+						},
+					]
+		).map(({ field, ...problem }) => {
+			// `display.label` is a path already. Other schemas are not in the form.
+			const path =
+				code === "INVALID_DISPLAY" ? field : pathOfField(schema, field);
+			return own && path !== undefined ? { field: path, ...problem } : problem;
+		});
 		throw new PanelError(
 			Array.isArray(details) && code !== "INVALID_DISPLAY"
 				? `${message}: ${list.map((item) => item.message).join("; ")}`
@@ -343,15 +368,23 @@ export function validateSchema(datrix: Datrix, schema: SchemaDefinition): void {
 		}
 	}
 	for (const [fieldName, definition] of Object.entries(schema.fields)) {
-		checkDefault(fieldName, definition);
+		checkDefault(
+			fieldName,
+			definition,
+			`${pathOfField(schema, fieldName)}.default`,
+		);
 	}
 }
 
-function checkDefault(name: string, definition: FieldDefinition): void {
+function checkDefault(
+	name: string,
+	definition: FieldDefinition,
+	path: string,
+): void {
 	if (definition.default === undefined) return;
 	const result = validateField(definition.default, definition, name);
 	if (!result.success) {
-		invalid(name, `the default does not fit: ${result.error[0]?.message}`);
+		invalid(path, `does not fit the field: ${result.error[0]?.message}`);
 	}
 }
 

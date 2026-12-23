@@ -20,7 +20,7 @@ datrix panel --no-open     # print the link, don't open the browser
 
 The panel uses the database of your config, also when that is a remote one. The adapter, host and database name are always visible in the top bar.
 
-The config is read once at startup. Restart the panel after changing a schema.
+The config is read at startup. Restart the panel after changing a schema by hand; after [creating one in the panel](#new-schema) it is loaded again by itself.
 
 ---
 
@@ -45,6 +45,33 @@ Records are written with `datrix.create`, `update` and `delete`:
 ### Secret fields
 
 Fields with [`sensitive: true`](/docs/core/schema#sensitive-fields) are masked. They can be written, but not read, filtered or sorted by. The API plugin marks its password fields itself.
+
+---
+
+## New schema
+
+**New schema** in the menu writes a schema file into your project.
+
+1. **Describe it.** Name, fields with the options of their type, relations to existing models, indexes and [`display`](/docs/core/schema#display). Defaults are fixed values. Hooks, permissions, functions and custom validators are written in the file afterwards.
+2. **Check the preview.** It shows the code, the path of the file and the change of your list of schemas. Problems are shown at the field they belong to. Nothing is written before you choose **Create schema**.
+3. **The schema is added to the config** and the config is loaded again. The link stays the same. If the config fails to load, its error is shown and the panel goes on with the previous one until you try again.
+4. **The types** are generated again, unless you turn that off. If there is no file from [`datrix generate types`](/docs/cli) yet, or more than one, you are asked for the path.
+5. **Migrate** opens with the new table. It is created when you apply the changes, also with `migration.auto: true`.
+
+Restart your application if it is running, it still uses the old config.
+
+**The list of schemas** is changed for you when it is a plain array of names: in the config, or in a file the config imports.
+
+```typescript
+export default defineConfig(() => ({
+	adapter,
+	schemas: [userSchema, postSchema],
+}))
+```
+
+In other projects the panel creates the file and shows the lines to add. Add them and choose **I added it**.
+
+Existing files are never overwritten. Existing schemas cannot be edited in the panel.
 
 ---
 

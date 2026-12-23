@@ -461,7 +461,7 @@ export interface NewSchema {
 }
 
 export interface SchemaProblem {
-	/** Path such as `title`, `title.default`, `name` or `indexes[0].fields` */
+	/** Path such as `name`, `fields[2].default` or `indexes[0].fields` */
 	readonly field?: string;
 	readonly message: string;
 	readonly code: string;

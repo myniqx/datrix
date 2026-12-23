@@ -30,6 +30,7 @@ import { Skeleton } from "../components/ui/skeleton";
 import { callAction, DatrixRpcError } from "../lib/client";
 import { cn } from "../lib/cn";
 import { schemasQuery } from "../lib/queries";
+import { findSchema } from "../lib/schema";
 import {
 	dataEffect,
 	isOutdatedPlan,
@@ -332,8 +333,16 @@ function Plan({
 	);
 }
 
-export function MigratePage() {
+export function MigratePage({
+	created: createdName,
+}: {
+	/** Name of a schema that was just created */
+	created: string | undefined;
+}) {
 	const client = useQueryClient();
+	const { data: schemas } = useSuspenseQuery(schemasQuery);
+	const created =
+		createdName === undefined ? undefined : findSchema(schemas, createdName);
 	const query = useQuery(planQuery);
 	const [outcome, setOutcome] = React.useState<MigrationOutcome>();
 	const [notice, setNotice] = React.useState<string>();
@@ -424,6 +433,19 @@ export function MigratePage() {
 				}
 			/>
 			<div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+				{created && (
+					<Alert variant="success" data-testid="created">
+						<CircleCheck />
+						<AlertTitle>The schema {created.name} is in your config</AlertTitle>
+						<AlertDescription>
+							{plan?.pending &&
+								!outcome &&
+								"Check and apply the changes below to create its table. "}
+							If your application is running, restart it: it still uses the old
+							config.
+						</AlertDescription>
+					</Alert>
+				)}
 				{notice !== undefined && (
 					<Alert variant="warning" data-testid="notice">
 						<TriangleAlert />

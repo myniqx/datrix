@@ -26,11 +26,12 @@ It connects to the database your config points at, also when that is a remote on
 | Page | What it does |
 |---|---|
 | Schemas | List with filters, sorting and paging; create, edit and delete records; choose related records with a search |
+| New schema | Writes a schema file, adds it to the config, generates the types and opens the migration of the new table |
 | System | Tables of plugins, relations and Datrix itself. Read-only |
 | Migrate | Shows what has to change in the database, asks what Datrix cannot decide, applies it and reports the result of every step |
 | Doctor | Same checks and repairs as `datrix doctor` |
 
-The config is read once at startup. Restart the panel after changing a schema.
+The config is read at startup. Restart the panel after changing a schema by hand.
 
 ## Names and images
 

@@ -14,6 +14,7 @@ import { infoQuery, schemasQuery } from "./lib/queries";
 import { parseSearch } from "./lib/view";
 import { DoctorPage } from "./pages/doctor";
 import { MigratePage } from "./pages/migrate";
+import { NewSchemaPage } from "./pages/new-schema";
 import { NotFound } from "./pages/not-found";
 import { OverviewPage } from "./pages/overview";
 import { EditRecordPage, NewRecordPage } from "./pages/record-form";
@@ -66,7 +67,18 @@ const overviewRoute = createRoute({
 const migrateRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/migrate",
-	component: MigratePage,
+	/** The schema that was just created */
+	validateSearch: (search): { created?: string } =>
+		typeof search["created"] === "string" ? { created: search["created"] } : {},
+	component: function MigrateRoute() {
+		return <MigratePage created={migrateRoute.useSearch().created} />;
+	},
+});
+
+const newSchemaRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/new-schema",
+	component: NewSchemaPage,
 });
 
 const doctorRoute = createRoute({
@@ -135,6 +147,7 @@ export function createAppRouter(queryClient: QueryClient) {
 		routeTree: rootRoute.addChildren([
 			overviewRoute,
 			migrateRoute,
+			newSchemaRoute,
 			doctorRoute,
 			recordsRoute,
 			structureRoute,

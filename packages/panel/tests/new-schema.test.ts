@@ -333,6 +333,44 @@ describe("the code of a schema", () => {
 		);
 	});
 
+	it.each<[string, Record<string, unknown>, string]>([
+		["a reserved name", { name: "id", type: "string" }, "fields[1]"],
+		["a name used twice", { name: "name", type: "string" }, "fields[1].name"],
+		["no name", { type: "string" }, "fields[1].name"],
+		["a wrong option", { type: "string", min: 1 }, "fields[1].min"],
+		["a wrong default", { type: "number", default: "1" }, "fields[1].default"],
+		[
+			"a wrong option of the items",
+			{ type: "array", items: { type: "enum", values: [1] } },
+			"fields[1].items.values[0]",
+		],
+		["an enum without values", { type: "enum", values: [] }, "fields[1]"],
+		[
+			"an unknown model",
+			{ type: "relation", kind: "hasMany", model: "nope" },
+			"fields[1]",
+		],
+	])("tells where the problem is: %s", async (label, definition, field) => {
+		const error = await fail("schema.preview", {
+			name: "tag",
+			fields: [
+				{ name: "name", type: "string" },
+				{ ...(label !== "no name" && { name: "a" }), ...definition },
+			],
+		});
+		expect(error["context"]).toMatchObject({ details: [{ field }] });
+	});
+
+	it("tells where the problem is: display", async () => {
+		const error = await fail(
+			"schema.preview",
+			tag({ display: { label: "nope" } }),
+		);
+		expect(error["context"]).toMatchObject({
+			details: [{ field: "display.label" }],
+		});
+	});
+
 	it("refuses what the database would not accept", async () => {
 		const of = async (schema: unknown): Promise<string> =>
 			(await fail("schema.preview", schema)).code;

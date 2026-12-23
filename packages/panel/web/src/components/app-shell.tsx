@@ -6,12 +6,14 @@ import {
 	LayoutDashboard,
 	type LucideIcon,
 	Menu,
+	Plus,
 	Stethoscope,
 	Table2,
 } from "lucide-react";
 import * as React from "react";
 import type { PanelInfo, PanelSchema } from "../../../src/shared/protocol";
 import { cn } from "../lib/cn";
+import { projectQuery } from "../lib/project";
 import { groupSchemas } from "../lib/queries";
 import { readStorage, writeStorage } from "../lib/storage";
 import { statusQuery } from "../lib/structure";
@@ -129,6 +131,8 @@ function SidebarBody({
 	onNavigate?: () => void;
 }) {
 	const groups = React.useMemo(() => groupSchemas(schemas), [schemas]);
+	const { data: project } = useQuery(projectQuery);
+	const canCreate = project !== undefined && project.config !== null;
 	return (
 		<>
 			<div className="flex h-14 shrink-0 items-center gap-2.5 px-4">
@@ -152,9 +156,14 @@ function SidebarBody({
 						<NavContent icon={Stethoscope} label="Doctor" />
 					</Link>
 				</div>
-				{groups.user.length > 0 && (
+				{(groups.user.length > 0 || canCreate) && (
 					<NavGroup id="schemas" label="Schemas" defaultOpen>
 						<SchemaLinks schemas={groups.user} onNavigate={onNavigate} />
+						{canCreate && (
+							<Link to="/new-schema" onClick={onNavigate} className={linkClass}>
+								<NavContent icon={Plus} label="New schema" />
+							</Link>
+						)}
 					</NavGroup>
 				)}
 				{groups.system.length > 0 && (

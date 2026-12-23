@@ -1,6 +1,6 @@
 # `datrix panel` — plan
 
-Status: phases 1 to 4 are done, which completes the first release. It is not
+Status: phases 1 to 4 and 6 are done, which completes the first release. It is not
 published yet: the version number is still to be set.
 
 A local web panel started from the CLI. It reads `datrix.config.ts`, connects to
@@ -155,8 +155,8 @@ Each phase ends with passing tests and something usable.
    list and fix. First release.
 5. **File upload** — goes through the `handleRequest` of `api-upload` rather than
    CRUD, so it needs its own endpoint.
-6. **New schema** (server done, form open) — generates a `.ts` file, connects it to the config, then opens
-   the migration plan.
+6. **New schema** (done) — generates a `.ts` file, connects it to the config, then
+   opens the migration plan.
 7. **Editing existing schemas** — hardest part: schemas are handwritten
    TypeScript, and hooks, functions and comments must survive the edit.
 
@@ -446,7 +446,9 @@ Protocol for the form (types in `shared/protocol.ts`):
    `canReload`, `canGenerateTypes`.
 2. `schema.preview(schema)` → `hash`, `file`, `source` and `list`: either
    `kind: "edit"` with a diff, or `kind: "manual"` with the lines to copy.
-   `PANEL_INVALID_SCHEMA` has `context.details`, a list of `{ field, message }`.
+   `PANEL_INVALID_SCHEMA` has `context.details`, a list of `{ field, message }`
+   with paths such as `name`, `fields[2].default` or `indexes[0].fields`. Fields go
+   by position, because a field can be called `name` as well.
    After `PANEL_FILE_EXISTS` another path can be sent as `schema.file`.
 3. `schema.create(schema, hash)`, with the same schema. `PANEL_OUTDATED`: show a
    new preview.
@@ -479,9 +481,32 @@ Decisions:
 Known limits:
 
 - Fields that plugins add to every schema are not part of the check of a new one.
-- With `migration.auto`, loading the config migrates, as on every start.
 - If the new process cannot get the port that was just released, the panel ends.
 - Between two schemas a reload is needed if the second refers to the first.
+
+### Notes from phase 6: form
+
+- `web/src/lib/new-schema.ts` has the state of the form, the options of each type
+  (`FIELD_OPTIONS`, checked against the protocol by the compiler) and which input
+  an error belongs to. `lib/project.ts` waits for the reload and drops all cached
+  data. `lib/code.ts` is the tokenizer. Tests: `tests/new-schema-form.test.ts`.
+- The preview follows the form. Its problems are only a hint next to it until the
+  first attempt to create the schema; from then on they are shown at the inputs.
+- Only text that is no value (a number, a pattern) is refused in the browser. All
+  rules are checked by the server.
+- **`migration.auto`:** the process that replaces a panel starts the config with
+  `skipAutoMigration`, so the user confirms the new table on the Migrate page. A
+  normal start migrates as before.
+- After the reload the schema has to be in the config. If it is not, the lines to
+  add are shown again.
+
+Known limits:
+
+- Items of a list can have every type except lists, relations and files.
+- Another tab that is open during a reload keeps the old schemas until it is
+  loaded again.
+- Leaving the page after the file was created and before the config was loaded
+  asks first. The schema then appears after the next start of the panel.
 
 ### Release checklist
 
