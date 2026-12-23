@@ -4,28 +4,15 @@ import {
 	SENSITIVE_MASK,
 } from "../../../../src/shared/protocol";
 import { formatDate, toJson, truncate } from "../../lib/format";
-import { findSchema, type Row } from "../../lib/schema";
+import { isSimpleItem } from "../../lib/json";
+import { findSchema, isRow, type Row } from "../../lib/schema";
 import { CELL_RELATIONS } from "../../lib/view";
 import { CopyButton } from "../copy-button";
 import { Badge } from "../ui/badge";
-import {
-	BooleanBadge,
-	FileLink,
-	isRow,
-	MaskedValue,
-	Placeholder,
-	RecordLink,
-} from "./parts";
+import { JsonLine, jsonColors } from "./json-view";
+import { BooleanBadge, MaskedValue, Placeholder, RecordLink } from "./parts";
 
 const MAX_CHIPS = 3;
-
-function JsonPreview({ value }: { value: unknown }) {
-	return (
-		<span className="block max-w-72 truncate font-mono text-muted-foreground text-xs">
-			{truncate(toJson(value))}
-		</span>
-	);
-}
 
 function TextPreview({ value }: { value: string }) {
 	if (value === "") return <Placeholder>empty</Placeholder>;
@@ -40,20 +27,18 @@ function TextPreview({ value }: { value: string }) {
 }
 
 function ArrayPreview({ items }: { items: readonly unknown[] }) {
-	const simple = items.every(
-		(item) => typeof item === "string" || typeof item === "number",
-	);
-	if (items.length === 0 || !simple) {
-		return (
-			<span className="text-muted-foreground">
-				{items.length} {items.length === 1 ? "item" : "items"}
-			</span>
-		);
-	}
+	const simple = items.every(isSimpleItem);
+	if (items.length === 0 || !simple) return <JsonLine value={items} />;
 	return (
 		<span className="flex items-center gap-1">
 			{items.slice(0, MAX_CHIPS).map((item, index) => (
-				<Badge key={index} variant="outline">
+				<Badge
+					key={index}
+					variant="outline"
+					className={
+						typeof item === "string" ? jsonColors.string : jsonColors.number
+					}
+				>
 					{truncate(String(item), 24)}
 				</Badge>
 			))}
@@ -63,14 +48,6 @@ function ArrayPreview({ items }: { items: readonly unknown[] }) {
 				</span>
 			)}
 		</span>
-	);
-}
-
-function RelationCell({ target, value }: { target: PanelSchema; value: Row }) {
-	return target.media ? (
-		<FileLink schema={target} row={value} />
-	) : (
-		<RecordLink schema={target} row={value} />
 	);
 }
 
@@ -85,7 +62,7 @@ function RelationListCell({
 	return (
 		<span className="flex items-center gap-3">
 			{rows.slice(0, CELL_RELATIONS).map((row) => (
-				<RelationCell key={String(row["id"])} target={target} value={row} />
+				<RecordLink key={String(row["id"])} schema={target} row={row} />
 			))}
 			{rows.length > CELL_RELATIONS && (
 				<span className="text-muted-foreground text-xs">and more</span>
@@ -122,7 +99,7 @@ export function FieldCell({
 			);
 		}
 		if (target && isRow(value)) {
-			return <RelationCell target={target} value={value} />;
+			return <RecordLink schema={target} row={value} />;
 		}
 	}
 	if (value instanceof Date) {
@@ -137,7 +114,7 @@ export function FieldCell({
 		);
 	}
 	if (typeof value === "boolean") return <BooleanBadge value={value} />;
-	if (field.type === "json") return <JsonPreview value={value} />;
+	if (field.type === "json") return <JsonLine value={value} />;
 	if (Array.isArray(value)) return <ArrayPreview items={value} />;
 	if (field.type === "enum" && typeof value === "string") {
 		return <Badge>{value}</Badge>;
@@ -154,5 +131,5 @@ export function FieldCell({
 		return <span className="tabular-nums">{String(value)}</span>;
 	}
 	if (typeof value === "string") return <TextPreview value={value} />;
-	return <JsonPreview value={value} />;
+	return <JsonLine value={value} />;
 }

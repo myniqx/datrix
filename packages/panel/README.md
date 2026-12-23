@@ -32,6 +32,20 @@ It connects to the database your config points at, also when that is a remote on
 
 The config is read once at startup. Restart the panel after changing a schema.
 
+## Names and images
+
+Related records are shown by name instead of by id. Choose the fields with `display` in the schema:
+
+```typescript
+defineSchema({
+  name: "company",
+  display: { label: "legalName", image: "https://cdn.example.com/{logoKey}" },
+  fields: { legalName: { type: "string" }, logoKey: { type: "string" } },
+})
+```
+
+Without it, the first of `name`, `title`, `email`, `slug`, `label`, `key` and `code` is used, then a unique text field. See the [docs](https://datrix.dev/docs/core/schema#display).
+
 ## Good to know
 
 - **Hooks run.** Records are written through `datrix.create`, `update` and `delete`, so plugin and schema hooks run, including their side effects. There is no signed-in user in the panel.
@@ -45,6 +59,7 @@ The panel has full access to your database and is made for your own machine:
 
 - It only listens on `127.0.0.1`.
 - The printed link contains a token that is valid until you stop the panel. Treat it like a password.
+- Images are only loaded from your file storage and from hosts named in a `display.image` template.
 - Other websites cannot send requests to it, and it never shows the connection string.
 
 ## Programmatic use

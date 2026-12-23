@@ -13,12 +13,12 @@ import {
 	describeEffect,
 	effectCountQuery,
 } from "../../lib/delete";
+import { recordLabel } from "../../lib/display";
 import { formatCount } from "../../lib/format";
 import { infoQuery } from "../../lib/queries";
 import { refreshRecords } from "../../lib/records";
-import { recordId, recordLabel, type Row } from "../../lib/schema";
+import { recordId, type Row } from "../../lib/schema";
 import { explainWriteError } from "../../lib/structure";
-import { fileName } from "../fields/parts";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import {
 	AlertDialog,
@@ -126,9 +126,7 @@ function DeleteQuestion({
 				<ul className="grid gap-0.5 rounded-md border bg-muted/50 px-3 py-2 text-sm">
 					{rows.slice(0, MAX_NAMES).map((row) => (
 						<li key={String(row["id"])} className="flex min-w-0 gap-2">
-							<span className="truncate">
-								{schema.media ? fileName(row) : recordLabel(schema, row)}
-							</span>
+							<span className="truncate">{recordLabel(schema, row)}</span>
 							<span className="shrink-0 font-mono text-muted-foreground text-xs leading-5">
 								{typeof row["id"] === "string"
 									? `…${row["id"].slice(-8)}`

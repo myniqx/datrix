@@ -23,7 +23,8 @@ import {
 	toCondition,
 	toWhere,
 } from "./filters";
-import { findField, findSchema, isToMany, linkFields } from "./schema";
+import { labelFields, linkOptions } from "./display";
+import { findField, findSchema, isToMany } from "./schema";
 
 export const PAGE_SIZES = [25, 50, 100] as const;
 const DEFAULT_PAGE_SIZE = 25;
@@ -106,8 +107,13 @@ export function defaultColumns(schema: PanelSchema): readonly PanelField[] {
 	const fields = schema.fields.filter(
 		(field) => field.name !== "id" && !field.hidden && !isToMany(field),
 	);
+	const label = labelFields(schema);
 	const rank = (field: PanelField) =>
-		field.name === schema.labelField ? 0 : field.generated ? 2 : 1;
+		label.includes(field.name)
+			? label.indexOf(field.name) - label.length
+			: field.generated
+				? 1
+				: 0;
 	return [...fields]
 		.sort((a, b) => rank(a) - rank(b))
 		.slice(0, DEFAULT_COLUMNS);
@@ -221,7 +227,7 @@ export function columnOptions(
 		const target = findSchema(schemas, relation.model);
 		if (!target) continue;
 		populate[name] = {
-			select: linkFields(target),
+			...linkOptions(target),
 			...(isToMany(field) && {
 				limit: CELL_RELATIONS + 1,
 				orderBy: [{ field: "id", direction: "asc" as const }],

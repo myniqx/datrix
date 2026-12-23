@@ -75,7 +75,8 @@ const schema: PanelSchema = {
 	source: "user",
 	readOnly: false,
 	media: false,
-	labelField: "title",
+	label: [{ field: "title" }],
+	image: null,
 	referencedBy: [],
 	fields: [
 		field("id", "number", { generated: true }),
@@ -391,7 +392,7 @@ describe("search for a relation", () => {
 	const person: PanelSchema = {
 		...schema,
 		name: "person",
-		labelField: "name",
+		label: [{ field: "name" }],
 		fields: [
 			field("id", "number", { generated: true }),
 			field("email", "string"),

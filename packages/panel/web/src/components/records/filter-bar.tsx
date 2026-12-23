@@ -1,6 +1,7 @@
 import { ListFilter, X } from "lucide-react";
 import * as React from "react";
 import type { PanelField, PanelSchema } from "../../../../src/shared/protocol";
+import { labelFields } from "../../lib/display";
 import {
 	type Filter,
 	filterChoices,
@@ -78,7 +79,8 @@ function FilterForm({
 		(field) => !field.hidden && operatorsFor(field, schemas).length > 0,
 	);
 	const start =
-		findField(schema, initial?.field ?? schema.labelField) ?? fields[0];
+		findField(schema, initial?.field ?? labelFields(schema)[0] ?? "id") ??
+		fields[0];
 	const [field, setField] = React.useState<PanelField | undefined>(start);
 	const operators = field ? operatorsFor(field, schemas) : [];
 	const [operator, setOperator] = React.useState<Operator | undefined>(

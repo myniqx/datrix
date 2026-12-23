@@ -4,7 +4,7 @@ import { ArrowLeft, Lock, Pencil, Trash2 } from "lucide-react";
 import * as React from "react";
 import type { PanelField, PanelSchema } from "../../../src/shared/protocol";
 import { FieldValue } from "../components/fields/field-value";
-import { fileUrl, Thumbnail } from "../components/fields/parts";
+import { RecordTitle, Thumbnail } from "../components/fields/parts";
 import { DataError, PendingNotice } from "../components/mismatch";
 import { PageHeader } from "../components/page-header";
 import { DeleteDialog } from "../components/records/delete-dialog";
@@ -13,6 +13,7 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
 import { Skeleton } from "../components/ui/skeleton";
+import { fileUrl } from "../lib/display";
 import { lastSearch } from "../lib/last-search";
 import { schemasQuery } from "../lib/queries";
 import { recordQuery } from "../lib/records";
@@ -21,7 +22,6 @@ import {
 	isToMany,
 	parseId,
 	type RecordId,
-	recordLabel,
 	type Row,
 	typeLabel,
 } from "../lib/schema";
@@ -85,11 +85,11 @@ function FieldList({
 	);
 }
 
-function FilePreview({ row }: { row: Row }) {
+function FilePreview({ schema, row }: { schema: PanelSchema; row: Row }) {
 	const url = fileUrl(row);
 	return (
 		<Card className="flex-row items-center gap-4 px-5">
-			<Thumbnail row={row} size={160} className="size-40" />
+			<Thumbnail schema={schema} row={row} size={160} className="size-40" />
 			{url && (
 				<Button variant="outline" size="sm" asChild>
 					<a href={url} target="_blank" rel="noreferrer">
@@ -122,7 +122,7 @@ function RecordDetail({
 	return (
 		<>
 			<PageHeader
-				title={row ? recordLabel(schema, row) : `#${id}`}
+				title={row ? <RecordTitle schema={schema} row={row} /> : `#${id}`}
 				description={
 					<span className="break-all">
 						{schema.name} #{id}
@@ -182,7 +182,7 @@ function RecordDetail({
 			) : (
 				<div className="grid grid-cols-[minmax(0,1fr)] gap-6">
 					<PendingNotice schema={schema} />
-					{schema.media && row && <FilePreview row={row} />}
+					{schema.media && row && <FilePreview schema={schema} row={row} />}
 					<FieldList
 						fields={fields.filter((field) => !isToMany(field))}
 						row={row}

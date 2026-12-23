@@ -37,13 +37,13 @@ const SECURITY_HEADERS: Readonly<Record<string, string>> = {
 
 /**
  * 'unsafe-inline' styles: positioning by the menu and tooltip library.
- * `imageOrigin` is where uploaded files are, for their thumbnails.
+ * `imageOrigins` come from the config, see `display.ts`.
  */
-function contentSecurityPolicy(imageOrigin: string | null): string {
+function contentSecurityPolicy(imageOrigins: readonly string[]): string {
 	return [
 		"default-src 'self'",
 		"style-src 'self' 'unsafe-inline'",
-		`img-src 'self' data:${imageOrigin === null ? "" : ` ${imageOrigin}`}`,
+		["img-src 'self' data:", ...imageOrigins].join(" "),
 		"object-src 'none'",
 		"base-uri 'none'",
 		"form-action 'none'",
@@ -57,8 +57,8 @@ export interface PanelServerOptions {
 	readonly files: ReadonlyMap<string, StaticFile>;
 	/** Strings removed from error responses */
 	readonly secrets: readonly string[];
-	/** Origin of uploaded files that the pages may load images from */
-	readonly imageOrigin: string | null;
+	/** Origins that the pages may load images from */
+	readonly imageOrigins: readonly string[];
 }
 
 class HttpError extends Error {
@@ -215,7 +215,7 @@ function handleStatic(
 export function createPanelServer(options: PanelServerOptions): Server {
 	const headers = Object.entries({
 		...SECURITY_HEADERS,
-		"content-security-policy": contentSecurityPolicy(options.imageOrigin),
+		"content-security-policy": contentSecurityPolicy(options.imageOrigins),
 	});
 	return createServer((req, res) => {
 		for (const [name, value] of headers) res.setHeader(name, value);

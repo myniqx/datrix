@@ -291,10 +291,10 @@ describe("meta", () => {
 		expect(schemas.every((s) => s.readOnly === (s.source !== "user"))).toBe(
 			true,
 		);
-		expect(find("user").labelField).toBe("name");
-		expect(find("post").labelField).toBe("title");
-		expect(find("authentication").labelField).toBe("email");
-		expect(find("tag").labelField).toBe("id");
+		expect(find("user").label).toEqual([{ field: "name" }]);
+		expect(find("post").label).toEqual([{ field: "title" }]);
+		expect(find("authentication").label).toEqual([{ field: "email" }]);
+		expect(find("tag").label).toEqual([{ field: "label" }]);
 
 		const field = (model: string, name: string) =>
 			find(model).fields.find((f) => f.name === name)!;

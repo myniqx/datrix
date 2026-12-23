@@ -6,7 +6,8 @@ import type {
 	PanelSchema,
 	RowSample,
 } from "../../../../src/shared/protocol";
-import { findSchema, recordLabel, type RecordId } from "../../lib/schema";
+import { recordLabel } from "../../lib/display";
+import { findSchema, type RecordId } from "../../lib/schema";
 import { assignedId, plural } from "../../lib/structure";
 import { toJson, truncate } from "../../lib/format";
 import { RecordPicker } from "../form/record-picker";

@@ -33,6 +33,10 @@ Every schema has a table with filters, sorting, paging and a choice of columns.
 - **Deleting** asks first and lists what happens to records that refer to the deleted one.
 - **System tables** (junction tables, tables of plugins, `_datrix`) are listed separately and are read-only.
 
+**Related records** are shown by name, with a small image if there is one. Set [`display`](/docs/core/schema#display) in the schema to choose the fields, e.g. `display: { label: '{first} {last}', image: 'avatar' }`. Without it, common fields such as `name` or `title` are used. The search for related records looks in the same fields.
+
+**JSON** values are colored. On the page of a record they can be folded, and large ones are loaded piece by piece.
+
 Records are written with `datrix.create`, `update` and `delete`:
 
 - **Hooks run**, including their side effects such as sending e-mail. There is no signed-in user, so a hook that needs `context.user` can fail; its error is shown.
@@ -84,6 +88,7 @@ The panel has full access to your database. It is made for your own machine, not
 - It only listens on `127.0.0.1`.
 - The printed link contains a token that is valid until the panel stops. Treat it like a password.
 - Requests from other websites are refused, and the connection string is never shown.
+- Images are only loaded from your file storage and from hosts named in a [`display.image`](/docs/core/schema#display) template, never from a host that is only found in the data.
 
 ---
 

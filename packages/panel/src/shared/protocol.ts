@@ -3,6 +3,7 @@
  */
 
 import type {
+	DisplayTemplate,
 	FieldType,
 	IdType,
 	OperationDescription,
@@ -114,12 +115,39 @@ export interface PanelSchema {
 	readonly readOnly: boolean;
 	/** Uploaded files. Records with their `key` also get the `url` of the file. */
 	readonly media: boolean;
-	/** Field shown for a record in links and pickers */
-	readonly labelField: string;
+	/** Name of a record in links and pickers. Empty when it only has its id. */
+	readonly label: DisplayTemplate;
+	/** Preview next to the name */
+	readonly image: PanelImage | null;
 	readonly fields: readonly PanelField[];
 	/** Foreign keys that point here: what deleting a record does elsewhere */
 	readonly referencedBy: readonly PanelReference[];
 }
+
+/** Where the image of a record comes from */
+export type PanelImage =
+	| PanelOwnImage
+	| {
+			readonly kind: "relation";
+			readonly field: string;
+			/** Image of the related record, by its own fields */
+			readonly image: PanelOwnImage;
+	  };
+
+export type PanelOwnImage =
+	/** An uploaded file: the record has a `url` and variants */
+	| { readonly kind: "media" }
+	/** The field has an address, which is loaded from these origins only */
+	| {
+			readonly kind: "field";
+			readonly field: string;
+			readonly origins: readonly string[];
+	  }
+	| {
+			readonly kind: "template";
+			readonly template: DisplayTemplate;
+			readonly origin: string;
+	  };
 
 export interface PanelReference {
 	/** Schema that has the foreign key */
