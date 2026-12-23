@@ -61,3 +61,7 @@ export {
 	getTemplateOrigin,
 	parseDisplayTemplate,
 } from "./schema/display";
+
+// Checking schemas and values outside of a running instance, for tools
+export { SchemaRegistry, SchemaRegistryError } from "./schema/registry";
+export { validateField } from "./validator/field-validator";

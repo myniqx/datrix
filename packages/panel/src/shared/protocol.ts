@@ -68,6 +68,34 @@ export interface ActionMethods {
 		keys: readonly string[],
 		options: { readonly nullOrphans: boolean },
 	) => readonly FixOutcome[];
+	/** What can be done with the files of the project */
+	"project.status": () => ProjectStatus;
+	/**
+	 * Checks a new schema and returns the code for it. Changes nothing. Refused
+	 * with `PANEL_INVALID_SCHEMA`, whose `context.details` is a list of
+	 * `SchemaProblem`, or `PANEL_FILE_EXISTS`.
+	 */
+	"schema.preview": (schema: NewSchema) => SchemaPreview;
+	/**
+	 * Writes exactly what the preview with this hash showed. `PANEL_OUTDATED`:
+	 * a file has changed since, or the schema is not the previewed one.
+	 */
+	"schema.create": (schema: NewSchema, hash: string) => SchemaCreated;
+	/**
+	 * Loads the config again in a new process. Returns when that has worked and
+	 * the panel is about to be replaced: calls fail for a moment, then
+	 * `project.status` answers with another `instance`. The address and the token
+	 * stay the same. `PANEL_RELOAD_FAILED`: the config could not be loaded and
+	 * the panel goes on with the old one. `PANEL_BUSY`: try again later.
+	 */
+	"project.reload": () => { readonly instance: string };
+	/**
+	 * Generates the types again, after a reload. Without a path the file is
+	 * searched for; if that is not conclusive, nothing is written and the user
+	 * has to choose. Files without the header of the generator are not
+	 * overwritten (`PANEL_FILE_EXISTS`).
+	 */
+	"project.types": (path?: string) => TypesOutcome;
 }
 
 export type RpcMethod = DataMethod | keyof MetaResults | keyof ActionMethods;
@@ -335,3 +363,162 @@ export interface FixOutcome {
 	readonly status: "fixed" | "skipped" | "failed";
 	readonly reason: string | null;
 }
+
+export interface ProjectStatus {
+	/** Changes with every start of the panel, also after a reload */
+	readonly instance: string;
+	/** Path of the config inside the project. null: files cannot be written */
+	readonly config: string | null;
+	readonly canReload: boolean;
+	readonly canGenerateTypes: boolean;
+}
+
+/** Options every new field can have. Functions and permissions are for code. */
+interface NewFieldBase {
+	readonly required?: boolean;
+	readonly description?: string;
+	readonly hidden?: boolean;
+	readonly sensitive?: boolean;
+}
+
+/** `T` is the kind of fixed value the field can have as `default` */
+interface NewValueField<T> extends NewFieldBase {
+	readonly default?: T;
+}
+
+export type NewFieldType =
+	| (NewValueField<string> & {
+			readonly type: "string";
+			readonly unique?: boolean;
+			readonly minLength?: number;
+			readonly maxLength?: number;
+			readonly pattern?: RegExp;
+			readonly errorMessage?: string;
+	  })
+	| (NewValueField<number> & {
+			readonly type: "number";
+			readonly unique?: boolean;
+			readonly min?: number;
+			readonly max?: number;
+			readonly integer?: boolean;
+	  })
+	| (NewValueField<boolean> & { readonly type: "boolean" })
+	| (NewValueField<Date> & {
+			readonly type: "date";
+			readonly min?: Date;
+			readonly max?: Date;
+	  })
+	| (NewValueField<unknown> & { readonly type: "json" })
+	| (NewValueField<string> & {
+			readonly type: "enum";
+			readonly values: readonly string[];
+	  })
+	| (NewValueField<readonly unknown[]> & {
+			readonly type: "array";
+			readonly items: NewFieldType;
+			readonly minItems?: number;
+			readonly maxItems?: number;
+			readonly unique?: boolean;
+	  })
+	| (NewValueField<string> & {
+			readonly type: "uuid";
+			readonly unique?: boolean;
+	  })
+	| (NewFieldBase & {
+			readonly type: "relation";
+			readonly kind: RelationKind;
+			readonly model: string;
+			readonly foreignKey?: string;
+			readonly through?: string;
+			readonly onDelete?: "cascade" | "setNull" | "restrict";
+			readonly onUpdate?: "cascade" | "restrict";
+	  })
+	| (NewFieldBase & {
+			readonly type: "file";
+			readonly multiple?: boolean;
+			readonly allowedTypes?: readonly string[];
+			readonly maxSize?: number;
+	  });
+
+export type NewField = NewFieldType & { readonly name: string };
+
+export interface NewSchema {
+	/** A letter, then letters, digits and `_` */
+	readonly name: string;
+	readonly tableName?: string;
+	readonly fields: readonly NewField[];
+	readonly indexes?: readonly {
+		readonly name?: string;
+		readonly fields: readonly string[];
+		readonly unique?: boolean;
+		readonly type?: "btree" | "hash" | "gist" | "gin";
+	}[];
+	readonly display?: { readonly label?: string; readonly image?: string };
+	/** Path for the new file inside the project. Without it one is suggested. */
+	readonly file?: string;
+}
+
+export interface SchemaProblem {
+	/** Path such as `title`, `title.default`, `name` or `indexes[0].fields` */
+	readonly field?: string;
+	readonly message: string;
+	readonly code: string;
+}
+
+export interface SchemaPreview {
+	/** To be sent back to create it */
+	readonly hash: string;
+	readonly file: string;
+	readonly source: string;
+	readonly list: SchemaListChange;
+}
+
+export type SchemaListChange =
+	/** The schema is added to the list of schemas in `file` */
+	| {
+			readonly kind: "edit";
+			readonly file: string;
+			readonly diff: readonly DiffLine[];
+	  }
+	/**
+	 * The project is structured in a way the panel does not recognize. The user
+	 * has to add these lines, written for the config file `file`.
+	 */
+	| {
+			readonly kind: "manual";
+			readonly file: string;
+			/** The line to import it with */
+			readonly import: string;
+			/** What to add to `schemas` */
+			readonly entry: string;
+	  };
+
+/** Changed lines with a few around them. A jump in `line` is a gap. */
+export interface DiffLine {
+	readonly kind: "same" | "add" | "remove";
+	/** Number in the old file for removed lines, otherwise in the new one */
+	readonly line: number;
+	readonly text: string;
+}
+
+export interface SchemaCreated {
+	readonly file: string;
+	/** `edit`: done. `manual`: "I created the file, add it yourself" */
+	readonly list: SchemaListChange;
+}
+
+export type TypesOutcome =
+	| {
+			readonly status: "written";
+			readonly file: string;
+			/** false: it already had this content */
+			readonly changed: boolean;
+	  }
+	| {
+			readonly status: "choose";
+			/** Generated files that exist, empty when there are none */
+			readonly files: readonly string[];
+			readonly suggestion: string;
+			/** false: the project is too large to be searched completely */
+			readonly complete: boolean;
+	  };

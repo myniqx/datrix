@@ -13,6 +13,7 @@ import { getPanelInfo } from "./info";
 import type { Jobs } from "./jobs";
 import type { MediaFiles } from "./media";
 import { type ConvertIds, Migrations } from "./migrations";
+import { Project, type ProjectOptions } from "./project/project";
 import { describeSchema } from "./schemas";
 import {
 	type ActionMethods,
@@ -35,6 +36,7 @@ export function createRpcHandler(
 	options: {
 		readonly secrets: readonly string[];
 		readonly convertIds?: ConvertIds | undefined;
+		readonly project?: ProjectOptions | undefined;
 	},
 ): RpcHandler {
 	const access = new SchemaAccess(datrix);
@@ -53,6 +55,7 @@ export function createRpcHandler(
 
 	const migrations = new Migrations(datrix, jobs, options);
 	const doctor = new Doctor(datrix, jobs, options.secrets);
+	const project = new Project(datrix, jobs, options.project, options.secrets);
 	// The arguments come from outside, each method checks its own
 	const actions: {
 		[K in keyof ActionMethods]: (
@@ -65,6 +68,11 @@ export function createRpcHandler(
 		"migrate.apply": (id) => migrations.apply(id),
 		"doctor.diagnose": () => doctor.diagnose(),
 		"doctor.fix": (id, keys, fixOptions) => doctor.fix(id, keys, fixOptions),
+		"project.status": async () => project.status(),
+		"schema.preview": (schema) => project.preview(schema),
+		"schema.create": (schema, hash) => project.create(schema, hash),
+		"project.reload": () => project.reload(),
+		"project.types": (path) => project.generateTypes(path),
 	};
 
 	const methods = new Map<string, Handler>(Object.entries(meta));

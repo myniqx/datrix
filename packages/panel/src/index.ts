@@ -13,6 +13,7 @@ import { getPanelInfo, getSecrets } from "./info";
 import { Jobs } from "./jobs";
 import { MediaFiles } from "./media";
 import type { ConvertIds } from "./migrations";
+import type { ProjectOptions } from "./project/project";
 import { createRpcHandler } from "./rpc";
 import { createPanelServer, listen } from "./server";
 import type { PanelInfo } from "./shared/protocol";
@@ -21,6 +22,7 @@ import { loadStaticFiles } from "./static-files";
 export { PanelError } from "./errors";
 export type { PanelErrorCode } from "./errors";
 export type { ConvertIds } from "./migrations";
+export type { ProjectOptions } from "./project/project";
 export type { IdConversion, PanelInfo } from "./shared/protocol";
 
 export const DEFAULT_PANEL_PORT = 4680;
@@ -40,7 +42,14 @@ export interface PanelOptions {
 	 * database first. Without it the panel refers to `datrix migrate`.
 	 */
 	readonly convertIds?: ConvertIds | undefined;
+	/** Token of the panel this one replaces, so that its link stays valid */
+	readonly token?: string | undefined;
+	/** Allows creating schemas in the project */
+	readonly project?: ProjectOptions | undefined;
 }
+
+/** How long `close()` waits for requests that are being answered */
+const CLOSE_TIMEOUT = 1000;
 
 export interface PanelHandle {
 	/** Address with the access token in the fragment. Treat it as a password. */
@@ -50,8 +59,11 @@ export interface PanelHandle {
 	readonly info: PanelInfo;
 	/** A migration or repair is running */
 	readonly busy: boolean;
-	/** Waits for a running migration or repair */
-	close(): Promise<void>;
+	/**
+	 * Waits for a running migration or repair, and `timeout` milliseconds for
+	 * other requests
+	 */
+	close(options?: { readonly timeout?: number }): Promise<void>;
 }
 
 /**
@@ -63,7 +75,7 @@ export async function startPanel(
 	options: PanelOptions = {},
 ): Promise<PanelHandle> {
 	const adapter = datrix.getAdapter();
-	const token = randomBytes(32).toString("base64url");
+	const token = options.token ?? randomBytes(32).toString("base64url");
 	const secrets = getSecrets(adapter);
 	const media = new MediaFiles(datrix);
 	const jobs = new Jobs();
@@ -72,6 +84,7 @@ export async function startPanel(
 		rpc: createRpcHandler(datrix, media, jobs, {
 			secrets,
 			convertIds: options.convertIds,
+			project: options.project,
 		}),
 		files: await loadStaticFiles(options.webRoot ?? join(__dirname, "web")),
 		secrets,
@@ -99,14 +112,14 @@ export async function startPanel(
 		get busy() {
 			return jobs.changing;
 		},
-		close: async () => {
+		close: async ({ timeout = CLOSE_TIMEOUT } = {}) => {
 			const closed = new Promise<void>((resolve, reject) => {
 				server.close((error) => (error ? reject(error) : resolve()));
 			});
 			await jobs.stop();
 			// Lets responses finish: the browser is waiting for the result
 			const idle = setInterval(() => server.closeIdleConnections(), 20);
-			const rest = setTimeout(() => server.closeAllConnections(), 1000);
+			const rest = setTimeout(() => server.closeAllConnections(), timeout);
 			await closed.finally(() => {
 				clearInterval(idle);
 				clearTimeout(rest);

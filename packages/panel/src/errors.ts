@@ -13,7 +13,12 @@ export type PanelErrorCode =
 	| "PANEL_PORT_IN_USE"
 	| "PANEL_OUTDATED"
 	| "PANEL_UNANSWERED"
-	| "PANEL_BUSY";
+	| "PANEL_BUSY"
+	| "PANEL_INVALID_SCHEMA"
+	| "PANEL_PATH_REFUSED"
+	| "PANEL_FILE_EXISTS"
+	| "PANEL_UNSUPPORTED"
+	| "PANEL_RELOAD_FAILED";
 
 /** A request the panel itself refuses */
 export class PanelError extends DatrixError {
