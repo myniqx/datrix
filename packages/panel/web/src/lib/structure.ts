@@ -193,6 +193,22 @@ export function assignedId(answer: string | null): string | undefined {
 	return answer?.startsWith("assign:") ? answer.slice(7) : undefined;
 }
 
+/** The value a `value:<value>` answer names */
+export function givenValue(answer: string | null): string | undefined {
+	return answer?.startsWith("value:") ? answer.slice(6) : undefined;
+}
+
+/** Answer for a parsed value: text as it is, everything else as JSON */
+export function valueAnswer(value: unknown): string {
+	return `value:${
+		typeof value === "string"
+			? value
+			: value instanceof Date
+				? value.toISOString()
+				: JSON.stringify(value)
+	}`;
+}
+
 /** Problems a repair would solve */
 export function repairable(
 	issues: readonly PanelIssue[],

@@ -9,6 +9,7 @@ import type {
 import { findSchema, recordLabel, type RecordId } from "../../lib/schema";
 import { assignedId, plural } from "../../lib/structure";
 import { toJson, truncate } from "../../lib/format";
+import { FillValue } from "./fill-value";
 import { RecordPicker } from "../form/record-picker";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -161,7 +162,14 @@ export function QuestionCard({
 		question.target === undefined
 			? undefined
 			: findSchema(schemas, question.target);
-	const { options, answer, rows, duplicates } = question;
+	const { options, answer, rows, duplicates, filled } = question;
+	// Its definition is known, even if the column does not exist yet
+	const field =
+		question.schema && question.field
+			? findSchema(schemas, question.schema)?.fields.find(
+					({ name }) => name === question.field,
+				)
+			: undefined;
 
 	return (
 		<Card
@@ -181,7 +189,7 @@ export function QuestionCard({
 					<Badge variant="success">Answered</Badge>
 				)}
 			</div>
-			{question.message !== "" && !duplicates && (
+			{question.message !== "" && (!duplicates || filled) && (
 				<p className="break-words text-muted-foreground text-sm">
 					{question.message}
 				</p>
@@ -208,9 +216,11 @@ export function QuestionCard({
 			)}
 			{options.length === 0 ? (
 				<p className="text-sm">
-					{duplicates
-						? "These values have to be unique. Change or delete the extra records, then check again."
-						: "These rows cannot be corrected automatically. Change or delete them, then check again. To make a new relation required, add it as optional first, fill it in and make it required after that."}
+					{filled
+						? `Use another value for ${filled.join(" and ")}, or change or delete the extra records, then check again.`
+						: duplicates
+							? "These values have to be unique. Change or delete the extra records, then check again."
+							: "These rows cannot be corrected automatically. Change or delete them, then check again. To make a new field or relation required, add it as optional first, fill it in and make it required after that."}
 				</p>
 			) : (
 				<div
@@ -219,6 +229,17 @@ export function QuestionCard({
 					className="grid gap-2"
 				>
 					{options.map((option) => {
+						if (field && option.answer === "value:<value>") {
+							return (
+								<FillValue
+									key={option.answer}
+									field={field}
+									answer={selected}
+									disabled={disabled}
+									onAnswer={onAnswer}
+								/>
+							);
+						}
 						const assigns = option.answer.startsWith("assign:");
 						const checked = assigns
 							? assignedId(selected) !== undefined

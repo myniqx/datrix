@@ -18,6 +18,9 @@
 - **Fixed:** `select` on a junction table asked for timestamps it does not have.
 - Migrations look for duplicates before a field or index becomes unique, on every database, and stop with the values and their rows. New conflict kind `"duplicate"` in `findDataConflicts()`.
 - `findDataConflicts()` finds rows that do not fit a new or changed relation on MongoDB and json too. Before, a relation could become required there while rows had no value, and `apply()` and `migration.auto` went through; now they throw until the conflict is resolved.
+- `findDataConflicts()` finds rows without a value for a field that becomes required (kind `"missing_value"`), resolved with one value for all of them: `resolveDataConflict(conflict, "fill", value)`. Before, PostgreSQL failed halfway, MySQL wrote values such as `''` and `0` into new columns, and MongoDB and json left the rows without one. `apply()` and `migration.auto` throw until it is resolved. A fixed `default` is written without asking, now also when an optional field becomes required.
+- The value for empty rows is checked against unique fields and indexes, including those over several fields. **Fixed:** a new field with a `default` in a unique index over several fields was not checked.
+- Added `maskAnswer`, and the operation description `fillColumn`.
 - `diagnose()` finds unique fields the database does not enforce, and `fixIssues()` creates the index. On MongoDB and json it finds links to missing records.
 - `diagnose()` finds unique indexes that let only one row have no value (`PhysicalIndex.emptyAsValue`), and `fixIssues()` creates them again. `findUnenforcedUnique()` marks them with `refusesEmpty`.
 - Added `MigrationSession.findUnenforcedUnique()`: unique fields and indexes the database does not enforce, found without reading any rows. For tools that would otherwise report a database as up to date.

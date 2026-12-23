@@ -186,6 +186,11 @@ export function createChangeDescriber(
 						: `Set ${entry.column} to ${entry.value} where it is missing`,
 					{ destructive: true },
 				);
+			case "fillColumn":
+				return change(
+					entry.table,
+					`Set ${entry.column} to ${JSON.stringify(entry.value)} where it has no value`,
+				);
 			case "dataTransfer":
 				return change(null, entry.description);
 			case "raw":

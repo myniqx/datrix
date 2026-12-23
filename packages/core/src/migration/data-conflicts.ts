@@ -16,6 +16,11 @@ import type { IdValue } from "../types/core/entry";
 import type { MigrationOperation } from "../types/core/migration";
 import type { FieldDefinition, SchemaDefinition } from "../types/core/schema";
 import {
+	findFilledDuplicates,
+	MASK,
+	type UniqueColumn,
+} from "./missing-values";
+import {
 	getFieldReference,
 	isSameReference,
 	isUniqueColumn,
@@ -26,10 +31,12 @@ export const ROW_SAMPLE_SIZE = 5;
 /**
  * - `set_null`: clear the values that point at a missing record
  * - `assign`: write one existing record's id into every affected row
+ * - `fill`: write one value into every row without one
  */
-export type DataConflictAction = "set_null" | "assign";
+export type DataConflictAction = "set_null" | "assign" | "fill";
 
-export type DataConflict = ForeignKeyConflict | DuplicateConflict;
+export type DataConflict =
+	ForeignKeyConflict | DuplicateConflict | MissingValueConflict;
 
 /**
  * A foreign key column whose rows do not satisfy its new definition.
@@ -63,7 +70,27 @@ export interface DuplicateConflict {
 	readonly columns: readonly string[];
 	/** Values of `sensitive` fields are masked */
 	readonly duplicates: DuplicateSummary;
+	/**
+	 * Columns whose empty rows get a value in this migration, if that is the
+	 * reason. Another value can solve it.
+	 */
+	readonly filled?: readonly string[];
 	readonly message: string;
+	readonly possibleActions: readonly DataConflictAction[];
+}
+
+/** A field that becomes required while rows have no value for it */
+export interface MissingValueConflict {
+	readonly kind: "missing_value";
+	/** `<table>.<column>` */
+	readonly id: string;
+	readonly tableName: string;
+	readonly column: string;
+	/** The field as it will be, which the value has to fit */
+	readonly definition: FieldDefinition;
+	readonly emptyRows: RowSummary;
+	readonly message: string;
+	/** Empty if the field is unique and several rows need a value */
 	readonly possibleActions: readonly DataConflictAction[];
 }
 
@@ -150,13 +177,79 @@ export async function findDefaultConflict(
 		limit: ROW_SAMPLE_SIZE,
 	});
 	const summary = { count, sampleIds: rows.map((row) => row.id as IdValue) };
-	const shown = definition.sensitive ? "***" : value;
+	const shown = definition.sensitive ? MASK : value;
 	return duplicateConflict(
 		tableName,
 		[column],
 		{ count: 1, samples: [{ values: [shown], rows: summary }] },
 		`${quoteColumns([column])} must be unique, but its default ${JSON.stringify(shown)} would be written into ${describeRows(summary)}`,
 	);
+}
+
+/** Describe the rows without a value for a field that becomes required */
+export function missingValueConflict(
+	tableName: string,
+	column: string,
+	definition: FieldDefinition,
+	schema: SchemaDefinition | undefined,
+	emptyRows: RowSummary,
+): MissingValueConflict {
+	const canFill =
+		emptyRows.count === 1 || !isInUniqueColumn(column, definition, schema);
+	return {
+		kind: "missing_value",
+		id: `${tableName}.${column}`,
+		tableName,
+		column,
+		definition,
+		emptyRows,
+		message:
+			`'${column}' is required, but ${describeRows(emptyRows)} would have no value` +
+			(canFill
+				? ""
+				: ". It is also unique, so one value cannot be used for all of them: " +
+					"migrate it as optional first, give every row its own value, then make it required"),
+		possibleActions: canFill ? ["fill"] : [],
+	};
+}
+
+/**
+ * Check a unique constraint on columns that get values in this migration.
+ */
+export async function findFilledConflict(
+	adapter: DatabaseAdapter,
+	change: {
+		readonly tableName: string;
+		readonly currentTable: string;
+		readonly columns: readonly (UniqueColumn & { readonly name: string })[];
+		readonly schema: SchemaDefinition | undefined;
+		/** The constraint goes away in this migration */
+		readonly removed: boolean;
+	},
+): Promise<DuplicateConflict | null> {
+	const { tableName, schema } = change;
+	const found = await findFilledDuplicates(
+		adapter,
+		change.currentTable,
+		change.columns,
+		ROW_SAMPLE_SIZE,
+	);
+	if (found.count === 0) return null;
+	const columns = change.columns.map(({ name }) => name);
+	const written = change.columns.flatMap(({ name, fill }) =>
+		fill ? [name] : [],
+	);
+	const duplicates = maskDuplicates(found, columns, schema);
+	const conflict = duplicateConflict(
+		tableName,
+		columns,
+		duplicates,
+		`${quoteColumns(columns)} must be unique, but with the value for the empty rows of ${quoteColumns(written)}, ${found.count} value(s) would occur more than once: ${describeDuplicates(duplicates)}` +
+			(change.removed
+				? ". This constraint is removed, but only after the values are written: remove it in a migration of its own first"
+				: ""),
+	);
+	return { ...conflict, filled: written };
 }
 
 function duplicateConflict(
@@ -205,7 +298,7 @@ export function maskDuplicates(
 		...duplicates,
 		samples: duplicates.samples.map((sample) => ({
 			...sample,
-			values: sample.values.map((v, i) => (hidden[i] ? "***" : v)),
+			values: sample.values.map((v, i) => (hidden[i] ? MASK : v)),
 		})),
 	};
 }
@@ -309,7 +402,7 @@ export async function findDataConflict(
 	};
 }
 
-/** One id cannot be written into several rows of a unique column */
+/** One value cannot be written into several rows of a unique column */
 function isInUniqueColumn(
 	column: string,
 	definition: FieldDefinition,

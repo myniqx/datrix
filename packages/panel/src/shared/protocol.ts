@@ -217,13 +217,21 @@ export interface PanelQuestion {
 	readonly duplicates?: readonly (RowSample & {
 		readonly values: readonly unknown[];
 	})[];
+	/** Not unique because of the value for the empty rows of these columns */
+	readonly filled?: readonly string[];
+	/** Field of `schema` that a `<value>` is for */
+	readonly field?: string;
 	/** Empty when the rows can only be corrected by hand */
 	readonly options: readonly {
-		/** Value to send; `<id>` stands for the id of a record of `target` */
+		/**
+		 * Value to send; `<id>` stands for the id of a record of `target`,
+		 * `<value>` for a value of `field`
+		 */
 		readonly answer: string;
 		readonly description: string;
 	}[];
 	readonly target?: string;
+	/** Values of secret fields are masked, and can be sent back like that */
 	readonly answer: string | null;
 }
 

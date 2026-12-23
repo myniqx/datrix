@@ -7,6 +7,7 @@
 - Added `datrix panel`, which starts the local web panel of `@datrix/panel`.
 - `datrix migrate` stops before changing anything when a field or index becomes unique and rows share a value; the values and their rows are listed, also with `--dry-run --json`.
 - `datrix migrate` asks about empty required relations and links to missing records on MongoDB and json too, and `datrix doctor` finds such links there.
+- `datrix migrate` asks for a value when a field becomes required and rows have none, on every database: `--resolve "items.status=value:draft"`. A fixed `default` is used without asking.
 - `datrix migrate` points to `datrix doctor` when nothing is left to migrate but a unique index is missing in the database, also with `--status` and as `unenforcedUnique` with `--dry-run --json`. The exit code stays `0`.
 - `datrix migrate` needs only one answer for a renamed model. The plan lists what is renamed.
 - `datrix doctor` finds unique indexes on MongoDB that allow only one document without a value, and `--fix` creates them again. `datrix migrate` points to it; in `unenforcedUnique` they have `refusesEmpty: true`.

@@ -38,6 +38,8 @@ With `hasMany` and `manyToMany`, `{ $not: { tags: { name: "x" } } }` found recor
 
 **MongoDB and JSON: `migrate` can ask about existing rows.** A relation that is new, required or points to another model is now checked there as on SQL databases. In CI, or with `migration.auto`, such a migration stops until it has an answer; see [Existing data that does not fit](/docs/cli#existing-data-that-does-not-fit).
 
+**All databases: `migrate` can ask for a value.** When a field becomes required and rows have no value for it, `migrate` asks for one, unless the field has a fixed `default`. This applies to MySQL / MariaDB as well, where a new required field silently got `''`, `0` or `false`. In CI, answer with `--resolve "items.status=value:draft"`; `migration.auto` stops with an error.
+
 **Deleting a parent can now delete its children.** With a required `belongsTo` and a `hasMany` on the other side, the foreign key could get `onDelete: "setNull"` instead of `"cascade"`, depending on the order of the schemas. Now it is always `"cascade"`, as documented: deleting the parent deletes the children. This applies after the next migration, but **on MongoDB as soon as the new version runs**. Set `onDelete: "restrict"` on the `belongsTo` to prevent it.
 
 ### panel
@@ -69,6 +71,7 @@ With `hasMany` and `manyToMany`, `{ $not: { tags: { name: "x" } } }` found recor
 
 - **`datrix migrate` looks for duplicates** before a field or index becomes unique, on every database, and stops with the values and their rows. See [Existing data that does not fit](/docs/cli#existing-data-that-does-not-fit).
 - **Relations are checked against existing rows on MongoDB and JSON too.** Empty required relations and links to missing records are found before anything is changed, with the same questions and answers as on SQL databases.
+- **Required fields are checked against existing rows.** A required field added to a table with rows made PostgreSQL fail halfway, got values such as `''` or `0` on MySQL / MariaDB, and stayed without a value on MongoDB and JSON. Making an optional field with empty rows required failed on SQL databases. Now you are asked for the value before anything is changed, or the `default` is used. See [Existing data that does not fit](/docs/cli#existing-data-that-does-not-fit).
 - **`datrix migrate` no longer just says "up to date"** when a unique index is missing in the database. It lists the columns and refers to `datrix doctor`, as it does for a unique index that is too strict, also with `--dry-run --json` and in the panel. The exit code stays `0`.
 - **`datrix doctor` checks unique fields** and creates missing indexes with `--fix`. On MongoDB and JSON it also finds links to missing records, so it can report problems and exit with `1` where it did not before.
 

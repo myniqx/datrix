@@ -251,6 +251,8 @@ Fixed outside the panel, because system tables and relation filters failed:
 
 Known and not fixed:
 
+- Fields that became required on MongoDB or json with an earlier version can
+  still have rows without a value. Neither migrate nor the doctor looks for them.
 - `$not`, `$ne`, `$nin` and `$notContains` on a plain field leave out records
   without a value in SQL, but include them on MongoDB and json. The same goes for
   a foreign key filtered by its column name (`{ teamId: { $ne: 5 } }`).
@@ -359,6 +361,10 @@ Decisions:
   `convertIds` the page refers to `datrix migrate`.
 - **Assigning a record** uses the record picker. If the target table lacks
   columns itself, its records cannot be listed and the id is typed.
+- **A value for empty rows** is entered with the inputs of the record form
+  (`fill-value.tsx`) and sent as text, `value:<value>`, as with `--resolve`. The
+  server keeps the answers; values of `sensitive` fields reach the browser as
+  `***`, which stands for the known value when it is sent back.
 - **Missing unique indexes** are part of a plan without changes
   (`unenforcedUnique`) and link to the doctor. They are not part of the status, so
   the badge costs nothing extra.

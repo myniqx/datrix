@@ -10,6 +10,7 @@ import {
 	answerAmbiguous,
 	answerConflict,
 	conflictQuestion as describeConflict,
+	maskAnswer,
 } from "@datrix/core";
 import type {
 	AmbiguousChange,
@@ -21,7 +22,10 @@ import { CLIError } from "../types";
 import { formatError } from "../utils/logger";
 
 export interface QuestionOption {
-	/** Value for `--resolve`; `<id>` stands for a record id to fill in */
+	/**
+	 * Value for `--resolve`; `<id>` stands for a record id to fill in, `<value>`
+	 * for a value of the field
+	 */
 	readonly resolve: string;
 	readonly description: string;
 }
@@ -73,10 +77,12 @@ export class Answers {
 			// ids contain "->" and ":", but never "="
 			const separator = value.indexOf("=");
 			const id = value.slice(0, separator).trim();
-			const answer = value.slice(separator + 1).trim();
+			const text = value.slice(separator + 1);
+			// Spaces can belong to a value
+			const answer = /^\s*value:/.test(text) ? text.trimStart() : text.trim();
 			if (separator === -1 || !id || !answer) {
 				throw new CLIError(
-					`Invalid --resolve value: '${value}'. Expected <id>=<answer>; 'datrix migrate --dry-run --json' lists both.`,
+					`Invalid --resolve value: '${value.replace(/value:.*/s, (text) => maskAnswer(text))}'. Expected <id>=<answer>; 'datrix migrate --dry-run --json' lists both.`,
 					"MISSING_ARGUMENT",
 				);
 			}
@@ -90,8 +96,11 @@ export class Answers {
 		}
 	}
 
+	/** Without values, which may be secret */
 	get unused(): readonly string[] {
-		return [...this.answers].map(([id, answer]) => `${id}=${answer}`);
+		return [...this.answers].map(
+			([id, answer]) => `${id}=${maskAnswer(answer)}`,
+		);
 	}
 
 	applyToAmbiguous(session: MigrationSession): void {
@@ -143,7 +152,8 @@ export class Answers {
 	}
 }
 
-function invalidAnswer(answer: string, question: Question): CLIError {
+function invalidAnswer(given: string, question: Question): CLIError {
+	const answer = maskAnswer(given, { ...question, options: [] });
 	const valid = question.options.length
 		? `Possible answers:\n${formatQuestions([question])}`
 		: `These rows can only be corrected by hand: ${question.message}`;

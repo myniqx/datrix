@@ -36,6 +36,14 @@ export type OperationDescription =
 			readonly column: string;
 			readonly value: IdValue | null;
 	  }
+	| {
+			/** Rows without a value get one */
+			readonly type: "fillColumn";
+			readonly table: string;
+			readonly column: string;
+			/** Masked for `sensitive` fields */
+			readonly value: unknown;
+	  }
 	| { readonly type: "dataTransfer"; readonly description: string }
 	| { readonly type: "raw" };
 
@@ -90,6 +98,7 @@ export function describeOperation(
 				}
 			});
 		case "dataTransfer":
+			if (operation.fill) return [{ type: "fillColumn", ...operation.fill }];
 			return [{ type: "dataTransfer", description: operation.description }];
 		case "raw":
 			return [{ type: "raw" }];

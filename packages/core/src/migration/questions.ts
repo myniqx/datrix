@@ -4,13 +4,27 @@
  * Shared by the CLI and the panel.
  */
 
+import type { FieldDefinition } from "../types/core/schema";
 import type { DataConflict } from "./data-conflicts";
+import { describeFieldValue, MASK, parseFieldValue } from "./missing-values";
 import type { AmbiguousChange, MigrationSession } from "./session";
 
 export interface MigrationQuestionOption {
-	/** Value that selects it; `<id>` stands for a record id to fill in */
+	/**
+	 * Value that selects it. `<id>` stands for a record id to fill in, `<value>`
+	 * for a value of `field`
+	 */
 	readonly answer: string;
 	readonly description: string;
+}
+
+export interface MigrationQuestionField {
+	readonly name: string;
+	readonly type: FieldDefinition["type"];
+	/** Of an enum */
+	readonly values?: readonly string[];
+	/** Do not show the value */
+	readonly sensitive?: true;
 }
 
 export interface MigrationQuestion {
@@ -28,6 +42,10 @@ export interface MigrationQuestion {
 		readonly count: number;
 		readonly sampleIds: readonly (string | number)[];
 	}[];
+	/** Not unique because of the value for the empty rows of these columns */
+	readonly filled?: readonly string[];
+	/** What a `<value>` has to be */
+	readonly field?: MigrationQuestionField;
 	/** Empty when the rows can only be corrected by hand */
 	readonly options: readonly MigrationQuestionOption[];
 }
@@ -55,7 +73,27 @@ export function conflictQuestion(conflict: DataConflict): MigrationQuestion {
 				values,
 				...rows,
 			})),
+			...(conflict.filled && { filled: conflict.filled }),
 			options: [],
+		};
+	}
+	if (conflict.kind === "missing_value") {
+		const { column, definition, emptyRows } = conflict;
+		return {
+			id,
+			kind: "data_conflict",
+			message,
+			rows: emptyRows,
+			field: {
+				name: column,
+				type: definition.type,
+				...(definition.type === "enum" && { values: definition.values }),
+				...(definition.sensitive && { sensitive: true }),
+			},
+			options: conflict.possibleActions.map(() => ({
+				answer: "value:<value>",
+				description: `Set '${column}' to one value on these ${emptyRows.count} row(s): ${describeFieldValue(definition)}`,
+			})),
 		};
 	}
 	const { column, targetTable, emptyRows, orphanedRows } = conflict;
@@ -82,6 +120,19 @@ export function conflictQuestion(conflict: DataConflict): MigrationQuestion {
 	};
 }
 
+/**
+ * An answer to show or log. A value is masked if the field is `sensitive`, or
+ * not known because the answer fits no question.
+ */
+export function maskAnswer(
+	answer: string,
+	question?: MigrationQuestion,
+): string {
+	return question?.field && !question.field.sensitive
+		? answer
+		: answer.replace(/^value:.+$/s, `value:${MASK}`);
+}
+
 /** @returns false when `answer` is not one of the options */
 export function answerAmbiguous(
 	session: MigrationSession,
@@ -96,13 +147,27 @@ export function answerAmbiguous(
 
 /**
  * @returns false when `answer` is not one of the options
- * @throws when the record to assign does not exist
+ * @throws when the record to assign does not exist, or the field does not
+ *   accept the value. The message does not contain values of `sensitive` fields.
  */
 export async function answerConflict(
 	session: MigrationSession,
 	conflict: DataConflict,
 	answer: string,
 ): Promise<boolean> {
+	if (conflict.kind === "missing_value") {
+		const text = /^value:(.*)$/s.exec(answer)?.[1];
+		if (text === undefined || !conflict.possibleActions.includes("fill")) {
+			return false;
+		}
+		const { definition, column } = conflict;
+		await session.resolveDataConflict(
+			conflict,
+			"fill",
+			parseFieldValue(text, definition, column),
+		);
+		return true;
+	}
 	const recordId = /^assign:(.+)$/.exec(answer)?.[1];
 	if (recordId !== undefined && conflict.possibleActions.includes("assign")) {
 		await session.resolveDataConflict(conflict, "assign", recordId);

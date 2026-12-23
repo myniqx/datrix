@@ -104,6 +104,20 @@ export function getColumnName(
 	return field?.type === "relation" ? (field.foreignKey ?? name) : name;
 }
 
+/** Columns of all unique fields and indexes of a table */
+export function uniqueColumns(
+	schema: SchemaDefinition,
+): readonly (readonly string[])[] {
+	return [
+		...Object.entries(schema.fields).flatMap(([name, field]) =>
+			isUniqueColumn(field) ? [[name]] : [],
+		),
+		...(schema.indexes ?? []).flatMap(({ unique, fields }) =>
+			unique ? [fields.map((name) => getColumnName(schema.fields, name))] : [],
+		),
+	];
+}
+
 /**
  * Whether two references produce the same foreign key constraint.
  */

@@ -26,6 +26,7 @@ const ICONS: Readonly<
 	dropIndex: [Minus, "text-muted-foreground"],
 	modifyColumn: [Pencil, "text-primary"],
 	fillForeignKey: [Pencil, "text-warning"],
+	fillColumn: [Pencil, "text-primary"],
 	raw: [Pencil, "text-warning"],
 	renameTable: [ArrowRight, "text-highlight"],
 	renameColumn: [ArrowRight, "text-highlight"],

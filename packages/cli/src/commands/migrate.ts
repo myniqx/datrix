@@ -11,11 +11,14 @@
 import type { IdConversion } from "@datrix/panel";
 import type {
 	DataConflict,
-	ForeignKeyConflict,
 	MigrationSession,
 	MigrationPlan,
 } from "@datrix/core";
-import { describeOperation, suggestsStructureMismatch } from "@datrix/core";
+import {
+	answerConflict,
+	describeOperation,
+	suggestsStructureMismatch,
+} from "@datrix/core";
 import type { MigrateCommandOptions } from "../types";
 import { CLIError } from "../types";
 import {
@@ -173,6 +176,19 @@ function displayPlan(plan: MigrationPlan, verbose: boolean): void {
 		logger.log("");
 	}
 
+	const fills = plan.operations
+		.flatMap(describeOperation)
+		.flatMap((change) =>
+			change.type === "fillColumn"
+				? [`${change.table}.${change.column} = ${JSON.stringify(change.value)}`]
+				: [],
+		);
+	if (fills.length > 0) {
+		logger.log(yellow("Values for rows WITHOUT one:"));
+		for (const fill of fills) logger.log(`  ~ ${fill}`);
+		logger.log("");
+	}
+
 	if (plan.tablesToDrop.length > 0) {
 		logger.log(red("Tables to DROP:"));
 		for (const tableName of plan.tablesToDrop) {
@@ -292,22 +308,31 @@ async function findOpenConflicts(
 	session: MigrationSession,
 	answers: Answers,
 ): Promise<readonly DataConflict[]> {
-	let conflicts: readonly DataConflict[];
-	try {
-		conflicts = await session.findDataConflicts();
-	} catch (error) {
-		throw new CLIError(
-			`Failed to check existing data: ${formatError(error)}${mismatchHint(error)}`,
-			"EXECUTION_ERROR",
-			error,
+	for (;;) {
+		let conflicts: readonly DataConflict[];
+		try {
+			conflicts = await session.findDataConflicts();
+		} catch (error) {
+			throw new CLIError(
+				`Failed to check existing data: ${formatError(error)}${mismatchHint(error)}`,
+				"EXECUTION_ERROR",
+				error,
+			);
+		}
+		const open = await answers.applyToConflicts(session, conflicts);
+		// A value can raise another conflict, and is part of the plan only after
+		// another look at the rows
+		const isFilled = conflicts.some(
+			(conflict) =>
+				conflict.kind === "missing_value" && !open.includes(conflict),
 		);
+		if (!isFilled) return open;
 	}
-	return answers.applyToConflicts(session, conflicts);
 }
 
 /**
  * Show schema changes the existing rows do not allow and ask how to correct
- * the rows.
+ * the rows, until none is left.
  *
  * @returns false when the user cancelled
  */
@@ -316,9 +341,19 @@ async function resolveDataConflicts(
 	answers: Answers,
 	dryRun: boolean,
 ): Promise<boolean> {
-	const conflicts = await findOpenConflicts(session, answers);
-	if (conflicts.length === 0) return true;
+	for (;;) {
+		const conflicts = await findOpenConflicts(session, answers);
+		if (conflicts.length === 0) return true;
+		if (!(await askAboutConflicts(session, conflicts, dryRun))) return false;
+		if (dryRun) return true;
+	}
+}
 
+async function askAboutConflicts(
+	session: MigrationSession,
+	conflicts: readonly DataConflict[],
+	dryRun: boolean,
+): Promise<boolean> {
 	logger.log("");
 	logger.log(yellow("Existing data does not allow these changes:"));
 	logger.log("");
@@ -332,8 +367,11 @@ async function resolveDataConflicts(
 	if (manual.length > 0) {
 		throw new CLIError(
 			`Correct the rows of ${manual.map((c) => c.id).join(", ")} first. Nothing was changed.` +
-				(manual.some((c) => c.kind !== "duplicate")
+				(manual.some((c) => c.kind === "foreign_key")
 					? " For a new required relation: migrate it as optional, fill it in, then make it required."
+					: "") +
+				(manual.some((c) => c.kind === "duplicate" && c.filled)
+					? " Another value for the empty rows can solve it as well."
 					: ""),
 			"EXECUTION_ERROR",
 		);
@@ -362,10 +400,19 @@ async function resolveDataConflicts(
 		const { action, description } = await choose(options);
 
 		if (action === "cancel") return false;
-		if (action === "set_null") {
+		if (conflict.kind === "missing_value") {
+			await askUntilValid(
+				`Value for '${conflict.id}': `,
+				async (answer) =>
+					void (await answerConflict(session, conflict, `value:${answer}`)),
+			);
+		} else if (action === "set_null") {
 			await session.resolveDataConflict(conflict, action);
 		} else {
-			await askRecordId(session, conflict);
+			await askUntilValid(
+				`Id of the '${conflict.targetTable}' record: `,
+				(answer) => session.resolveDataConflict(conflict, "assign", answer),
+			);
 		}
 		logger.log(green(`  → Resolved as: ${description}`));
 		logger.log("");
@@ -373,14 +420,14 @@ async function resolveDataConflicts(
 	return true;
 }
 
-async function askRecordId(
-	session: MigrationSession,
-	conflict: ForeignKeyConflict,
+async function askUntilValid(
+	question: string,
+	give: (answer: string) => Promise<void>,
 ): Promise<void> {
 	for (let attempt = 1; ; attempt++) {
-		const answer = await ask(`Id of the '${conflict.targetTable}' record: `);
+		const answer = await ask(question);
 		try {
-			await session.resolveDataConflict(conflict, "assign", answer);
+			await give(answer);
 			return;
 		} catch (error) {
 			if (attempt === MAX_ATTEMPTS) {

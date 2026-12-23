@@ -12,11 +12,13 @@ import {
 	explainsErrors,
 	failureSummary,
 	fixSummary,
+	givenValue,
 	groupChanges,
 	isDatabaseError,
 	isOutdatedPlan,
 	needsDoctor,
 	repairable,
+	valueAnswer,
 	withAnswer,
 } from "../web/src/lib/structure";
 
@@ -63,6 +65,25 @@ describe("changes", () => {
 		[change({ type: "fillForeignKey", destructive: true }), "Overwrites data"],
 	])("names the effect on data", (item, text) => {
 		expect(dataEffect(item)).toBe(text);
+	});
+});
+
+describe("values of questions", () => {
+	it.each([
+		["a: b", "value:a: b"],
+		["", "value:"],
+		[5, "value:5"],
+		[false, "value:false"],
+		[new Date(0), "value:1970-01-01T00:00:00.000Z"],
+		[["a", 1], 'value:["a",1]'],
+	])("writes %j as text", (value, answer) => {
+		expect(valueAnswer(value)).toBe(answer);
+		expect(givenValue(answer)).toBe(answer.slice(6));
+	});
+
+	it("knows other answers", () => {
+		expect(givenValue(null)).toBeUndefined();
+		expect(givenValue("assign:1")).toBeUndefined();
 	});
 });
 

@@ -102,6 +102,27 @@ Without a TTY, pass the answer with [`--resolve`](#answering-without-a-terminal)
 
 **New (Unreleased):** MongoDB and JSON are checked as well.
 
+**Other required fields (New in Unreleased)** are checked too: a required field is added to a table that has rows, or an optional one with empty rows becomes required. Rows get their value like this, on every database:
+
+- A fixed `default` is written into them without asking.
+- Otherwise `migrate` asks for **one value for all of these rows**, also if the `default` is a function, which makes values for new records only. The value has to fit the field, including its limits and custom validator.
+- A `unique` field cannot have the same value twice. If several rows are empty, there is nothing to choose: migrate the field as optional, give every row its own value, then make it required. Whether the value is taken already is checked as well, also for a unique index over several fields.
+
+```bash
+datrix migrate --yes --resolve "items.status=value:draft"
+```
+
+| Field | `<value>` in `value:<value>` |
+|---|---|
+| `string`, `enum` | The text as it is, `value:` alone is an empty text |
+| `number`, `boolean`, `uuid` | `5`, `true`, the UUID |
+| `date` | `2026-01-31T12:00:00Z`; without a time zone, the one of your machine applies |
+| `json`, `array` | JSON, e.g. `["a","b"]` |
+
+Values of `sensitive` fields are shown as `***`. They are visible while you type them, and `--resolve` can end up in the history of your shell.
+
+In code, use `session.resolveDataConflict(conflict, "fill", value)`, then call `findDataConflicts()` again: the value can raise a further conflict.
+
 **Duplicates** are checked on every database: a field or index that becomes `unique` while several rows share a value stops the migration and lists the values with the ids of their rows. There is nothing to choose; correct the rows, then run `migrate` again.
 
 ### Answering without a terminal
@@ -146,6 +167,7 @@ datrix migrate --yes \
 - **Repeat until `ready` is `true`.** Rows can only be checked once ambiguous changes are answered, so an answer can reveal a further question. `operations` is `null` until then.
 - **Missing or invalid answers** stop the migration before anything is changed; the error lists the possible answers.
 - **Answers no question asked for** are ignored with a warning, so the same command works on a database that is already migrated or has no affected rows.
+- **`field`** (New in Unreleased) tells the type a `<value>` has to have, with the `values` of an enum.
 - **Empty `options`** means the rows have to be corrected by hand.
 - **`unenforcedUnique`** (New in Unreleased) lists unique columns the database does not enforce, as `{ "table", "columns" }`. With `"refusesEmpty": true`, the database enforces them, but also refuses a second document without a value. Run [`datrix doctor`](#datrix-doctor) if it is not empty. It is `null` while there are changes to apply.
 

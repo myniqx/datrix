@@ -17,6 +17,7 @@ export type {
 	DataConflictAction,
 	DuplicateConflict,
 	ForeignKeyConflict,
+	MissingValueConflict,
 } from "./data-conflicts";
 export type { IdTypeChange, IdMapping, IdTypeMigrationResult } from "./id-type";
 export type {
@@ -31,8 +32,13 @@ export {
 	answerAmbiguous,
 	answerConflict,
 	conflictQuestion,
+	maskAnswer,
 } from "./questions";
-export type { MigrationQuestion, MigrationQuestionOption } from "./questions";
+export type {
+	MigrationQuestion,
+	MigrationQuestionField,
+	MigrationQuestionOption,
+} from "./questions";
 export { describeOperation, suggestsStructureMismatch } from "./describe";
 export type { OperationDescription } from "./describe";
 

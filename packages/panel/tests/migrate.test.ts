@@ -604,6 +604,107 @@ describe("data conflicts", () => {
 	});
 });
 
+describe("rows without a value", () => {
+	const required = (options: object = {}) =>
+		item({
+			title: text,
+			code: { ...text, required: true, ...options } as FieldDefinition,
+		});
+
+	it("asks for a value and writes it", async () => {
+		await setup(item());
+		const ids = [
+			await create("item", { title: "a" }),
+			await create("item", { title: "b" }),
+		];
+		await open([required()]);
+		const current = await plan();
+		expect(current).toMatchObject({
+			ready: false,
+			questions: [
+				{
+					id: "items.code",
+					schema: "item",
+					field: "code",
+					rows: { count: 2, sampleIds: ids },
+					options: [{ answer: "value:<value>" }],
+					answer: null,
+				},
+			],
+		});
+		const refused = await rpc("migrate.resolve", current.id, {
+			"items.code": `value:${"x".repeat(81)}`,
+		});
+		expect(refused).toMatchObject({
+			ok: false,
+			error: { message: expect.stringContaining("does not accept") },
+		});
+		const ready = await resolve(current.id, { "items.code": "value:c: 1" });
+		expect(ready).toMatchObject({
+			ready: true,
+			questions: [{ answer: "value:c: 1" }],
+		});
+		expect(ready.changes!.map(({ type, text }) => [type, text])).toEqual([
+			["addColumn", "Add column code"],
+			["fillColumn", 'Set code to "c: 1" where it has no value'],
+			["modifyColumn", "Change column code"],
+		]);
+		expect((await apply(ready.id)).ok).toBe(true);
+		expect((await rows("item")).map((row) => row["code"])).toEqual([
+			"c: 1",
+			"c: 1",
+		]);
+	});
+
+	it("raises a question about duplicates, which another value settles", async () => {
+		const code = { ...text, unique: true } as FieldDefinition;
+		await setup(item({ title: text, code }));
+		const ids = [
+			await create("item", { title: "a", code: "x" }),
+			await create("item", { title: "b" }),
+		];
+		await open([required({ unique: true })]);
+		const taken = await resolve((await plan()).id, { "items.code": "value:x" });
+		expect(taken).toMatchObject({
+			ready: false,
+			questions: [
+				{ id: "items.code", answer: "value:x" },
+				{
+					id: "unique:items.code",
+					filled: ["code"],
+					options: [],
+					duplicates: [{ values: ["x"], count: 2, sampleIds: ids }],
+				},
+			],
+		});
+		const ready = await resolve(taken.id, { "items.code": "value:y" });
+		expect(ready.questions).toHaveLength(1);
+		expect((await apply(ready.id)).ok).toBe(true);
+	});
+
+	it("keeps a secret value on the server", async () => {
+		await setup(item());
+		await create("item", { title: "a" });
+		await open([
+			required({ sensitive: true }),
+			{ name: "extra", fields: { title: text } },
+		]);
+		const first = await resolve((await plan()).id, {
+			"items.code": "value:s3cret",
+		});
+		// The browser sends back all answers it was shown
+		const shown = Object.fromEntries(
+			first.questions.map(({ id, answer }) => [id, answer!]),
+		);
+		const ready = await resolve(first.id, shown);
+		expect(ready.ready).toBe(true);
+		const outcome = await apply(ready.id);
+		expect(outcome.ok).toBe(true);
+		expect(JSON.stringify([first, ready, outcome])).not.toContain("s3cret");
+		expect(await datrix!.count("item", { code: "s3cret" } as never)).toBe(1);
+	});
+});
+
 describe("failures", () => {
 	it("reports what was applied and what was not", async () => {
 		await setup(item(), owner);

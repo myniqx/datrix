@@ -14,6 +14,7 @@ import {
 	answerConflict,
 	conflictQuestion,
 	type DataConflict,
+	maskAnswer,
 	type Datrix,
 	DATRIX_META_MODEL,
 	type MigrationExecutionResult,
@@ -43,6 +44,8 @@ interface Plan {
 	readonly session: MigrationSession;
 	readonly view: MigrationPlanView;
 	readonly describe: ChangeDescriber;
+	/** Answers that were accepted. The view has them without secret values. */
+	readonly given: Answers;
 }
 
 function outdated(message: string): PanelError {
@@ -87,8 +90,11 @@ function ambiguousTitle(change: AmbiguousChange): string {
 }
 
 function conflictTitle(conflict: DataConflict): string {
+	if (conflict.kind === "missing_value") {
+		return `Which ${conflict.column} do existing rows of ${conflict.tableName} get?`;
+	}
 	return conflict.kind === "duplicate"
-		? `${conflict.tableName} has duplicate values in ${conflict.columns.join(" + ")}`
+		? `${conflict.tableName} ${conflict.filled ? "would have" : "has"} duplicate values in ${conflict.columns.join(" + ")}`
 		: `Rows of ${conflict.tableName} do not fit the new ${conflict.column}`;
 }
 
@@ -147,23 +153,28 @@ export class Migrations {
 			);
 		}
 		return this.jobs.read(async () => {
-			const previous = this.answersOf(this.get(id).view);
+			const { given: previous, view } = this.get(id);
+			const shown = this.answersOf(view);
 			this.current = await this.build(
-				answers as Answers,
+				// Masked values come back as they were shown
+				Object.fromEntries(
+					Object.entries(answers as Answers).map(([question, answer]) => [
+						question,
+						answer === shown[question]
+							? (previous[question] ?? answer)
+							: answer,
+					]),
+				),
 				// A new answer can make an earlier one impossible, that is asked again
 				(question, answer) => previous[question] !== answer,
 			);
-			this.answers = Object.fromEntries(
-				this.current.view.questions.flatMap(({ id, answer }) =>
-					answer === null ? [] : [[id, answer]],
-				),
-			);
+			this.answers = this.current.given;
 			return this.current.view;
 		});
 	}
 
 	async apply(id: unknown): Promise<MigrationOutcome> {
-		const { view } = this.get(id);
+		const { view, given } = this.get(id);
 		if (!view.ready) {
 			throw new PanelError(
 				"Some questions of this plan have no answer yet",
@@ -188,7 +199,7 @@ export class Migrations {
 		return this.jobs.change(async () => {
 			try {
 				// The database may have been changed from outside, e.g. by the CLI
-				const plan = await this.build(this.answersOf(view), () => true).catch(
+				const plan = await this.build(given, () => true).catch(
 					(error: unknown) => {
 						throw outdated(`The plan no longer fits: ${messageOf(error)}.`);
 					},
@@ -274,6 +285,7 @@ export class Migrations {
 		const session = await this.datrix.beginMigrate();
 		const outdatedSchemas = this.findOutdated(session);
 		const questions: PanelQuestion[] = [];
+		const given: Record<string, string> = {};
 
 		const ask = async (
 			question: MigrationQuestion,
@@ -286,7 +298,7 @@ export class Migrations {
 			try {
 				if (answer !== null && !(await give(answer))) {
 					throw new PanelError(
-						`'${answer}' is not a possible answer for '${question.id}'`,
+						`'${maskAnswer(answer, question)}' is not a possible answer for '${question.id}'`,
 						"PANEL_INVALID_REQUEST",
 					);
 				}
@@ -294,15 +306,19 @@ export class Migrations {
 				if (answer !== null && strict(question.id, answer)) throw error;
 				answer = null;
 			}
-			const { id, message, rows, duplicates, options } = question;
+			const { id, message, rows, duplicates, filled, field, options } =
+				question;
+			if (answer !== null) given[id] = answer;
 			questions.push({
 				id,
 				message,
 				options,
 				...(rows && { rows }),
 				...(duplicates && { duplicates }),
+				...(filled && { filled }),
+				...(field && { field: field.name }),
 				...about,
-				answer,
+				answer: answer === null ? null : maskAnswer(answer, question),
 			});
 		};
 
@@ -334,21 +350,32 @@ export class Migrations {
 		const describe = createChangeDescriber(session);
 		let changes: readonly PanelChange[] | null = null;
 		if (!session.idTypeChange && !session.hasUnresolvedAmbiguous()) {
-			for (const conflict of await session.findDataConflicts()) {
-				const target =
-					conflict.kind === "foreign_key"
-						? schemaOfTable(this.datrix, conflict.targetTable)?.name
-						: undefined;
-				await ask(
-					conflictQuestion(conflict),
-					{
-						title: conflictTitle(conflict),
-						schema:
-							schemaOfTable(this.datrix, conflict.tableName)?.name ?? null,
-						...(target !== undefined && { target }),
-					},
-					(answer) => answerConflict(session, conflict, answer),
-				);
+			// A value can raise another conflict, and is part of the plan only after
+			// another look at the rows
+			const seen = new Set<string>();
+			for (let again = true; again;) {
+				again = false;
+				for (const conflict of await session.findDataConflicts()) {
+					if (seen.has(conflict.id)) continue;
+					seen.add(conflict.id);
+					const target =
+						conflict.kind === "foreign_key"
+							? schemaOfTable(this.datrix, conflict.targetTable)?.name
+							: undefined;
+					await ask(
+						conflictQuestion(conflict),
+						{
+							title: conflictTitle(conflict),
+							schema:
+								schemaOfTable(this.datrix, conflict.tableName)?.name ?? null,
+							...(target !== undefined && { target }),
+						},
+						(answer) => answerConflict(session, conflict, answer),
+					);
+					again ||=
+						conflict.kind === "missing_value" &&
+						Object.hasOwn(given, conflict.id);
+				}
 			}
 			changes = await Promise.all(
 				session
@@ -362,6 +389,7 @@ export class Migrations {
 		return {
 			session,
 			describe,
+			given,
 			view: {
 				id: randomUUID(),
 				pending: session.hasChanges(),

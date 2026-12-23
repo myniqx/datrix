@@ -54,7 +54,9 @@ datrix migrate --yes --resolve "users.name->fullName=rename" --resolve "orders.c
 
 When a model was renamed, one answer is enough: its junction tables and the foreign keys named after it are renamed in the same migration.
 
-`migrate` asks when a change is ambiguous (rename or drop + add) and when existing rows do not fit it (a required relation added to a table with rows, or foreign keys pointing at records the target table does not have). Without a terminal, answer with `--resolve`; `--dry-run --json` lists the exact values. An answer can reveal a further question, so repeat until `ready` is `true`. While an answer is missing or invalid, nothing is changed.
+`migrate` asks when a change is ambiguous (rename or drop + add) and when existing rows do not fit it (a required field or relation added to a table with rows, or foreign keys pointing at records the target table does not have). Without a terminal, answer with `--resolve`; `--dry-run --json` lists the exact values. An answer can reveal a further question, so repeat until `ready` is `true`. While an answer is missing or invalid, nothing is changed.
+
+For rows without a value in a field that becomes required, the answer is `--resolve "items.status=value:draft"`. A fixed `default` is written into them without asking.
 
 #### Missing unique indexes
 

@@ -42,6 +42,8 @@ function fakeSession(overrides: FakeSessionOverrides = {}): {
 	const resolveAmbiguous = vi.fn();
 	const resolveDataConflict = vi.fn().mockResolvedValue(undefined);
 
+	const resolved = new Set<unknown>();
+
 	const session = {
 		hasChanges: () => overrides.hasChanges ?? true,
 		ambiguous: overrides.ambiguous ?? [],
@@ -52,8 +54,13 @@ function fakeSession(overrides: FakeSessionOverrides = {}): {
 			operations: [],
 		}),
 		resolveAmbiguous,
-		findDataConflicts: async () => overrides.conflicts ?? [],
-		resolveDataConflict,
+		// Leaves out what is resolved, like a real session
+		findDataConflicts: async () =>
+			(overrides.conflicts ?? []).filter((conflict) => !resolved.has(conflict)),
+		resolveDataConflict: async (...args: unknown[]) => {
+			await resolveDataConflict(...args);
+			resolved.add(args[0]);
+		},
 		findUnenforcedUnique: async () => overrides.unenforced ?? [],
 		apply,
 	} as unknown as MigrationSession;

@@ -16,6 +16,7 @@ import {
 	ExportWriter,
 	ImportReader,
 	QueryRunner,
+	RowSummary,
 } from "../types/adapter";
 import {
 	SchemaDefinition,
@@ -51,13 +52,26 @@ import {
 	findDataConflict,
 	findDefaultConflict,
 	findDuplicateConflict,
+	findFilledConflict,
+	missingValueConflict,
+	ROW_SAMPLE_SIZE,
 } from "./data-conflicts";
+import {
+	applyFills,
+	checkFieldValue,
+	type ColumnFill,
+	getRowDefault,
+	needsValue,
+	relaxDefinition,
+	type UniqueColumn,
+} from "./missing-values";
 import {
 	getColumnName,
 	getFieldReference,
 	getIndexName,
 	isSameReference,
 	isUniqueColumn,
+	uniqueColumns,
 } from "./structure";
 import {
 	findForeignKeyRenames,
@@ -170,6 +184,10 @@ export class MigrationSession {
 		readonly newDefinition: FieldDefinition;
 	}[] = [];
 	private conflictResolutions: Map<string, IdValue | null> = new Map();
+	/** Values for fields that become required, by `<table>.<column>` */
+	private readonly fillValues = new Map<string, unknown>();
+	/** What to write into which rows, as of the last look at the data */
+	private fills = new Map<string, ColumnFill>();
 	private initialized = false;
 
 	constructor(datrix: IDatrix) {
@@ -1430,8 +1448,12 @@ export class MigrationSession {
 
 	/**
 	 * Find schema changes the existing rows do not allow, e.g. a required
-	 * relation added to a table that already has rows, or a field that becomes
+	 * field added to a table that already has rows, or a field that becomes
 	 * unique while two rows have the same value. Read-only.
+	 *
+	 * An answer can raise another conflict, e.g. when the value for the empty
+	 * rows is taken in a unique column, so call it again after resolving.
+	 * `getPlan()` is complete only after this.
 	 *
 	 * Call it once ambiguous changes are resolved. Conflicts already resolved
 	 * with `resolveDataConflict()` are left out; `apply()` refuses to start
@@ -1445,11 +1467,15 @@ export class MigrationSession {
 			);
 		}
 
-		const conflicts: DataConflict[] = [];
+		const conflicts: DataConflict[] = [...(await this.findMissingValues())];
+		const filled = await this.findFilledConflicts(
+			new Set(conflicts.map(({ id }) => id)),
+		);
+		conflicts.push(...filled.conflicts);
 		for (const diff of this.differences) {
 			const found = [
 				await this.findForeignKeyConflict(diff),
-				await this.findUniqueConflict(diff),
+				await this.findUniqueConflict(diff, filled.checked),
 			];
 			for (const conflict of found) {
 				// A renamed column can be modified as well
@@ -1459,6 +1485,156 @@ export class MigrationSession {
 			}
 		}
 		return conflicts;
+	}
+
+	/**
+	 * Rows without a value for a field that becomes required. A default is
+	 * written into them without asking, as adapters do when they add a column.
+	 */
+	private async findMissingValues(): Promise<readonly DataConflict[]> {
+		this.fills = new Map();
+		const conflicts: DataConflict[] = [];
+		const tableRows = new Map<string, RowSummary>();
+		for (const diff of this.differences) {
+			if (diff.type !== "fieldAdded" && diff.type !== "fieldModified") continue;
+			const { tableName, fieldName } = diff;
+			const isAdded = diff.type === "fieldAdded";
+			const definition = isAdded ? diff.definition : diff.newDefinition;
+			if (!needsValue(definition)) continue;
+			if (!isAdded && diff.oldDefinition.required) continue;
+			const rowDefault = getRowDefault(definition);
+			if (isAdded && rowDefault !== undefined) continue;
+
+			const table = this.currentTableName(tableName);
+			const known = isAdded ? tableRows.get(table) : undefined;
+			const emptyRows =
+				known ??
+				(await this.adapter.findRows!(
+					table,
+					isAdded
+						? { kind: "all" }
+						: {
+								kind: "null",
+								column:
+									this.currentColumnName(tableName, fieldName) ?? fieldName,
+							},
+					ROW_SAMPLE_SIZE,
+				));
+			if (isAdded) tableRows.set(table, emptyRows);
+			if (emptyRows.count === 0) continue;
+
+			const id = `${tableName}.${fieldName}`;
+			const conflict = missingValueConflict(
+				tableName,
+				fieldName,
+				definition,
+				this.findSchemaByTable(tableName),
+				emptyRows,
+			);
+			const value =
+				rowDefault ??
+				(conflict.possibleActions.length > 0
+					? this.fillValues.get(id)
+					: undefined);
+			if (value === undefined) {
+				conflicts.push(conflict);
+				continue;
+			}
+			this.fills.set(id, {
+				value,
+				all: isAdded,
+				sensitive: definition.sensitive === true,
+				relaxes:
+					!isAdded &&
+					this.differ.isFieldModified(
+						diff.oldDefinition,
+						relaxDefinition(definition),
+					),
+			});
+		}
+		return conflicts;
+	}
+
+	/**
+	 * Unique fields and indexes with a column that gets values: rows can become
+	 * equal, also if the constraint itself does not change.
+	 *
+	 * @param unanswered - Columns whose value is not known yet
+	 * @returns ids of all constraints that were checked, besides the conflicts
+	 */
+	private async findFilledConflicts(unanswered: ReadonlySet<string>): Promise<{
+		readonly conflicts: readonly DataConflict[];
+		readonly checked: ReadonlySet<string>;
+	}> {
+		const written = new Map<string, NonNullable<UniqueColumn["fill"]>>(
+			this.fills,
+		);
+		for (const diff of this.differences) {
+			if (diff.type !== "fieldAdded" || diff.definition.type === "relation") {
+				continue;
+			}
+			const id = `${diff.tableName}.${diff.fieldName}`;
+			const value =
+				this.conflictResolutions.get(id) ?? getRowDefault(diff.definition);
+			if (value !== undefined && !written.has(id)) {
+				written.set(id, { value, all: true });
+			}
+		}
+
+		const conflicts: DataConflict[] = [];
+		const checked = new Set<string>();
+		if (written.size === 0) return { conflicts, checked };
+		for (const schema of this.currentSchemas.values()) {
+			const tableName = schema.tableName ?? schema.name;
+			const currentTable = this.currentTableName(tableName);
+			const names = Object.keys(schema.fields);
+			const columnOf = (name: string) => ({
+				name,
+				current: this.currentColumnName(tableName, name),
+				fill: written.get(`${tableName}.${name}`),
+			});
+			const stored = this.databaseSchemas.get(currentTable);
+			const constraints = [
+				...uniqueColumns(schema).map((columns) => ({
+					columns: columns.map(columnOf),
+					removed: false,
+				})),
+				// Still there while the values are written. MongoDB cannot drop an
+				// index in between.
+				...(stored ? uniqueColumns(stored) : []).map((columns) => ({
+					columns: columns.map((current) =>
+						columnOf(
+							names.find(
+								(name) => this.currentColumnName(tableName, name) === current,
+							) ?? current,
+						),
+					),
+					removed: true,
+				})),
+			];
+			for (const { columns, removed } of constraints) {
+				const id = `unique:${tableName}.${columns.map(({ name }) => name).join("+")}`;
+				if (
+					checked.has(id) ||
+					!columns.some(({ fill }) => fill) ||
+					columns.some(({ name }) => unanswered.has(`${tableName}.${name}`)) ||
+					// One value for a new column: see findDefaultConflict
+					(columns.length === 1 && columns[0]!.fill?.all)
+				) {
+					continue;
+				}
+				checked.add(id);
+				const conflict = await findFilledConflict(this.adapter, {
+					tableName,
+					currentTable,
+					columns,
+					schema,
+					removed,
+				});
+				if (conflict) conflicts.push(conflict);
+			}
+		}
+		return { conflicts, checked };
 	}
 
 	/**
@@ -1513,6 +1689,7 @@ export class MigrationSession {
 
 	private async findUniqueConflict(
 		diff: SchemaDiff,
+		checked: ReadonlySet<string>,
 	): Promise<DataConflict | null> {
 		if (diff.type === "fieldAdded") {
 			return isUniqueColumn(diff.definition)
@@ -1546,6 +1723,12 @@ export class MigrationSession {
 			return null;
 		}
 
+		if (
+			"tableName" in diff &&
+			checked.has(`unique:${diff.tableName}.${columns.join("+")}`)
+		) {
+			return null;
+		}
 		const currentColumns = columns.map((column) =>
 			this.currentColumnName(diff.tableName, column),
 		);
@@ -1566,6 +1749,7 @@ export class MigrationSession {
 	 *
 	 * @param recordId - For `assign`: id of an existing record in the
 	 *   conflict's target table
+	 * @param value - For `fill`: a value the field accepts
 	 */
 	async resolveDataConflict(
 		conflict: DataConflict,
@@ -1578,8 +1762,13 @@ export class MigrationSession {
 	): Promise<void>;
 	async resolveDataConflict(
 		conflict: DataConflict,
+		action: "fill",
+		value: unknown,
+	): Promise<void>;
+	async resolveDataConflict(
+		conflict: DataConflict,
 		action: DataConflictAction,
-		recordId?: IdValue,
+		value?: unknown,
 	): Promise<void> {
 		if (
 			conflict.kind === "duplicate" ||
@@ -1590,6 +1779,12 @@ export class MigrationSession {
 				"MIGRATION_ERROR",
 			);
 		}
+		if (conflict.kind === "missing_value") {
+			const { id, definition, column } = conflict;
+			checkFieldValue(value, definition, column);
+			this.fillValues.set(id, value);
+			return;
+		}
 		if (action === "set_null") {
 			this.conflictResolutions.set(conflict.id, null);
 			return;
@@ -1597,7 +1792,7 @@ export class MigrationSession {
 
 		const targetSchema = this.findSchemaByTable(conflict.targetTable);
 		const id = targetSchema
-			? normalizeIdValue(recordId, getSchemaIdKind(targetSchema))
+			? normalizeIdValue(value, getSchemaIdKind(targetSchema))
 			: undefined;
 		const found =
 			id !== undefined &&
@@ -1608,7 +1803,7 @@ export class MigrationSession {
 			));
 		if (id === undefined || !found || found.count === 0) {
 			throw new MigrationSystemError(
-				`'${conflict.targetTable}' has no record with id '${recordId}'`,
+				`'${conflict.targetTable}' has no record with id '${String(value)}'`,
 				"VALIDATION_ERROR",
 			);
 		}
@@ -1972,9 +2167,12 @@ export class MigrationSession {
 		}
 
 		const operations = this.injectDataTransferOperations(
-			applyConflictResolutions(
-				this.generator.generateOperations(this.differences),
-				this.conflictResolutions,
+			applyFills(
+				applyConflictResolutions(
+					this.generator.generateOperations(this.differences),
+					this.conflictResolutions,
+				),
+				this.fills,
 			),
 		);
 

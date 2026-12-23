@@ -120,6 +120,13 @@ export interface RawSQLOperation extends BaseMigrationOperation {
 export interface DataTransferOperation extends BaseMigrationOperation {
 	readonly type: "dataTransfer";
 	readonly description: string;
+	/** Set if one value is written into the rows without one */
+	readonly fill?: {
+		readonly table: string;
+		readonly column: string;
+		/** Masked for `sensitive` fields */
+		readonly value: unknown;
+	};
 	readonly execute: (runner: QueryRunner) => Promise<void>;
 }
 

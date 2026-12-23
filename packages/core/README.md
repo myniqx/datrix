@@ -358,15 +358,19 @@ for (const change of session.ambiguous) {
   session.resolveAmbiguous(change.id, change.possibleActions[0].type)
 }
 
-// Existing rows that do not fit a new relation
+// Existing rows that do not fit a new field or relation
 for (const conflict of await session.findDataConflicts()) {
-  // "set_null", or "assign" with the id of an existing record;
-  // conflict.possibleActions lists what is allowed
+  // "set_null", "assign" with the id of an existing record, or "fill" with a
+  // value for rows without one; conflict.possibleActions lists what is allowed
   await session.resolveDataConflict(conflict, "assign", 2)
 }
 
 await session.apply()
 ```
+
+A value given with `"fill"` can raise a further conflict in a unique column, so
+call `findDataConflicts()` until it returns nothing. `getPlan()` is complete only
+after that.
 
 `apply()` throws before changing anything while one of these is unresolved. If
 the database refuses a change halfway, it throws a `MigrationFailedError`;
