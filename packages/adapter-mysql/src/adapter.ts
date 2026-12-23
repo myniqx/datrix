@@ -77,6 +77,7 @@ import { findDuplicates } from "./duplicates";
 import {
 	buildCollationClause,
 	getColumnCollation,
+	getServer,
 	resolveCollation,
 } from "./collation";
 import { buildComparableColumn, findRows } from "./rows";
@@ -828,6 +829,14 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 					if (metaRow["key"] === newKey && storedSchema.tableName !== to) {
 						storedSchema.tableName = to;
 						changed = true;
+						// Names of CHECKs belong to the database: a new table with the
+						// old name could not have the same enum field
+						for (const [name, field] of Object.entries(storedSchema.fields)) {
+							const enumCheck = this.buildEnumCheckConstraint(to, name, field);
+							if (!enumCheck) continue;
+							await this.dropEnumChecks(to, name, queryRunner!);
+							await client.execute(`ALTER TABLE ${escapedTo} ADD ${enumCheck}`);
+						}
 					}
 					if (metaRow["key"] === newKey && storedSchema.indexes) {
 						storedSchema = {
@@ -931,6 +940,8 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 						// Drop FK constraints on this column before dropping it
 						await this.dropForeignKeys(tableName, op.column, queryRunner!);
 
+						await this.dropEnumChecks(tableName, op.column, queryRunner!);
+
 						const columnName = escapeIdentifier(op.column);
 						statements.push(
 							`ALTER TABLE ${escapedTable} DROP COLUMN ${columnName}`,
@@ -991,9 +1002,27 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 								);
 							}
 						}
+						const enumCheck = this.buildEnumCheckConstraint(
+							tableName,
+							op.column,
+							op.newDefinition,
+						);
+						const checkChanged =
+							enumCheck !==
+							this.buildEnumCheckConstraint(
+								tableName,
+								op.column,
+								stored.fields[op.column],
+							);
+						if (checkChanged) {
+							await this.dropEnumChecks(tableName, op.column, queryRunner!);
+						}
 						statements.push(
 							`ALTER TABLE ${escapedTable} MODIFY COLUMN ${columnDef}`,
 						);
+						if (checkChanged && enumCheck) {
+							statements.push(`ALTER TABLE ${escapedTable} ADD ${enumCheck}`);
+						}
 						if (isUnique) {
 							statements.push(
 								...(await this.buildAddUnique(
@@ -1015,9 +1044,23 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 					case "renameColumn": {
 						const fromColumn = escapeIdentifier(op.from);
 						const toColumn = escapeIdentifier(op.to);
+						// MySQL does not rename a column that a CHECK refers to
+						const { fields } = await this.readSchemaMeta(
+							tableName,
+							queryRunner!,
+						);
+						await this.dropEnumChecks(tableName, op.from, queryRunner!);
 						statements.push(
 							`ALTER TABLE ${escapedTable} RENAME COLUMN ${fromColumn} TO ${toColumn}`,
 						);
+						const enumCheck = this.buildEnumCheckConstraint(
+							tableName,
+							op.to,
+							fields[op.from],
+						);
+						if (enumCheck) {
+							statements.push(`ALTER TABLE ${escapedTable} ADD ${enumCheck}`);
+						}
 						break;
 					}
 
@@ -1794,30 +1837,23 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 		const hasDefault =
 			field.default !== undefined && typeof field.default !== "function";
 
-		// MySQL forbids DEFAULT literals on TEXT columns (error 1101) — require
-		// an explicit maxLength instead of silently changing the storage type.
-		// UNIQUE on TEXT (error 1170) is handled by getMySQLTypeWithModifiers,
-		// which already falls back to VARCHAR(defaultUniqueVarcharLength).
-		if (mysqlType === "TEXT" && hasDefault) {
-			throwMigrationError({
-				adapter: "mysql",
-				message: `Field '${fieldName}': MySQL does not support DEFAULT on TEXT columns. Set 'maxLength' on the field so it maps to VARCHAR.`,
-			});
-		}
-
 		const nullable = field.required ? " NOT NULL" : "";
 
 		let defaultValue = "";
 		if (hasDefault) {
-			// Object/array defaults use the parenthesized expression-default
-			// syntax (MySQL 8.0.13+, MariaDB 10.2+) around a plain JSON string
-			// literal — MariaDB has no `CAST(... AS JSON)`.
+			// JSON and TEXT columns take no literal, but an expression in
+			// parentheses (MySQL 8.0.13+, MariaDB 10.2+). A plain string for JSON:
+			// MariaDB has no `CAST(... AS JSON)`.
 			const isJsonValue =
 				(field.type === "json" || field.type === "array") &&
 				field.default !== null;
-			defaultValue = isJsonValue
-				? ` DEFAULT (${escapeValue(JSON.stringify(field.default))})`
-				: ` DEFAULT ${escapeValue(field.default)}`;
+			const literal = escapeValue(
+				isJsonValue ? JSON.stringify(field.default) : field.default,
+			);
+			defaultValue =
+				isJsonValue || mysqlType === "TEXT"
+					? ` DEFAULT (${literal})`
+					: ` DEFAULT ${literal}`;
 		}
 
 		const unique =
@@ -1832,6 +1868,49 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 	}
 
 	/**
+	 * Drops the CHECK of an enum column. Found by its condition: the name may
+	 * be from before a rename of the table or column.
+	 */
+	private async dropEnumChecks(
+		tableName: string,
+		column: string,
+		queryRunner: Pool | PoolConnection,
+	): Promise<void> {
+		const [rows] = await queryRunner.query<RowDataPacket[]>(
+			`SELECT t.CONSTRAINT_NAME AS name, c.CHECK_CLAUSE AS clause
+			 FROM information_schema.TABLE_CONSTRAINTS t
+			 JOIN information_schema.CHECK_CONSTRAINTS c
+			   ON c.CONSTRAINT_SCHEMA = t.CONSTRAINT_SCHEMA
+			  AND c.CONSTRAINT_NAME = t.CONSTRAINT_NAME
+			 WHERE t.TABLE_SCHEMA = ? AND t.TABLE_NAME = ?
+			   AND t.CONSTRAINT_TYPE = 'CHECK' AND t.CONSTRAINT_NAME LIKE 'chk\\_%'`,
+			[this.config.database, tableName],
+		);
+		const name = escapeIdentifier(column).toLowerCase();
+		const names = new Set(
+			rows
+				.filter((row) => {
+					const clause = String(row["clause"])
+						.replace(/^\(+/, "")
+						.toLowerCase();
+					// The server writes an IN with one value as =
+					return (
+						clause.startsWith(`${name} in `) || clause.startsWith(`${name} = `)
+					);
+				})
+				.map((row) => String(row["name"])),
+		);
+		if (names.size === 0) return;
+		// MySQL knows DROP CONSTRAINT since 8.0.19, MariaDB has no DROP CHECK
+		const { isMariaDB } = await getServer(queryRunner);
+		for (const check of names) {
+			await queryRunner.query(
+				`ALTER TABLE ${escapeIdentifier(tableName)} DROP ${isMariaDB ? "CONSTRAINT" : "CHECK"} ${escapeIdentifier(check)}`,
+			);
+		}
+	}
+
+	/**
 	 * Build a CHECK constraint for enum fields (VARCHAR + CHECK instead of
 	 * native ENUM — enum value changes then never require a table rebuild).
 	 * Returns undefined for non-enum fields.
@@ -1839,9 +1918,9 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 	private buildEnumCheckConstraint(
 		tableName: string,
 		fieldName: string,
-		field: FieldDefinition,
+		field: FieldDefinition | undefined,
 	): string | undefined {
-		if (field.type !== "enum") {
+		if (field?.type !== "enum") {
 			return undefined;
 		}
 		const values = (field as { values?: readonly unknown[] }).values;

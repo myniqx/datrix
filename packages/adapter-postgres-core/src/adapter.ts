@@ -64,6 +64,8 @@ import { buildForeignKeyClause, buildUnmatchedCondition } from "./foreign-key";
 import { PostgresInspector } from "./inspector";
 import { convertRowTypes, schemaNeedsConversion } from "./type-conversion";
 
+const CONSTRAINT_TYPE = { foreignKey: "f", unique: "u", check: "c" } as const;
+
 /**
  * PostgreSQL adapter implementation
  */
@@ -691,13 +693,14 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 							);
 						}
 						statements.push(
-							...this.buildModifyColumnStatements(
+							...(await this.buildModifyColumnStatements(
 								tableName,
 								escapedTable,
 								op.column,
 								oldDefinition,
 								op.newDefinition,
-							),
+								queryRunner,
+							)),
 						);
 						if (referencesChanged && references) {
 							statements.push(
@@ -787,7 +790,7 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 	 * same when the table or column is renamed.
 	 */
 	private async findConstraints(
-		kind: "foreignKey" | "unique",
+		kind: keyof typeof CONSTRAINT_TYPE,
 		tableName: string,
 		column: string,
 		queryRunner: PgRunner,
@@ -799,18 +802,19 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 			 WHERE con.contype = $3
 			   AND con.conrelid = to_regclass($1)
 			   AND array_length(con.conkey, 1) = 1
-			   AND a.attname = $2`,
+			   AND a.attname = $2
+			   AND (con.contype <> 'c' OR con.conname LIKE 'chk\\_%')`,
 			[
 				this.getTranslator().escapeIdentifier(tableName),
 				column,
-				kind === "unique" ? "u" : "f",
+				CONSTRAINT_TYPE[kind],
 			],
 		);
 		return result.rows.map((row) => row.name);
 	}
 
 	private async dropConstraints(
-		kind: "foreignKey" | "unique",
+		kind: keyof typeof CONSTRAINT_TYPE,
 		tableName: string,
 		column: string,
 		queryRunner: PgRunner,
@@ -1292,7 +1296,6 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 
 	/**
 	 * Build the CHECK constraint clause enforcing an enum field's values.
-	 * Stable name (chk_<table>_<column>_enum) so modifyColumn can swap it.
 	 */
 	private buildEnumCheckClause(
 		tableName: string,
@@ -1369,13 +1372,14 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 	 * When the old definition is unavailable, statements are emitted
 	 * unconditionally from the new definition (idempotent forms).
 	 */
-	private buildModifyColumnStatements(
+	private async buildModifyColumnStatements(
 		tableName: string,
 		escapedTable: string,
 		column: string,
 		oldDefinition: FieldDefinition | undefined,
 		newDefinition: FieldDefinition,
-	): string[] {
+		queryRunner: PgRunner,
+	): Promise<string[]> {
 		const translator = this.getTranslator();
 		const escapedColumn = translator.escapeIdentifier(column);
 		const statements: string[] = [];
@@ -1387,10 +1391,6 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 				table: tableName,
 			});
 		}
-
-		const enumCheckName = translator.escapeIdentifier(
-			this.constraintName("chk", tableName, column, "enum"),
-		);
 
 		const newType = getPostgresTypeWithModifiers(newDefinition);
 		const oldType = oldDefinition
@@ -1407,10 +1407,9 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 
 		// Drop the enum CHECK before a type change or value swap — the old
 		// constraint would otherwise block the cast / conflict with new values.
+		// Its name may be from before a rename of the table or column.
 		if ((typeChanged || enumChanged) && (oldValues || !oldDefinition)) {
-			statements.push(
-				`ALTER TABLE ${escapedTable} DROP CONSTRAINT IF EXISTS ${enumCheckName}`,
-			);
+			await this.dropConstraints("check", tableName, column, queryRunner);
 		}
 
 		if (typeChanged) {
@@ -1419,8 +1418,10 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 			statements.push(
 				`ALTER TABLE ${escapedTable} ALTER COLUMN ${escapedColumn} DROP DEFAULT`,
 			);
+			// An explicit cast to VARCHAR(n) cuts longer values without an error
+			const castType = newType.startsWith("VARCHAR") ? "TEXT" : newType;
 			statements.push(
-				`ALTER TABLE ${escapedTable} ALTER COLUMN ${escapedColumn} TYPE ${newType} USING ${escapedColumn}::${newType}`,
+				`ALTER TABLE ${escapedTable} ALTER COLUMN ${escapedColumn} TYPE ${newType} USING ${escapedColumn}::${castType}`,
 			);
 		}
 

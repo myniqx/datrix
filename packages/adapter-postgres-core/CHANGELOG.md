@@ -26,6 +26,8 @@
 - **Fixed:** `json` fields take every JSON value. Strings such as `"text"` were refused, and `"1"` or `"true"` came back as a number or boolean. Drivers must return `json` and `jsonb` columns parsed, as `pg`, `postgres.js` and Neon do.
 - **Fixed:** a default of a `json` or `array` field with an apostrophe in it broke `CREATE TABLE`.
 - **Fixed:** `datrix import` into an empty database failed with `relation "_datrix" does not exist`.
+- **Fixed:** after an enum field or its table was renamed, a changed list of values kept the old constraint, so that new values were refused.
+- **Fixed:** a shorter `maxLength` cut existing values that are longer. The migration fails now, as on MySQL.
 
 ## 0.3.2
 
