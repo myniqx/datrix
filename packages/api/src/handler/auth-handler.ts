@@ -14,7 +14,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Datrix, SelectClause } from "@datrix/core";
 import { DEFAULT_API_AUTH_CONFIG } from "@datrix/core";
-import { AccountFinder, normalizeEmail } from "../auth/email";
+import { findAccount, normalizeEmail } from "../auth/email";
 import { AuthManager } from "../auth/manager";
 import type { AuthConfig } from "../auth/types";
 import { jsonResponse, extractSessionId, datrixErrorResponse } from "./utils";
@@ -109,7 +109,6 @@ export function createAuthHandlers<
 	const authSchemaName = authConfig.authSchemaName ?? "authentication";
 	const userEmailField = authConfig.userSchema?.email ?? "email";
 	const defaultRole = authConfig.defaultRole;
-	const accounts = new AccountFinder(datrix, authSchemaName);
 
 	function emailTaken() {
 		return handlerError.conflict("User with this email already exists");
@@ -186,9 +185,7 @@ export function createAuthHandlers<
 			delete extraData["updatedAt"];
 			delete extraData[userEmailField];
 
-			// As typed: databases compare "İ" with itself, but not with JavaScript's
-			// lower case of it
-			if ((await accounts.findAll(typedEmail)).length > 0) {
+			if (await findAccount(datrix, authSchemaName, typedEmail)) {
 				throw emailTaken();
 			}
 
@@ -282,7 +279,7 @@ export function createAuthHandlers<
 				throw handlerError.invalidBody("Password is required");
 			}
 
-			const { account: authRecord, searched } = await accounts.find(email);
+			const authRecord = await findAccount(datrix, authSchemaName, email);
 
 			// Passwordless accounts (auto-synced, see D3) must activate via the
 			// reset-password flow — reject login explicitly.
@@ -297,8 +294,6 @@ export function createAuthHandlers<
 			);
 
 			if (!hasPassword || !matches) {
-				// For the same reason: unknown emails were searched for already
-				if (!searched) await accounts.search(email);
 				throw authError.invalidCredentials();
 			}
 
@@ -421,7 +416,7 @@ export function createAuthHandlers<
 				throw handlerError.invalidBody("Email is required");
 			}
 
-			const { account } = await accounts.find(email);
+			const account = await findAccount(datrix, authSchemaName, email);
 			const authRecord =
 				account &&
 				(await datrix.raw.findById<AuthenticatedUser<TRole, TUser>>(

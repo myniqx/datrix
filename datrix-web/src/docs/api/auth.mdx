@@ -79,7 +79,47 @@ A `user` schema with an `email` field must exist before enabling auth. The plugi
 
 **New in Unreleased.** Emails of accounts are stored in lower case, and register, login and forgot-password accept them in any case. Registration also stores the email of the `user` record in lower case. Users you create yourself keep the email you give them; only their `authentication` record is in lower case. Letters are lowered the same way for every language: "I" becomes "i", never "ı".
 
-Accounts of older versions keep their spelling, and are found in any case too. If two of them differ only in case, each is reached with its exact spelling. To find such accounts, every failed login, every registration and every password reset for an unknown email reads the whole `authentication` table, which takes about 0.1 s for a million accounts on PostgreSQL and 0.5 s on MongoDB. A rate limit on these endpoints is a good idea anyway.
+#### Lowering existing accounts
+
+Accounts that older versions stored with capitals still open with exactly the spelling they were registered with, but not with another one, and the lower-case address can be registered a second time. To avoid that, run this script once, after all instances of your application are updated:
+
+```typescript
+import type { DatrixEntry } from "@datrix/core";
+import datrix from "./datrix.config";
+
+type Account = DatrixEntry & { email: string };
+
+const db = await datrix();
+const accounts = new Map<string, Account[]>();
+let page: Account[] = [];
+do {
+	const last = page.at(-1);
+	page = await db.raw.findMany<Account>("authentication", {
+		...(last && { where: { id: { $gt: last.id } } }),
+		select: ["id", "email", "updatedAt"],
+		orderBy: ["id"],
+		limit: 1000,
+	});
+	for (const account of page) {
+		const email = account.email.toLowerCase();
+		accounts.set(email, [...(accounts.get(email) ?? []), account]);
+	}
+} while (page.length > 0);
+
+for (const [email, sameAddress] of accounts) {
+	if (sameAddress.length > 1) {
+		console.log("Skipped, same address:", sameAddress);
+		continue;
+	}
+	for (const { id, email: stored, updatedAt } of sameAddress) {
+		if (stored === email) continue;
+		await db.raw.update("authentication", id, { email, updatedAt });
+	}
+}
+await db.shutdown();
+```
+
+Only the `email` of `authentication` records changes. Accounts that differ only in case are listed and stay as they are: each opens with its exact spelling, and you decide which one to keep. The script can be run again at any time.
 
 ### Register
 

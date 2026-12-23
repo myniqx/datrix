@@ -16,7 +16,7 @@ import type {
 import { DatrixError, DefaultPermission, defineSchema } from "@datrix/core";
 import { parseIdParam } from "@datrix/core";
 import { DEFAULT_API_AUTH_CONFIG } from "@datrix/core";
-import { AccountFinder, normalizeEmail } from "./auth/email";
+import { findAccount, normalizeEmail } from "./auth/email";
 import { AuthManager } from "./auth/manager";
 import { createUnifiedAuthHandler } from "./handler/auth-handler";
 import { handleCrudRequest } from "./handler/unified";
@@ -102,10 +102,6 @@ export class ApiPlugin<TRole extends string = string>
 
 	private get authSchemaName(): string {
 		return this.authConfig?.authSchemaName ?? "authentication";
-	}
-
-	private get accounts(): AccountFinder {
-		return new AccountFinder(this.datrix, this.authSchemaName);
 	}
 
 	private get userSchemaName(): string {
@@ -353,11 +349,6 @@ export class ApiPlugin<TRole extends string = string>
 				})) as unknown as Record<string, unknown>[];
 			}
 
-			const emails = createdRows
-				.map((row) => row[emailField])
-				.filter((email) => typeof email === "string");
-			const taken = await this.accounts.findTaken(emails);
-
 			for (const row of createdRows) {
 				const input = inputs.find(
 					(item) => item[emailField] === row[emailField],
@@ -366,7 +357,6 @@ export class ApiPlugin<TRole extends string = string>
 					row["id"] as DatrixId,
 					row,
 					input ?? {},
-					taken,
 				);
 			}
 		}
@@ -409,8 +399,7 @@ export class ApiPlugin<TRole extends string = string>
 			return;
 		}
 
-		// The unique index does not see records of older versions in another case
-		if ((await this.accounts.findAll(userEmail)).length > 0) {
+		if (await findAccount(this.datrix, this.authSchemaName, userEmail)) {
 			console.warn(
 				`[Datrix API] Another account has the email '${email}' — the account of user ${userId} keeps its old one.`,
 			);
@@ -425,14 +414,11 @@ export class ApiPlugin<TRole extends string = string>
 	 * - Password from the insert payload is hashed; without one a passwordless
 	 *   record is created (activated via the reset-password flow).
 	 * - Role always comes from defaultRole — never from client input.
-	 *
-	 * `taken` holds the lower-case emails that have an account.
 	 */
 	private async createAuthenticationRecord(
 		userId: DatrixId,
 		row: Record<string, unknown>,
 		input: Record<string, unknown>,
-		taken: Set<string>,
 	): Promise<void> {
 		if (!this.authManager) {
 			return;
@@ -445,13 +431,12 @@ export class ApiPlugin<TRole extends string = string>
 		}
 
 		const email = normalizeEmail(userEmail);
-		if (taken.has(email)) {
+		if (await findAccount(this.datrix, this.authSchemaName, userEmail)) {
 			console.warn(
 				`[Datrix API] Authentication record for '${email}' already exists — skipping auto-creation.`,
 			);
 			return;
 		}
-		taken.add(email);
 
 		let password = "";
 		let passwordSalt = "";

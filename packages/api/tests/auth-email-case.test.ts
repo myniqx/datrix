@@ -1,5 +1,8 @@
-/** Emails of accounts ignore case, also those older versions stored as typed */
+/** Emails of accounts ignore case, except those older versions stored as typed */
 
+import fs from "node:fs";
+import path from "node:path";
+import ts from "typescript";
 import {
 	afterAll,
 	afterEach,
@@ -115,23 +118,20 @@ describe("new accounts", () => {
 });
 
 describe("accounts of older versions", () => {
-	it("finds an account with capitals in any spelling", async () => {
+	it("opens an account with capitals with its own spelling", async () => {
 		const { id } = await oldAccount("Carl@Test.com");
-		for (const email of ["Carl@Test.com", "carl@test.com", "CARL@TEST.COM"]) {
-			expect(await loginId(email)).toBe(id);
-			expect(await loginId(email, OTHER)).toBe(401);
-			expect((await api.register(email, OTHER)).status).toBe(409);
-		}
+		expect(await loginId("Carl@Test.com")).toBe(id);
+		expect(await loginId("Carl@Test.com", OTHER)).toBe(401);
+		expect(await loginId("carl@test.com")).toBe(401);
+		expect((await api.register("Carl@Test.com", OTHER)).status).toBe(409);
 
 		await forgot("carl@test.com");
+		expect(mails).toHaveLength(0);
+		await forgot("Carl@Test.com");
 		expect(mails).toMatchObject([{ email: "Carl@Test.com" }]);
-		const { token } = mails[0]!;
-		const reset = { token, password: OTHER };
-		expect((await api.post("/api/auth/reset-password", reset)).status).toBe(
-			200,
-		);
-		expect(await loginId("carl@test.com", OTHER)).toBe(id);
-		expect(await storedEmails("carl@test.com")).toEqual(["Carl@Test.com"]);
+		const reset = { token: mails[0]!.token, password: OTHER };
+		await api.post("/api/auth/reset-password", reset);
+		expect(await loginId("Carl@Test.com", OTHER)).toBe(id);
 	});
 
 	it("keeps two accounts apart that differ only in case", async () => {
@@ -157,41 +157,14 @@ describe("accounts of older versions", () => {
 		expect((await api.register("DORA@test.com", OTHER)).status).toBe(409);
 	});
 
-	it("does not guess between two accounts with capitals", async () => {
-		const first = await oldAccount("Emil@test.com", PASSWORD);
-		const second = await oldAccount("EMIL@test.com", OTHER);
-
-		expect(await loginId("Emil@test.com", PASSWORD)).toBe(first.id);
-		expect(await loginId("EMIL@test.com", OTHER)).toBe(second.id);
-		expect(await loginId("emil@test.com", PASSWORD)).toBe(401);
-		expect(await loginId("emil@test.com", OTHER)).toBe(401);
-		expect((await forgot("emil@test.com")).status).toBe(200);
-		expect(mails).toHaveLength(0);
-		expect((await api.register("emil@test.com", OTHER)).status).toBe(409);
-	});
-
 	it("does not take characters of an email for wildcards", async () => {
-		await oldAccount("FaXb@test.com");
-		const { id } = await oldAccount("Fa_b@test.com");
-		await oldAccount("Fa%c@test.com");
-
-		expect(await loginId("fa_b@test.com")).toBe(id);
-		expect(await loginId("fa%c@test.com")).not.toBe(401);
-		for (const email of [
-			"fa%b@test.com",
-			"fa%",
-			"%",
-			"____@test.com",
-			"f__b@test.com",
-			"fa\\_b@test.com",
-			"fa.b@test.com",
-			".*",
-		]) {
+		await api.register("fa_b@test.com", PASSWORD);
+		for (const email of ["fa%", "%", "____@test.com", "f__b@test.com", ".*"]) {
 			expect(await loginId(email)).toBe(401);
 			await forgot(email);
 		}
 		expect(mails).toHaveLength(0);
-		expect((await api.register("fa_c@test.com", PASSWORD)).status).toBe(201);
+		expect((await api.register("faxb@test.com", PASSWORD)).status).toBe(201);
 	});
 
 	it("answers an email of any length", async () => {
@@ -225,17 +198,6 @@ describe("Turkish letters", () => {
 		expect(await loginId("ipek@test.com")).toBe(401);
 		expect((await api.register("İpek@test.com", OTHER)).status).toBe(409);
 	});
-
-	it("finds old accounts", async () => {
-		const sule = await oldAccount("ŞuleÇÖ@test.com");
-		expect(await loginId("şuleçö@test.com")).toBe(sule.id);
-		expect(await loginId("ŞULEÇÖ@test.com")).toBe(sule.id);
-		expect(await loginId("suleco@test.com")).toBe(401);
-
-		const isa = await oldAccount("İsa@test.com");
-		expect(await loginId("İsa@test.com")).toBe(isa.id);
-		expect(await loginId("isa@test.com")).toBe(401);
-	});
 });
 
 describe("users the application writes", () => {
@@ -248,21 +210,16 @@ describe("users the application writes", () => {
 	});
 
 	it("lowers the accounts of createMany and upsert", async () => {
-		for (const size of [2, 12]) {
-			const emails = Array.from(
-				{ length: size },
-				(_, index) => `Many${size}-${index}@Test.com`,
+		const emails = ["Many1@Test.com", "Many2@Test.com"];
+		const users = await api.datrix.createMany(
+			"user",
+			emails.map((email) => ({ email })),
+		);
+		expect(users.map((user) => user["email"]).sort()).toEqual(emails);
+		for (const user of users) {
+			expect((await authOf(user.id))!.email).toBe(
+				String(user["email"]).toLowerCase(),
 			);
-			const users = await api.datrix.createMany(
-				"user",
-				emails.map((email) => ({ email })),
-			);
-			for (const user of users) {
-				expect(emails).toContain(user["email"]);
-				expect((await authOf(user.id))!.email).toBe(
-					String(user["email"]).toLowerCase(),
-				);
-			}
 		}
 
 		const data = { email: "Upsert@test.com", name: "Upsert" };
@@ -273,22 +230,14 @@ describe("users the application writes", () => {
 		}
 	});
 
-	it("creates no second account beside an old one", async () => {
+	it("creates one account for users that differ only in case", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		await oldAccount("Hans@test.com");
-		await api.datrix.create("user", { email: "hans@test.com" });
-		expect(await storedEmails("hans@test.com")).toEqual(["Hans@test.com"]);
-
-		const emails = ["HANS@test.com"];
-		for (let index = 0; index < 11; index++) emails.push(`h${index}@test.com`);
-		emails.push("H3@test.com");
-		await api.datrix.createMany(
-			"user",
-			emails.map((email) => ({ email })),
-		);
-		expect(await storedEmails("hans@test.com")).toEqual(["Hans@test.com"]);
-		expect(await storedEmails("h3@test.com")).toEqual(["h3@test.com"]);
-		expect(warn).toHaveBeenCalledTimes(3);
+		await api.datrix.createMany("user", [
+			{ email: "Hans@test.com" },
+			{ email: "hans@test.com" },
+		]);
+		expect(await storedEmails("hans@test.com")).toEqual(["hans@test.com"]);
+		expect(warn).toHaveBeenCalledTimes(1);
 	});
 
 	it("lowers a changed email", async () => {
@@ -306,13 +255,15 @@ describe("users the application writes", () => {
 		expect(await loginId("jan@test.com", OTHER)).toBe(lower.id);
 	});
 
-	it("does not give a user the email of an old account", async () => {
+	it("does not give a user the email of another account", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		const { id } = await oldAccount("Kim@test.com");
+		const { id, userId } = await oldAccount("Kim@test.com");
+		// Emails of users are unique here as well
+		await api.datrix.raw.update("user", userId, { email: "k@test.com" });
 		const user = await api.datrix.create("user", { email: "lea@test.com" });
-		await api.datrix.update("user", user.id, { email: "kim@test.com" });
+		await api.datrix.update("user", user.id, { email: "Kim@test.com" });
 		expect(warn).toHaveBeenCalledTimes(1);
-		expect(await loginId("kim@test.com")).toBe(id);
+		expect(await loginId("Kim@test.com")).toBe(id);
 		expect((await authOf(user.id))!.email).toBe("lea@test.com");
 	});
 
@@ -320,5 +271,100 @@ describe("users the application writes", () => {
 		const { id } = await oldAccount("Mia@test.com");
 		await api.datrix.update("authentication", id, { email: "Mia2@test.com" });
 		expect(await storedEmails("mia2@test.com")).toEqual(["mia2@test.com"]);
+	});
+});
+
+describe("the script in the docs that lowers old accounts", () => {
+	/** Runs the code from the docs, with this database as its configuration */
+	async function runScript() {
+		const docs = fs.readFileSync(
+			path.resolve(__dirname, "../../../datrix-web/src/docs/api/auth.mdx"),
+			"utf8",
+		);
+		const code = docs
+			.split("#### Lowering existing accounts")[1]!
+			.split("```typescript\n")[1]!
+			.split("```")[0]!
+			.replace(/^import .*$/gm, "")
+			.replace("await db.shutdown();", "");
+		const { outputText } = ts.transpileModule(code, {
+			compilerOptions: {
+				target: ts.ScriptTarget.ES2022,
+				module: ts.ModuleKind.ESNext,
+			},
+		});
+		const lines: unknown[][] = [];
+		const log = { log: (...line: unknown[]) => lines.push(line) };
+		const run = new Function(
+			"datrix",
+			"console",
+			`return (async () => {${outputText}})()`,
+		);
+		await run(async () => api.datrix, log);
+		return lines;
+	}
+
+	const everything = async () => ({
+		accounts: await api.datrix.raw.findMany<AuthRecord>("authentication", {
+			orderBy: ["id"],
+			populate: { user: { select: ["id"] } },
+		}),
+		users: await api.datrix.raw.findMany("user", { orderBy: ["id"] }),
+	});
+
+	it("changes emails that do not clash, and nothing else", async () => {
+		await api.datrix.raw.deleteMany("authentication", {});
+		await api.datrix.raw.deleteMany("user", {});
+		const nora = await oldAccount("Nora@Test.com");
+		await oldAccount("Şule@test.com");
+		await oldAccount("Otto@test.com", PASSWORD);
+		await oldAccount("otto@test.com", OTHER);
+		await oldAccount("Paul@test.com");
+		await oldAccount("PAUL@test.com");
+		await oldAccount("quinn@test.com");
+		// More than one page
+		const filler = await api.datrix.raw.createMany(
+			"user",
+			Array.from({ length: 1010 }, (_, index) => ({
+				email: `filler${index}@test.com`,
+			})),
+		);
+		await api.datrix.raw.createMany(
+			"authentication",
+			filler.map((user) => ({
+				user: user.id,
+				email: user["email"],
+				password: "x",
+				passwordSalt: "x",
+				role: "user",
+			})),
+		);
+		await oldAccount("Zoe@test.com");
+		const before = await everything();
+
+		const lines = await runScript();
+		const listed = lines.map(([, accounts]) =>
+			(accounts as AuthRecord[]).map(({ email }) => email).sort(),
+		);
+		expect(listed.sort()).toEqual([
+			["Otto@test.com", "otto@test.com"],
+			["PAUL@test.com", "Paul@test.com"],
+		]);
+
+		const lowered = ["Nora@Test.com", "Şule@test.com", "Zoe@test.com"];
+		const after = await everything();
+		expect(after).toEqual({
+			users: before.users,
+			accounts: before.accounts.map((account) =>
+				lowered.includes(account.email)
+					? { ...account, email: account.email.toLowerCase() }
+					: account,
+			),
+		});
+		expect(await loginId("NORA@test.com")).toBe(nora.id);
+		expect(await loginId("Otto@test.com", PASSWORD)).not.toBe(401);
+
+		await runScript();
+		expect(await everything()).toEqual(after);
 	});
 });
