@@ -37,6 +37,14 @@ export interface TestEnv {
 }
 
 /**
+ * Keeps runs with another adapter or idType out of each other's directories
+ * and databases (which are named after the directory).
+ */
+export function getRunId(): string {
+	return `${getTestAdapterType()}-${getTestIdType()}`;
+}
+
+/**
  * Generate a safe database name from root path
  */
 function generateDbName(root: string): string {
@@ -49,7 +57,7 @@ function generateDbName(root: string): string {
  *
  * For JSON adapter, root is used as the data directory.
  * For PostgreSQL/MySQL, root is hashed to create a unique database name.
- * The database is dropped and recreated to ensure a clean state.
+ * The database is emptied to ensure a clean state.
  *
  * @param type - Adapter type ('json', 'postgres', or 'mysql')
  * @param root - Root directory (JSON) or unique identifier for DB name (PostgreSQL/MySQL)
@@ -201,6 +209,13 @@ export function getTestIdType(): IdType {
 }
 
 /**
+ * Adapter tests run with (`ADAPTER` env, else DEFAULT_ADAPTER)
+ */
+export function getTestAdapterType(): AdapterType {
+	return envValue("ADAPTER", ADAPTER_TYPES, DEFAULT_ADAPTER);
+}
+
+/**
  * A well-formed id that matches no record, for "not found" tests.
  * Typed as DatrixId (number without the uuid augmentation).
  */
@@ -239,7 +254,7 @@ export async function getTestEnv(
 	root: string,
 	options?: { skipCreate?: boolean },
 ): Promise<TestEnv> {
-	const adapterType = envValue("ADAPTER", ADAPTER_TYPES, DEFAULT_ADAPTER);
+	const adapterType = getTestAdapterType();
 	return {
 		adapter: await getAdapter(adapterType, root, options),
 		adapterType,

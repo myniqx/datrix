@@ -8,7 +8,7 @@
 import { defineConfig, Datrix } from "@datrix/core";
 import type { DatrixConfig, IdType } from "@datrix/core";
 import path from "node:path";
-import { getTestEnv } from "./adapter";
+import { getRunId, getTestEnv } from "./adapter";
 import { testSchemas } from "./schemas";
 
 /**
@@ -51,6 +51,7 @@ export function getTmpDir(name: string): string {
 		"tests",
 		"end-to-end",
 		".tmp",
+		getRunId(),
 		name,
 	);
 }

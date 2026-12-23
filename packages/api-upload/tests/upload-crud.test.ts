@@ -17,7 +17,7 @@ import {
 } from "../../core/tests/test/helpers";
 import type { MediaEntry } from "@datrix/core";
 import { createUploadTestConfig } from "./data/config";
-import { getMissingId } from "../../api/tests/data/adapter";
+import { getMissingId, getRunId } from "../../api/tests/data/adapter";
 import {
 	createCheckerboardPng,
 	createImageFormData,
@@ -32,7 +32,7 @@ describe("Upload CRUD / Routing Tests", () => {
 		"packages",
 		"api-upload",
 		"tests",
-		".tmp-upload-crud",
+		`.tmp-upload-crud-${getRunId()}`,
 	);
 
 	async function handleRequest(request: Request): Promise<Response> {

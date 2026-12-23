@@ -8,7 +8,7 @@ import { defineConfig, Datrix } from "@datrix/core";
 import type { DatrixConfig } from "@datrix/core";
 import type { SchemaDefinition } from "@datrix/core";
 import path from "node:path";
-import { getTestEnv } from "./adapter";
+import { getRunId, getTestEnv } from "./adapter";
 
 /**
  * Create test configuration with given schemas
@@ -70,6 +70,7 @@ export function getTmpDir(name: string): string {
 		"migration",
 		"e2e",
 		".tmp",
+		getRunId(),
 		name,
 	);
 }

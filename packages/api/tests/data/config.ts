@@ -3,7 +3,7 @@ import { ApiPlugin } from "../../src/api";
 import { testSchemas } from "./schemas";
 import path from "node:path";
 import { DatrixConfig } from "@datrix/core";
-import { getTestEnv } from "./adapter";
+import { getRunId, getTestEnv } from "./adapter";
 
 /**
  * Test Configuration
@@ -53,6 +53,6 @@ export function getTmpDir(test: string): string {
 		"packages",
 		"api",
 		"tests",
-		"." + test + "_tmp",
+		`.${test}_${getRunId()}_tmp`,
 	);
 }

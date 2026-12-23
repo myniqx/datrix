@@ -24,6 +24,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import {
 	getAdapter,
+	getRunId,
 	getTestIdType,
 	type AdapterType,
 } from "../../api/tests/data/adapter";
@@ -152,7 +153,7 @@ const TEST_ROOT = path.join(
 	"packages",
 	"cli",
 	"tests",
-	".tmp-cli-export-test",
+	`.tmp-cli-export-test-${getRunId()}`,
 );
 
 function getTmpDir(name: string): string {
