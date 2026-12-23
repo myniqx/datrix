@@ -728,7 +728,8 @@ export function validateSchemaDefinition(
 /**
  * Sort schemas by FK dependency order using Kahn's topological sort.
  * Referenced schemas (parents) come before schemas that reference them (children).
- * Circular/unresolved schemas are appended at the end unchanged.
+ * When references form a circle, only the ones closing it point at a schema
+ * that comes later; migrations add those after all tables exist.
  *
  * Used by SchemaRegistry.finalizeRegistry() and ZipExportWriter.finalize()
  * to guarantee consistent table creation order.
@@ -786,15 +787,41 @@ export function sortSchemasByDependency(
 	// Reverse: dependencies first (parents before children)
 	sorted.reverse();
 
+	// Kahn cannot order circles, nor the schemas they depend on
+	const order =
+		sorted.length === deps.size
+			? sorted
+			: sortDepthFirst([...deps.keys()], deps);
+
 	const result: SchemaDefinition[] = [];
-	for (const tableName of sorted) {
+	for (const tableName of order) {
 		const schema = tableToSchema.get(tableName);
 		if (schema) result.push(schema);
 	}
-	// Append any schemas without tableName or in circular deps
+	// Append any schemas without tableName
 	for (const schema of schemas) {
 		if (!result.includes(schema)) result.push(schema);
 	}
 
 	return result;
+}
+
+/**
+ * Depth-first order, dependencies first. Skipping tables that are already
+ * being visited leaves exactly the references that close a circle unordered.
+ */
+function sortDepthFirst(
+	tableNames: readonly string[],
+	deps: ReadonlyMap<string, ReadonlySet<string>>,
+): string[] {
+	const visited = new Set<string>();
+	const sorted: string[] = [];
+	const visit = (tableName: string): void => {
+		if (visited.has(tableName)) return;
+		visited.add(tableName);
+		for (const dep of deps.get(tableName) ?? []) visit(dep);
+		sorted.push(tableName);
+	};
+	for (const tableName of tableNames) visit(tableName);
+	return sorted;
 }

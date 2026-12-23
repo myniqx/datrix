@@ -6,12 +6,98 @@
  */
 
 import { ForgeMigrationGenerator } from "../../src/migration/generator";
-import { SchemaDiff } from "../../src/types/core";
+import type { SchemaDefinition, SchemaDiff } from "../../src/types/core";
 import { describe, it, expect } from "vitest";
 import { expectSuccessData } from "../test/helpers";
 
 describe("MigrationGenerator - Happy Path", () => {
 	const generator = new ForgeMigrationGenerator();
+
+	describe("Circular references", () => {
+		const table = (name: string, target: string): SchemaDefinition => ({
+			name,
+			tableName: name,
+			fields: {
+				id: { type: "number", autoIncrement: true },
+				ref: { type: "number", references: { table: target } },
+			},
+		});
+		const [a, b, self] = [table("a", "b"), table("b", "a"), table("c", "c")];
+
+		it("adds the reference closing a circle after all tables", () => {
+			const migration = generator.generate(
+				[a, self, b].map((schema) => ({ type: "tableAdded", schema })),
+				{ name: "circle", version: "1" },
+			);
+
+			expect(migration.operations).toEqual([
+				{
+					type: "createTable",
+					schema: { ...b, fields: { ...b.fields, ref: { type: "number" } } },
+				},
+				{ type: "createTable", schema: a },
+				{ type: "createTable", schema: self },
+				{
+					type: "alterTable",
+					tableName: "b",
+					operations: [
+						{
+							type: "modifyColumn",
+							column: "ref",
+							newDefinition: b.fields["ref"],
+						},
+					],
+				},
+			]);
+
+			const file = generator.generateFile(migration);
+			expect(file.match(/"references"/g)).toHaveLength(3);
+			expect(file.lastIndexOf("type: 'createTable'")).toBeLessThan(
+				file.indexOf("modifyColumn"),
+			);
+		});
+
+		it("removes the reference closing a circle before dropping", () => {
+			const removed = [a, self, b].map((schema): SchemaDiff => ({
+				type: "tableRemoved",
+				tableName: schema.name,
+				schema,
+			}));
+			expect(generator.generateOperations(removed)).toEqual([
+				{
+					type: "alterTable",
+					tableName: "b",
+					operations: [
+						{
+							type: "modifyColumn",
+							column: "ref",
+							newDefinition: { type: "number" },
+						},
+					],
+				},
+				{ type: "dropTable", tableName: "c" },
+				{ type: "dropTable", tableName: "a" },
+				{ type: "dropTable", tableName: "b" },
+			]);
+		});
+
+		it("keeps the order of drops without a circle", () => {
+			const parent = table("a", "a");
+			const child = table("b", "a");
+			expect(
+				generator.generateOperations(
+					[parent, child].map((schema) => ({
+						type: "tableRemoved",
+						tableName: schema.name,
+						schema,
+					})),
+				),
+			).toEqual([
+				{ type: "dropTable", tableName: "a" },
+				{ type: "dropTable", tableName: "b" },
+			]);
+		});
+	});
 
 	describe("Table Operations", () => {
 		it("should generate createTable/dropTable for tableAdded", () => {

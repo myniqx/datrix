@@ -179,6 +179,8 @@ export interface TableAddedDiff extends BaseSchemaDiff {
 export interface TableRemovedDiff extends BaseSchemaDiff {
 	readonly type: "tableRemoved";
 	readonly tableName: string;
+	/** Recorded schema, absent for tables unknown to `_datrix` */
+	readonly schema?: SchemaDefinition;
 }
 
 /**

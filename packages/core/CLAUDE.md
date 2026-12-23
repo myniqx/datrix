@@ -254,6 +254,12 @@ with a newer core. Level 2 requires:
 - `addMetaIndex`, `dropMetaIndex`, `setForeignKey`, `fillForeignKey` are handled
   (the last two are no-ops without native foreign keys).
 
+Foreign keys that form a circle are core's job
+(`migration/circular-references.ts`): it creates the tables without the
+references that close the circle and adds those with `modifyColumn` once all
+tables exist (dropping works the other way round). Adapters see ordinary
+operations and must not look for circles.
+
 ### What Adapters SHOULD NOT Do
 
 1. ❌ Validate required fields (Executor does this)

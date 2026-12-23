@@ -1714,8 +1714,12 @@ export class MigrationSession {
 				// not from table-name heuristics
 				const createOp = result[createIdx];
 				if (createOp?.type !== "createTable") continue;
+				// The operation itself may lack references that close a circle
 				const { own: sourceJunctionFkCol, other: targetJunctionFkCol } =
-					this.resolveJunctionFkColumns(createOp.schema, sourceTable);
+					this.resolveJunctionFkColumns(
+						this.findSchemaByTable(junctionTable) ?? createOp.schema,
+						sourceTable,
+					);
 
 				const transferOp: DataTransferOperation = {
 					type: "dataTransfer",

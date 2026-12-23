@@ -175,9 +175,11 @@ export class ForgeSchemaDiffer implements SchemaDiffer {
 			// Find removed tables
 			for (const tableName of oldTableNames) {
 				if (!newTableNames.has(tableName)) {
+					const schema = oldSchemas[tableName];
 					differences.push({
 						type: "tableRemoved",
 						tableName,
+						...(schema && { schema }),
 					});
 				}
 			}
