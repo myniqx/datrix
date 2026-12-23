@@ -214,20 +214,6 @@ export function throwSessionExpired(sessionId?: string): never {
 }
 
 /**
- * Throw session delete error
- *
- * @param cause - Original error
- */
-export function throwSessionDeleteError(cause?: Error): never {
-	throw new DatrixAuthError("Failed to delete session", {
-		code: "SESSION_DELETE_ERROR",
-		strategy: "session",
-		cause,
-		suggestion: "Check your session store configuration",
-	});
-}
-
-/**
  * Throw session not configured error
  */
 export function throwSessionNotConfigured(): never {
@@ -297,105 +283,6 @@ export function throwPasswordVerifyError(cause?: Error): never {
 // ============================================================================
 // General Auth Errors
 // ============================================================================
-
-/**
- * Throw invalid credentials error
- */
-export function throwInvalidCredentials(): never {
-	throw new DatrixAuthError("Invalid email or password", {
-		code: "AUTH_INVALID_CREDENTIALS",
-		suggestion: "Check your email and password and try again",
-	});
-}
-
-/**
- * Throw user not found error
- *
- * @param email - User email
- */
-export function throwUserNotFound(email?: string): never {
-	throw new DatrixAuthError("User not found", {
-		code: "AUTH_USER_NOT_FOUND",
-		context: { email },
-		suggestion: email
-			? `No user found with email: ${email}`
-			: "User does not exist",
-	});
-}
-
-/**
- * Throw user already exists error
- *
- * @param email - User email
- */
-export function throwUserExists(email: string): never {
-	throw new DatrixAuthError(`User with email ${email} already exists`, {
-		code: "AUTH_USER_EXISTS",
-		context: { email },
-		suggestion: "Use a different email or try logging in",
-	});
-}
-
-/**
- * Throw unauthorized error
- *
- * @param message - Custom message
- */
-export function throwUnauthorized(message = "Authentication required"): never {
-	throw new DatrixAuthError(message, {
-		code: "AUTH_UNAUTHORIZED",
-		suggestion: "Provide valid authentication credentials",
-	});
-}
-
-/**
- * Throw forbidden error
- *
- * @param action - Action attempted
- * @param resource - Resource name
- * @param role - User role
- */
-export function throwForbidden(
-	action?: string,
-	resource?: string,
-	role?: string,
-): never {
-	const message =
-		action && resource
-			? `You don't have permission to ${action} ${resource}`
-			: "Access forbidden";
-
-	throw new DatrixAuthError(message, {
-		code: "AUTH_FORBIDDEN",
-		strategy: "permission",
-		context: { action, resource, role },
-		suggestion: "Contact your administrator for access",
-	});
-}
-
-/**
- * Throw permission denied error
- *
- * @param action - Action attempted
- * @param resource - Resource name
- * @param field - Field name (optional)
- */
-export function throwPermissionDenied(
-	action: string,
-	resource: string,
-	field?: string,
-): never {
-	const message = field
-		? `Permission denied: Cannot ${action} field "${field}" on ${resource}`
-		: `Permission denied: Cannot ${action} ${resource}`;
-
-	throw new DatrixAuthError(message, {
-		code: "PERMISSION_DENIED",
-		strategy: "permission",
-		context: { action, resource, field },
-		suggestion: "Check your role permissions",
-	});
-}
 
 /**
  * Throw auth config invalid error

@@ -86,21 +86,42 @@ describe("Indexes for sorting", () => {
 		expect(await sorted("rank")).toEqual(["c", "b", "a"]);
 	});
 
-	it("are repaired by the doctor", async () => {
+	it("of older versions are named by migrate and repaired by the doctor", async () => {
 		const table = await setup(item({ code: false, rank: false }));
 		const adapter = datrix.getAdapter();
 		const stored = (await adapter.getTableSchema(table))!;
 		const index: IndexDefinition = stored.indexes![0]!;
 
-		// As if the column was required when the index was created
-		await adapter.dropIndex(table, getIndexName(table, index));
-		await adapter.addIndex(table, index, {
-			...stored,
-			fields: {
-				...stored.fields,
-				code: { ...stored.fields["code"]!, required: true },
-			} as SchemaDefinition["fields"],
-		});
+		const name = getIndexName(table, index);
+		const outdated = async () =>
+			(await datrix.beginMigrate()).findOutdatedIndexes();
+		expect(await outdated()).toEqual([]);
+
+		await adapter.dropIndex(table, name);
+		if (adapter.name === "mongodb") {
+			await adapter.executeRawQuery(
+				JSON.stringify({
+					createIndexes: table,
+					indexes: [{ key: { code: 1 }, name }],
+				}),
+				[],
+			);
+			await adapter.alterTable(table, [{ type: "addMetaIndex", index }]);
+		} else {
+			// As if the column was required when the index was created
+			await adapter.addIndex(table, index, {
+				...stored,
+				fields: {
+					...stored.fields,
+					code: { ...stored.fields["code"]!, required: true },
+				} as SchemaDefinition["fields"],
+			});
+		}
+
+		expect((await datrix.beginMigrate()).hasChanges()).toBe(false);
+		expect(await outdated()).toEqual(
+			["postgres", "mongodb"].includes(adapter.name) ? [{ table, name }] : [],
+		);
 
 		for (const result of await fixIssues(await issues())) {
 			expect(result).toMatchObject({
@@ -109,5 +130,6 @@ describe("Indexes for sorting", () => {
 			});
 		}
 		await expectSettled();
+		expect(await outdated()).toEqual([]);
 	});
 });

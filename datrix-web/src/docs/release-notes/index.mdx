@@ -203,6 +203,7 @@ await datrix.update("user", 1, { posts: [999] });
 - **`datrix doctor` checks unique fields** and creates missing indexes with `--fix`. On MongoDB and JSON it also finds links to missing records, so it can report problems and exit with `1` where it did not before.
 
 - **`datrix doctor` finds tables that ignore case and accents** on MySQL / MariaDB and converts them with `--fix`. `datrix migrate` refers to it when nothing is left to migrate, also as `outdatedText` with `--dry-run --json` and in the panel.
+- **`datrix migrate` refers to `datrix doctor` for indexes of older versions** that make sorting slow on PostgreSQL and MongoDB, also as `outdatedIndexes` with `--dry-run --json` and in the panel.
 
 ### core
 

@@ -81,10 +81,6 @@ export class Ledger<S extends string> {
 		return [...(await this.load()).values()];
 	}
 
-	async has(id: string): Promise<boolean> {
-		return (await this.load()).has(id);
-	}
-
 	/**
 	 * Append new entries. Ids already present (in the file or the same batch)
 	 * are skipped, preserving resume semantics.

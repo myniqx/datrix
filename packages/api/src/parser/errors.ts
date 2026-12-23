@@ -589,21 +589,6 @@ export const paginationError = {
 		});
 	},
 
-	maxLimitExceeded(value: number, max: number, path: string[]) {
-		throw new ParserError(`Limit exceeds maximum page size (${max})`, {
-			code: "MAX_VALUE_VIOLATION",
-			parser: "pagination",
-			location: buildErrorLocation(["pagination", ...path]),
-			received: value,
-			expected: `Maximum: ${max}`,
-			suggestion: `Reduce limit to ${max} or less`,
-			context: {
-				parameter: "limit",
-				maxValue: max,
-			},
-		});
-	},
-
 	maxPageNumberExceeded(value: number, max: number, path: string[]) {
 		throw new ParserError(`Page number exceeds maximum (${max})`, {
 			code: "PAGE_OUT_OF_RANGE",

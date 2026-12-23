@@ -177,10 +177,6 @@ export class FileExporter {
 		return this.ledger.exists();
 	}
 
-	get outputDirectory(): string {
-		return this.outputDir;
-	}
-
 	/**
 	 * Remove stray .part files left behind by an interrupted download —
 	 * they are incomplete by definition and will be re-downloaded.

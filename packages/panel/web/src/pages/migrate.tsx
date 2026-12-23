@@ -137,6 +137,21 @@ function OutdatedText({ tables }: { tables: readonly string[] }) {
 	);
 }
 
+function OutdatedIndexes({
+	indexes,
+}: {
+	indexes: NonNullable<MigrationPlanView["outdatedIndexes"]>;
+}) {
+	if (indexes.length === 0) return null;
+	return (
+		<DoctorAlert
+			title="Indexes from an older version do not help with sorting"
+			items={indexes.map(({ table, name }) => `${table}: ${name}`)}
+			testId="outdated-indexes"
+		/>
+	);
+}
+
 function DoctorAlert({
 	title,
 	items,
@@ -401,6 +416,7 @@ export function MigratePage({
 			<>
 				<UnenforcedUnique columns={plan.unenforcedUnique ?? []} />
 				<OutdatedText tables={plan.outdatedText ?? []} />
+				<OutdatedIndexes indexes={plan.outdatedIndexes ?? []} />
 				<Card>
 					<EmptyState
 						data-testid="up-to-date"

@@ -62,6 +62,8 @@ For rows without a value in a field that becomes required, the answer is `--reso
 
 If nothing is left to migrate but the database lacks a unique index Datrix has recorded, or has one that refuses a second row without a value, `migrate` lists the columns and refers to `datrix doctor`. The exit code stays `0`. In `--dry-run --json` they are in `unenforcedUnique` (`null` while there are changes to apply).
 
+The same goes for indexes of older versions that do not help with `orderBy` on PostgreSQL and MongoDB, in `outdatedIndexes`.
+
 #### Changing `idType`
 
 When `idType` in the config differs from the database (`int` ↔ `uuid`), `migrate` runs a dedicated conversion instead of a regular migration:
