@@ -21,6 +21,8 @@ import type { QueryTranslator } from "@datrix/core";
 import {
 	buildRelationExists,
 	DatrixAdapterError,
+	getFieldReference,
+	requireRelated,
 	throwQueryError,
 } from "@datrix/core";
 import type {
@@ -756,6 +758,7 @@ export class PostgresQueryTranslator implements QueryTranslator {
 	 * @param tableName - Table name
 	 * @param tableAlias - Table alias (for qualified field names)
 	 * @param currentSchema - Current schema context (passed down, avoids repeated lookups)
+	 * @param negated - Inside `$not`, up to the next relation
 	 */
 	private translateWhereConditions<T extends DatrixEntry>(
 		where: WhereClause<T>,
@@ -763,6 +766,7 @@ export class PostgresQueryTranslator implements QueryTranslator {
 		tableName?: string,
 		tableAlias?: string,
 		currentSchema?: SchemaDefinition,
+		negated = false,
 	): string {
 		// Check depth limit to prevent stack overflow
 		if (depth > MAX_WHERE_DEPTH) {
@@ -786,6 +790,7 @@ export class PostgresQueryTranslator implements QueryTranslator {
 					tableName,
 					tableAlias,
 					currentSchema,
+					negated,
 				);
 				conditions.push(joined);
 				continue;
@@ -798,6 +803,7 @@ export class PostgresQueryTranslator implements QueryTranslator {
 					tableName,
 					tableAlias,
 					currentSchema,
+					true,
 				);
 				conditions.push(`NOT (${notCondition})`);
 				continue;
@@ -848,7 +854,11 @@ export class PostgresQueryTranslator implements QueryTranslator {
 							currentSchema,
 							foreignKey,
 						);
-						conditions.push(condition);
+						conditions.push(
+							negated
+								? requireRelated(condition, column, operator, operand)
+								: condition,
+						);
 					}
 					continue;
 				}
@@ -876,6 +886,10 @@ export class PostgresQueryTranslator implements QueryTranslator {
 				? `${this.escapeIdentifier(currentTableAlias)}.${this.escapeIdentifier(key)}`
 				: this.escapeIdentifier(key);
 
+			// Core writes { $not: { category: 1 } } as a condition on the foreign key
+			const isNegatedReference =
+				negated && getFieldReference(field) !== undefined;
+
 			// Handle comparison operators
 			if (
 				typeof value === "object" &&
@@ -892,7 +906,11 @@ export class PostgresQueryTranslator implements QueryTranslator {
 						currentSchema,
 						key,
 					);
-					conditions.push(condition);
+					conditions.push(
+						isNegatedReference && operator !== "$ne" && operator !== "$nin"
+							? requireRelated(condition, fieldName, operator, opValue)
+							: condition,
+					);
 				}
 			} else {
 				// Simple equality
@@ -900,7 +918,11 @@ export class PostgresQueryTranslator implements QueryTranslator {
 					conditions.push(`${fieldName} IS NULL`);
 				} else {
 					const condition = `${fieldName} = ${this.addParam(value, currentSchema, key)}`;
-					conditions.push(condition);
+					conditions.push(
+						isNegatedReference
+							? requireRelated(condition, fieldName, "$eq", value)
+							: condition,
+					);
 				}
 			}
 		}
@@ -935,11 +957,12 @@ export class PostgresQueryTranslator implements QueryTranslator {
 		tableName?: string,
 		tableAlias?: string,
 		currentSchema?: SchemaDefinition,
+		negated = false,
 	): string {
 		const separator = operator === "$and" ? " AND " : " OR ";
 		const parts = conditions.map(
 			(condition) =>
-				`(${this.translateWhereConditions(condition, depth + 1, tableName, tableAlias, currentSchema)})`,
+				`(${this.translateWhereConditions(condition, depth + 1, tableName, tableAlias, currentSchema, negated)})`,
 		);
 		return `(${parts.join(separator)})`;
 	}

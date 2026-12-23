@@ -117,6 +117,25 @@ await datrix.findMany("post", {
 });
 ```
 
+A condition on a relation matches when there is a related record that fulfils it; with `hasMany` and `manyToMany`, one is enough. `$not` matches all other records, including those without any related record:
+
+```typescript
+// Posts by other authors, and posts without an author
+await datrix.findMany("post", {
+	where: { $not: { author: { name: "Ann" } } },
+});
+
+// Only posts by other authors
+await datrix.findMany("post", {
+	where: { author: { $not: { name: "Ann" } } },
+});
+
+// Posts whose author has no bio, not posts without an author
+await datrix.findMany("post", {
+	where: { author: { bio: null } },
+});
+```
+
 ### Filter by the relation itself
 
 A relation to a single record (`belongsTo`, `hasOne`) also takes an id, or a check for whether there is a related record:

@@ -4,6 +4,7 @@
 
 ### Patch Changes
 
+- **Breaking:** `$not` around a filter on a relation also finds records without a related one, and a null check on a related record no longer finds them, as on MongoDB and json. `{ $not: { team: 5 } }` includes records without a team, `{ team: { motto: null } }` does not.
 - **Fixed:** `unique: true` was not enforced when it was added to an existing field, and stayed when it was removed. Run `datrix doctor --fix` to create missing indexes.
 - **Fixed:** filters on the id of a `hasOne` or `hasMany` relation (`{ posts: { id: 1 } }`) looked for the foreign key in the wrong table.
 - **Fixed:** filters that lead to the same model again (`{ parent: { parent: { name: "x" } } }`) failed with a duplicate table name.

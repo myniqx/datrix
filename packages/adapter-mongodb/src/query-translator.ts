@@ -566,6 +566,10 @@ export class MongoDBQueryTranslator {
 										relationField.foreignKey,
 									);
 								filter[relationField.foreignKey] = fieldFilter;
+								// Nothing related is not a related record with another id
+								if ("$ne" in fieldFilter || "$nin" in fieldFilter) {
+									extraFilters.push({ $ne: null });
+								}
 								if (extraFilters.length > 0) {
 									const fk = relationField.foreignKey;
 									const andConditions = extraFilters.map((extra) => ({

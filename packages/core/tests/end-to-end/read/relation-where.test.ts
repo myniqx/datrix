@@ -1,6 +1,6 @@
 /**
- * Filters on relations that lead to the same model again:
- * the same records on every database.
+ * Filters on relations that lead to the same model again, and `$not` around
+ * relation filters: the same records on every database.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -256,25 +256,167 @@ describe("Relation filters", () => {
 		});
 	});
 
+	/** Records without a related one do not match a filter on it, but its `$not` */
+	const negated: readonly Case[] = [
+		[
+			"belongsTo, by id",
+			() => ({ $not: { parent: ids["root"]! } }),
+			["b", "c", "lone", "root"],
+		],
+		[
+			"belongsTo",
+			() => ({ $not: { parent: { name: "root" } } }),
+			["b", "c", "lone", "root"],
+		],
+		[
+			"belongsTo to another model, by id",
+			() => ({ $not: { team: ids["red"]! } }),
+			["b", "c", "lone"],
+		],
+		[
+			"belongsTo, by a list of ids",
+			() => ({ $not: { team: { id: { $in: [ids["red"]!] } } } }),
+			["b", "c", "lone"],
+		],
+		[
+			"belongsTo, by another id",
+			() => ({ $not: { team: { id: { $ne: ids["red"]! } } } }),
+			["a", "c", "lone", "root"],
+		],
+		[
+			"hasOne, by id",
+			() => ({ $not: { successor: ids["a"]! } }),
+			["a", "b", "c", "lone"],
+		],
+		[
+			"hasOne",
+			() => ({ $not: { successor: { name: "a" } } }),
+			["a", "b", "c", "lone"],
+		],
+		[
+			"hasMany",
+			() => ({ $not: { children: { name: "b" } } }),
+			["b", "c", "lone", "root"],
+		],
+		[
+			"manyToMany",
+			() => ({ $not: { tags: { name: "x" } } }),
+			["c", "lone", "root"],
+		],
+		[
+			"manyToMany to the same model",
+			() => ({ $not: { friends: { name: "b" } } }),
+			["b", "c", "lone", "root"],
+		],
+		["no related record", () => ({ $not: { team: null } }), ["a", "b", "root"]],
+		[
+			"$notNull",
+			() => ({ $not: { parent: { $notNull: true } } }),
+			["lone", "root"],
+		],
+		[
+			"$not in $not, by id",
+			() => ({ $not: { $not: { team: ids["red"]! } } }),
+			["a", "root"],
+		],
+		[
+			"$not in $not",
+			() => ({ $not: { $not: { parent: { name: "root" } } } }),
+			["a"],
+		],
+		[
+			"below a relation",
+			() => ({ parent: { $not: { parent: { name: "root" } } } }),
+			["a", "c"],
+		],
+		[
+			"below a relation, by id",
+			() => ({ parent: { $not: { team: ids["red"]! } } }),
+			["c"],
+		],
+		[
+			"below a hasMany",
+			() => ({ children: { $not: { tags: { name: "x" } } } }),
+			["b"],
+		],
+		[
+			"around and below a relation",
+			() => ({ $not: { parent: { $not: { team: ids["red"]! } } } }),
+			["a", "b", "lone", "root"],
+		],
+		[
+			"$and in $not",
+			() => ({
+				$not: { $and: [{ team: ids["red"]! }, { tags: { name: "x" } }] },
+			}),
+			["b", "c", "lone", "root"],
+		],
+		[
+			"$or in $not",
+			() => ({
+				$not: { $or: [{ team: ids["red"]! }, { tags: { name: "y" } }] },
+			}),
+			["b", "lone"],
+		],
+		[
+			"in a branch of $or",
+			() => ({ $or: [{ $not: { team: ids["red"]! } }, { name: "a" }] }),
+			["a", "b", "c", "lone"],
+		],
+		[
+			"a null check of a related record",
+			() => ({ $not: { team: { motto: null } } }),
+			["a", "c", "lone", "root"],
+		],
+	];
+
+	describe("$not", () => {
+		it.each(negated)("%s", (_title, where, expected) =>
+			check(where(), expected),
+		);
+	});
+
+	describe("null checks of a related record", () => {
+		it.each<Case>([
+			["null", () => ({ team: { motto: null } }), ["b"]],
+			["$null", () => ({ team: { motto: { $null: true } } }), ["b"]],
+			["$exists", () => ({ team: { motto: { $exists: false } } }), ["b"]],
+			["same model", () => ({ parent: { note: null } }), ["c"]],
+			["hasOne", () => ({ successor: { note: null } }), ["a"]],
+			["hasMany", () => ({ children: { note: null } }), ["a"]],
+			["manyToMany", () => ({ friends: { note: null } }), ["a"]],
+			["another id", () => ({ team: { id: { $ne: ids["red"]! } } }), ["b"]],
+			["not in", () => ({ team: { id: { $nin: [ids["red"]!] } } }), ["b"]],
+			[
+				"any id",
+				() => ({ team: { id: { $notNull: true } } }),
+				["a", "b", "root"],
+			],
+		])("%s", (_title, where, expected) => check(where(), expected));
+	});
+
 	describe("update and delete", () => {
-		it.each(sameModel)("%s", async (_title, where, expected) => {
-			const rows = await datrix.updateMany(
-				"person",
-				where() as never,
-				{
-					note: "changed",
-				} as never,
-			);
-			expect(rows).toHaveLength(expected.length);
-			try {
-				expect(await names({ note: "changed" })).toEqual(expected);
-			} finally {
-				for (const name of ["a", "b", "c", "lone", "root"]) {
-					const note = ["root", "a", "c"].includes(name) ? "n" : null;
-					await datrix.update("person", ids[name]!, { note } as never);
+		it.each([...sameModel, ...negated])(
+			"%s",
+			async (_title, where, expected) => {
+				const rows = await datrix.updateMany(
+					"person",
+					where() as never,
+					{
+						note: "changed",
+					} as never,
+				);
+				expect(rows).toHaveLength(expected.length);
+				try {
+					expect(await names({ note: "changed" })).toEqual(expected);
+				} finally {
+					for (const name of ["a", "b", "c", "lone", "root"]) {
+						const note = ["root", "a", "c"].includes(name) ? "n" : null;
+						await datrix.update("person", ids[name]!, { note } as never);
+					}
 				}
-			}
-		});
+			},
+		);
 
 		it("deletes the matching records only", async () => {
 			const add = async (name: string, parent?: DatrixId) =>
@@ -294,6 +436,12 @@ describe("Relation filters", () => {
 				parent: { parent: { name: "tmp-1" } },
 			} as never);
 			expect(await names(tmp)).toEqual(["tmp-1", "tmp-2"]);
+			await datrix.deleteMany("person", {
+				...tmp,
+				$not: { parent: { name: "tmp-1" } },
+			} as never);
+			// Its parent is gone; whether it stays depends on onDelete
+			expect(await names({ name: "tmp-1" })).toEqual([]);
 			await datrix.deleteMany("person", tmp as never);
 			expect(await names({})).toEqual(["a", "b", "c", "lone", "root"]);
 		});

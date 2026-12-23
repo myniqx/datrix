@@ -245,12 +245,17 @@ Fixed outside the panel, because system tables and relation filters failed:
 - SQL adapters: the same relation twice in a row, as in
   `{ parent: { parent: { name: "x" } } }`, failed because both joins got the same
   alias. Relation filters are `EXISTS` now (`buildRelationExists` in core).
+- SQL adapters: `$not` around a relation filter left out records without a
+  related one, and a null check below a relation (`{ author: { bio: null } }`)
+  included them. MongoDB and json did the opposite, which now applies everywhere.
 
 Known and not fixed:
 
-- SQL adapters: `$not` around a relation filter leaves out records without a
-  related one, and a null check below a relation (`{ author: { bio: null } }`)
-  includes them. MongoDB and json do the opposite.
+- `$not`, `$ne`, `$nin` and `$notContains` on a plain field leave out records
+  without a value in SQL, but include them on MongoDB and json. The same goes for
+  a foreign key filtered by its column name (`{ teamId: { $ne: 5 } }`).
+- `{ team: { id: null } }` finds records without a team in SQL and MongoDB, and
+  nothing on json. `{ team: null }` works everywhere.
 
 Count on one million rows through Datrix, median of 5 runs, data in memory (a
 cold disk is slower):

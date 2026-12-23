@@ -21,6 +21,8 @@ import type { QueryTranslator } from "@datrix/core";
 import {
 	buildRelationExists,
 	DatrixAdapterError,
+	getFieldReference,
+	requireRelated,
 	throwQueryError,
 } from "@datrix/core";
 import type {
@@ -706,6 +708,7 @@ export class MySQLQueryTranslator implements QueryTranslator {
 	 * @param tableName - Table name
 	 * @param tableAlias - Table alias (for qualified field names)
 	 * @param currentSchema - Current schema context (passed down, avoids repeated lookups)
+	 * @param negated - Inside `$not`, up to the next relation
 	 */
 	private translateWhereConditions<T extends DatrixEntry>(
 		where: WhereClause<T>,
@@ -713,6 +716,7 @@ export class MySQLQueryTranslator implements QueryTranslator {
 		tableName?: string,
 		tableAlias?: string,
 		currentSchema?: SchemaDefinition,
+		negated = false,
 	): string {
 		// Check depth limit to prevent stack overflow
 		if (depth > MAX_WHERE_DEPTH) {
@@ -732,7 +736,7 @@ export class MySQLQueryTranslator implements QueryTranslator {
 				const joinedConditions = (value as readonly WhereClause<T>[])
 					.map(
 						(condition) =>
-							`(${this.translateWhereConditions(condition, depth + 1, tableName, tableAlias, currentSchema)})`,
+							`(${this.translateWhereConditions(condition, depth + 1, tableName, tableAlias, currentSchema, negated)})`,
 					)
 					.join(` ${operator} `);
 				conditions.push(`(${joinedConditions})`);
@@ -746,6 +750,7 @@ export class MySQLQueryTranslator implements QueryTranslator {
 					tableName,
 					tableAlias,
 					currentSchema,
+					true,
 				);
 				conditions.push(`NOT (${notCondition})`);
 				continue;
@@ -796,7 +801,11 @@ export class MySQLQueryTranslator implements QueryTranslator {
 							currentSchema,
 							foreignKey,
 						);
-						conditions.push(condition);
+						conditions.push(
+							negated
+								? requireRelated(condition, column, operator, operand)
+								: condition,
+						);
 					}
 					continue;
 				}
@@ -824,6 +833,10 @@ export class MySQLQueryTranslator implements QueryTranslator {
 				? `${escapeIdentifier(currentTableAlias)}.${escapeIdentifier(key)}`
 				: escapeIdentifier(key);
 
+			// Core writes { $not: { category: 1 } } as a condition on the foreign key
+			const isNegatedReference =
+				negated && getFieldReference(field) !== undefined;
+
 			// Handle comparison operators
 			if (
 				typeof value === "object" &&
@@ -840,7 +853,11 @@ export class MySQLQueryTranslator implements QueryTranslator {
 						currentSchema,
 						key,
 					);
-					conditions.push(condition);
+					conditions.push(
+						isNegatedReference && operator !== "$ne" && operator !== "$nin"
+							? requireRelated(condition, fieldName, operator, opValue)
+							: condition,
+					);
 				}
 			} else {
 				// Simple equality
@@ -848,7 +865,11 @@ export class MySQLQueryTranslator implements QueryTranslator {
 					conditions.push(`${fieldName} IS NULL`);
 				} else {
 					const condition = `${fieldName} = ${this.addParam(value, currentSchema, key)}`;
-					conditions.push(condition);
+					conditions.push(
+						isNegatedReference
+							? requireRelated(condition, fieldName, "$eq", value)
+							: condition,
+					);
 				}
 			}
 		}

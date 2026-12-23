@@ -21,6 +21,21 @@ Adds a [local web panel](/docs/cli/panel), and fixes unique fields, foreign keys
 
 **Breaking: `$startsWith` and `$endsWith` are case-sensitive on every database.** On PostgreSQL and MongoDB they ignored case; on MySQL / MariaDB and JSON nothing changes. If you rely on it, use the new `$istartsWith` and `$iendsWith`, also in API requests (`where[name][$istartsWith]=an`). With an adapter from an older version, the new operators fail with "Unsupported operator".
 
+**Breaking on PostgreSQL and MySQL / MariaDB: `$not` around a relation, and null checks below one.** Both now give the same records as MongoDB and JSON. A filter on a relation asks whether there is a related record that matches; `$not` finds all others, including records without a related one.
+
+```typescript
+// Posts: 1 by Ann, 2 by Bob (who has no bio), 3 without an author
+
+await datrix.findMany("post", { where: { $not: { author: annId } } });
+await datrix.findMany("post", { where: { $not: { author: { name: "Ann" } } } });
+// before: 2        now: 2, 3
+
+await datrix.findMany("post", { where: { author: { bio: null } } });
+// before: 2, 3     now: 2
+```
+
+With `hasMany` and `manyToMany`, `{ $not: { tags: { name: "x" } } }` found records that have any other tag; now it finds records that do not have the tag `x`. This also applies to `update` and `delete`, so check such filters there. To leave out records without a related one, add it: `{ author: { $notNull: true }, $not: { author: annId } }`. On MongoDB, `{ author: { id: { $ne: annId } } }` no longer finds records without an author, as everywhere else.
+
 **MongoDB and JSON: `migrate` can ask about existing rows.** A relation that is new, required or points to another model is now checked there as on SQL databases. In CI, or with `migration.auto`, such a migration stops until it has an answer; see [Existing data that does not fit](/docs/cli#existing-data-that-does-not-fit).
 
 **Deleting a parent can now delete its children.** With a required `belongsTo` and a `hasMany` on the other side, the foreign key could get `onDelete: "setNull"` instead of `"cascade"`, depending on the order of the schemas. Now it is always `"cascade"`, as documented: deleting the parent deletes the children. This applies after the next migration, but **on MongoDB as soon as the new version runs**. Set `onDelete: "restrict"` on the `belongsTo` to prevent it.

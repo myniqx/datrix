@@ -86,3 +86,24 @@ function getJunctionColumns(
 		targetFK: other?.foreignKey ?? `${relation.model}Id`,
 	};
 }
+
+const NULL_CHECKS: ReadonlySet<string> = new Set([
+	"$null",
+	"$notNull",
+	"$exists",
+]);
+
+/**
+ * A condition on a foreign key inside `$not`. Without a related record it
+ * would be NULL and stay so under NOT, where it has to be false.
+ */
+export function requireRelated(
+	condition: string,
+	column: string,
+	operator: string,
+	value: unknown,
+): string {
+	return value === null || NULL_CHECKS.has(operator)
+		? condition
+		: `(${condition} AND ${column} IS NOT NULL)`;
+}
