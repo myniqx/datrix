@@ -4,6 +4,7 @@
 
 ### Patch Changes
 
+- **Fixed:** `jiti`, which loads `datrix.config.ts`, was not a dependency. In a clean install the commands failed with "Cannot find package 'jiti'" unless another package brought it.
 - Added `datrix panel`, which starts the local web panel of `@datrix/panel`.
 - `datrix migrate` stops before changing anything when a field or index becomes unique and rows share a value; the values and their rows are listed, also with `--dry-run --json`.
 - `datrix migrate` asks about empty required relations and links to missing records on MongoDB and json too, and `datrix doctor` finds such links there.
