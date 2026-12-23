@@ -171,14 +171,8 @@ export class PostgresQueryTranslator implements QueryTranslator {
 
 			case "json":
 			case "array": {
-				// Convert to JSON string for PostgreSQL JSONB
-				if (
-					Array.isArray(value) ||
-					(typeof value === "object" && !(value instanceof Date))
-				) {
-					return JSON.stringify(value);
-				}
-				return value;
+				// Any value, also a string: "1" and 1 are different JSON values
+				return JSON.stringify(value);
 			}
 
 			case "enum": {
@@ -264,13 +258,12 @@ export class PostgresQueryTranslator implements QueryTranslator {
 			return `'${value.toISOString()}'`;
 		}
 
-		if (Array.isArray(value)) {
-			// Arrays as JSONB (PostgreSQL JSONB handles arrays natively)
-			return `'${JSON.stringify(value)}'::jsonb`;
-		}
+		return this.escapeJson(value);
+	}
 
-		// Objects as JSONB
-		return `'${JSON.stringify(value)}'::jsonb`;
+	/** Literal for a jsonb column, for any JSON value */
+	escapeJson(value: unknown): string {
+		return `${this.escapeValue(JSON.stringify(value))}::jsonb`;
 	}
 
 	/**

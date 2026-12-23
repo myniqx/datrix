@@ -5,7 +5,9 @@ import type { PgConnection, PgRunner } from "../driver";
 import {
 	DATRIX_META_MODEL,
 	getFieldReference,
+	getJsonFields,
 	getSchemaIdKind,
+	shortenIdentifier,
 } from "@datrix/core";
 import { buildForeignKeyClause } from "../foreign-key";
 
@@ -49,7 +51,12 @@ export class PostgresImporter {
 			const tables = await reader.getTables();
 			for (const tableName of tables) {
 				for await (const chunk of reader.readChunks(tableName)) {
-					await this.insertChunk(connection, tableName, chunk);
+					await this.insertChunk(
+						connection,
+						tableName,
+						chunk,
+						schemas.get(tableName),
+					);
 				}
 			}
 
@@ -95,12 +102,14 @@ export class PostgresImporter {
 		connection: PgConnection,
 		tableName: string,
 		rows: Record<string, unknown>[],
+		schema: SchemaDefinition | undefined,
 	): Promise<void> {
 		if (rows.length === 0) return;
 
 		const translator = this.adapter.getTranslator();
 		const escapedTable = translator.escapeIdentifier(tableName);
 		const columns = Object.keys(rows[0]!);
+		const jsonColumns = getJsonFields(schema);
 		const escapedColumns = columns
 			.map((c) => translator.escapeIdentifier(c))
 			.join(", ");
@@ -118,7 +127,9 @@ export class PostgresImporter {
 					const val = row[col] ?? null;
 					// pg driver does not auto-serialize objects/arrays for JSONB columns
 					values.push(
-						val !== null && typeof val === "object" && !(val instanceof Date)
+						val !== null &&
+							(jsonColumns.has(col) ||
+								(typeof val === "object" && !(val instanceof Date)))
 							? JSON.stringify(val)
 							: val,
 					);
@@ -145,7 +156,7 @@ export class PostgresImporter {
 			if (!references) continue;
 
 			const constraintName = translator.escapeIdentifier(
-				`fk_${tableName}_${fieldName}`,
+				shortenIdentifier(`fk_${tableName}_${fieldName}`, 63),
 			);
 			await connection.query(
 				`ALTER TABLE ${escapedTable} ADD CONSTRAINT ${constraintName} ${buildForeignKeyClause(translator, fieldName, references)}`,

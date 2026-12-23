@@ -80,11 +80,11 @@ export function normalizePopulate<T extends DatrixEntry>(
 		return undefined;
 	}
 
-	if (depth > MAX_POPULATE_DEPTH) {
+	if (depth >= MAX_POPULATE_DEPTH) {
 		throwInvalidValue(
 			"populate",
 			modelName,
-			depth,
+			depth + 1,
 			`maximum nesting depth of ${MAX_POPULATE_DEPTH}`,
 		);
 	}
@@ -258,11 +258,11 @@ function normalizePopulateDotNotation<T extends DatrixEntry>(
 	registry: ISchemaRegistry,
 	depth = 0,
 ): PopulateClause<T> {
-	if (depth > MAX_POPULATE_DEPTH) {
+	if (depth >= MAX_POPULATE_DEPTH) {
 		throwInvalidValue(
 			"populate",
 			schema.name,
-			depth,
+			depth + 1,
 			`maximum nesting depth of ${MAX_POPULATE_DEPTH}`,
 		);
 	}

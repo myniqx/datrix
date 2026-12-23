@@ -26,6 +26,11 @@
 - `findRows` moved from `inspector.foreignKeys` to the adapter, next to the new `findDuplicates`.
 - Declares `migrationLevel: 3`; the new `@datrix/core` refuses to migrate with older versions of this package.
 - Added `inspector.getNullableColumns()` for `datrix doctor`.
+- **Fixed:** `json` fields take every JSON value. MySQL refused numbers, booleans and strings, and on MariaDB `"1"` came back as `1` and `true` as `1`.
+- **Fixed:** a changed list of enum values was not applied to the `CHECK` constraint, so that new values were refused by the database. The next change of the field corrects tables where this happened.
+- **Fixed:** renaming an enum field or its table and changing the values afterwards kept the old constraint; on MySQL the rename itself failed.
+- `string` fields without `maxLength` can have a `default`.
+- **Fixed:** indexes and constraints of tables and fields with long names could not be created, because their generated names were longer than 64 characters.
 
 ## 0.3.2
 

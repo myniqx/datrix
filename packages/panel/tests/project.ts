@@ -1,5 +1,5 @@
 /**
- * Project the server tests run against: a JSON database with the API plugin's
+ * Project the server tests run against: the database under test with the API plugin's
  * authentication, a plugin table, hooks and sensitive fields.
  */
 
@@ -9,7 +9,11 @@ import { join } from "node:path";
 import { ApiPlugin } from "@datrix/api";
 import type { DatrixPlugin, SchemaDefinition } from "@datrix/core";
 import { BasePlugin, type Datrix, defineConfig } from "@datrix/core";
-import { JsonAdapter } from "../../adapter-json/src/index";
+import {
+	getAdapter,
+	getTestAdapterType,
+	getTestIdType,
+} from "../../api/tests/data/adapter";
 import type { DatrixConfig } from "@datrix/core";
 
 /** Stands in for the upload plugin, without its file handling */
@@ -103,8 +107,10 @@ export interface TestProject {
 
 export async function createProject(): Promise<TestProject> {
 	const root = await mkdtemp(join(tmpdir(), "datrix-panel-"));
+	const adapter = await getAdapter(getTestAdapterType(), root);
 	const datrix = await defineConfig(() => ({
-		adapter: new JsonAdapter({ root }) as unknown as DatrixConfig["adapter"],
+		adapter: adapter as unknown as DatrixConfig["adapter"],
+		idType: getTestIdType(),
 		schemas,
 		plugins: [
 			new MediaPlugin({}) as unknown as DatrixPlugin,

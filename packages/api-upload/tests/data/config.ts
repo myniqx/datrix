@@ -2,15 +2,18 @@
  * Upload Test Configuration
  *
  * Wires up Datrix with ApiPlugin (upload enabled) backed by LocalStorageProvider.
- * Uses adapter-json for fast, dependency-free test runs.
+ * Runs on the database under test, see ADAPTER in CLAUDE.md.
  */
 
 import path from "node:path";
 import { defineConfig } from "@datrix/core";
 import { ApiPlugin } from "@datrix/api";
 import { Upload, LocalStorageProvider } from "@datrix/api-upload";
-import { JsonAdapter } from "../../../adapter-json/src/index";
-import { getTestIdType } from "../../../api/tests/data/adapter";
+import {
+	getAdapter,
+	getTestAdapterType,
+	getTestIdType,
+} from "../../../api/tests/data/adapter";
 import type { DatrixConfig } from "@datrix/core";
 
 /** Resolution names used across upload tests */
@@ -59,13 +62,10 @@ export async function createUploadTestConfig(
 		...(resolutions !== undefined && { resolutions }),
 	});
 
-	const adapter = new JsonAdapter({
-		root: path.join(tmpDir, "db"),
-		cache: true,
-		readLock: false,
-		lockTimeout: 5000,
-		staleTimeout: 10000,
-	});
+	const adapter = await getAdapter(
+		getTestAdapterType(),
+		path.join(tmpDir, "db"),
+	);
 
 	return defineConfig(() => {
 		const config: DatrixConfig = {

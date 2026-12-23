@@ -50,6 +50,7 @@ import {
 	getColumnName,
 	getFieldReference,
 	getIndexName,
+	shortenIdentifier,
 	isSameReference,
 	pinIndexNames,
 } from "@datrix/core";
@@ -63,6 +64,8 @@ import { findRows } from "./rows";
 import { buildForeignKeyClause, buildUnmatchedCondition } from "./foreign-key";
 import { PostgresInspector } from "./inspector";
 import { convertRowTypes, schemaNeedsConversion } from "./type-conversion";
+
+const CONSTRAINT_TYPE = { foreignKey: "f", unique: "u", check: "c" } as const;
 
 /**
  * PostgreSQL adapter implementation
@@ -691,13 +694,14 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 							);
 						}
 						statements.push(
-							...this.buildModifyColumnStatements(
+							...(await this.buildModifyColumnStatements(
 								tableName,
 								escapedTable,
 								op.column,
 								oldDefinition,
 								op.newDefinition,
-							),
+								queryRunner,
+							)),
 						);
 						if (referencesChanged && references) {
 							statements.push(
@@ -787,7 +791,7 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 	 * same when the table or column is renamed.
 	 */
 	private async findConstraints(
-		kind: "foreignKey" | "unique",
+		kind: keyof typeof CONSTRAINT_TYPE,
 		tableName: string,
 		column: string,
 		queryRunner: PgRunner,
@@ -799,18 +803,19 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 			 WHERE con.contype = $3
 			   AND con.conrelid = to_regclass($1)
 			   AND array_length(con.conkey, 1) = 1
-			   AND a.attname = $2`,
+			   AND a.attname = $2
+			   AND (con.contype <> 'c' OR con.conname LIKE 'chk\\_%')`,
 			[
 				this.getTranslator().escapeIdentifier(tableName),
 				column,
-				kind === "unique" ? "u" : "f",
+				CONSTRAINT_TYPE[kind],
 			],
 		);
 		return result.rows.map((row) => row.name);
 	}
 
 	private async dropConstraints(
-		kind: "foreignKey" | "unique",
+		kind: keyof typeof CONSTRAINT_TYPE,
 		tableName: string,
 		column: string,
 		queryRunner: PgRunner,
@@ -885,7 +890,7 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 				continue;
 			}
 			const name = this.getTranslator().escapeIdentifier(
-				getIndexName(tableName, index),
+				this.shorten(getIndexName(tableName, index)),
 			);
 			await queryRunner.query(`DROP INDEX IF EXISTS ${name}`);
 			await this.createIndex(tableName, index, schema, queryRunner);
@@ -904,7 +909,7 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 		try {
 			const tableName = tableNameParam;
 			const escapedTable = this.getTranslator().escapeIdentifier(tableName);
-			const indexName = getIndexName(tableName, index);
+			const indexName = this.shorten(getIndexName(tableName, index));
 			const escapedIndexName = this.getTranslator().escapeIdentifier(indexName);
 
 			const mappedFields = index.fields.map((fieldName) => {
@@ -958,7 +963,9 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 		}
 
 		try {
-			const escapedIndexName = this.getTranslator().escapeIdentifier(indexName);
+			const escapedIndexName = this.getTranslator().escapeIdentifier(
+				this.shorten(indexName),
+			);
 			await queryRunner!.query(`DROP INDEX IF EXISTS ${escapedIndexName}`);
 
 			if (tableName !== DATRIX_META_MODEL) {
@@ -1022,6 +1029,9 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 		}
 
 		const queryRunner: PgRunner = connection ?? this.config.runner;
+
+		// An empty database: a failed SELECT would abort the transaction of an import
+		if (!(await this.tableExists(DATRIX_META_MODEL, queryRunner))) return [];
 
 		try {
 			const escapedMetaTable =
@@ -1279,17 +1289,20 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 		await new PostgresImporter(this.config.runner, this).import(reader);
 	}
 
+	/** PostgreSQL allows 63 characters, generated names can be longer */
+	private shorten(name: string): string {
+		return shortenIdentifier(name, 63);
+	}
+
 	/**
-	 * Build a stable constraint name, truncated to PostgreSQL's 63-char
-	 * identifier limit so DROP/ADD pairs always resolve the same name.
+	 * Name for a new constraint; existing ones are found by their column
 	 */
 	private constraintName(...parts: string[]): string {
-		return parts.join("_").slice(0, 63);
+		return this.shorten(parts.join("_"));
 	}
 
 	/**
 	 * Build the CHECK constraint clause enforcing an enum field's values.
-	 * Stable name (chk_<table>_<column>_enum) so modifyColumn can swap it.
 	 */
 	private buildEnumCheckClause(
 		tableName: string,
@@ -1330,7 +1343,7 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 		const nullable = field.required ? " NOT NULL" : "";
 		const defaultValue =
 			field.default !== undefined && typeof field.default !== "function"
-				? ` DEFAULT ${this.getTranslator().escapeValue(field.default)}`
+				? ` DEFAULT ${this.escapeDefault(field)}`
 				: "";
 
 		// Named UNIQUE constraint (uq_<table>_<column>) so modifyColumn can
@@ -1348,6 +1361,13 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 		return `${columnName} ${pgType}${nullable}${defaultValue}${unique}${enumCheck}`;
 	}
 
+	private escapeDefault(field: FieldDefinition): string {
+		const translator = this.getTranslator();
+		return field.type === "json" || field.type === "array"
+			? translator.escapeJson(field.default)
+			: translator.escapeValue(field.default);
+	}
+
 	/**
 	 * Build the ALTER TABLE statements for a modifyColumn operation.
 	 *
@@ -1359,13 +1379,14 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 	 * When the old definition is unavailable, statements are emitted
 	 * unconditionally from the new definition (idempotent forms).
 	 */
-	private buildModifyColumnStatements(
+	private async buildModifyColumnStatements(
 		tableName: string,
 		escapedTable: string,
 		column: string,
 		oldDefinition: FieldDefinition | undefined,
 		newDefinition: FieldDefinition,
-	): string[] {
+		queryRunner: PgRunner,
+	): Promise<string[]> {
 		const translator = this.getTranslator();
 		const escapedColumn = translator.escapeIdentifier(column);
 		const statements: string[] = [];
@@ -1377,10 +1398,6 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 				table: tableName,
 			});
 		}
-
-		const enumCheckName = translator.escapeIdentifier(
-			this.constraintName("chk", tableName, column, "enum"),
-		);
 
 		const newType = getPostgresTypeWithModifiers(newDefinition);
 		const oldType = oldDefinition
@@ -1397,10 +1414,9 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 
 		// Drop the enum CHECK before a type change or value swap — the old
 		// constraint would otherwise block the cast / conflict with new values.
+		// Its name may be from before a rename of the table or column.
 		if ((typeChanged || enumChanged) && (oldValues || !oldDefinition)) {
-			statements.push(
-				`ALTER TABLE ${escapedTable} DROP CONSTRAINT IF EXISTS ${enumCheckName}`,
-			);
+			await this.dropConstraints("check", tableName, column, queryRunner);
 		}
 
 		if (typeChanged) {
@@ -1409,8 +1425,10 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 			statements.push(
 				`ALTER TABLE ${escapedTable} ALTER COLUMN ${escapedColumn} DROP DEFAULT`,
 			);
+			// An explicit cast to VARCHAR(n) cuts longer values without an error
+			const castType = newType.startsWith("VARCHAR") ? "TEXT" : newType;
 			statements.push(
-				`ALTER TABLE ${escapedTable} ALTER COLUMN ${escapedColumn} TYPE ${newType} USING ${escapedColumn}::${newType}`,
+				`ALTER TABLE ${escapedTable} ALTER COLUMN ${escapedColumn} TYPE ${newType} USING ${escapedColumn}::${castType}`,
 			);
 		}
 
@@ -1425,12 +1443,12 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 		const newDefault =
 			newDefinition.default !== undefined &&
 			typeof newDefinition.default !== "function"
-				? translator.escapeValue(newDefinition.default)
+				? this.escapeDefault(newDefinition)
 				: undefined;
 		const oldDefault =
 			oldDefinition?.default !== undefined &&
 			typeof oldDefinition.default !== "function"
-				? translator.escapeValue(oldDefinition.default)
+				? this.escapeDefault(oldDefinition)
 				: undefined;
 		if (newDefault !== undefined) {
 			if (typeChanged || oldDefault !== newDefault) {

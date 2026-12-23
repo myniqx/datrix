@@ -226,3 +226,35 @@ describe("2.7 — corrupt numeric cells throw", () => {
 		expect(decoded["score"]).toBe(42);
 	});
 });
+
+describe("_datrix rows of databases that keep less in them", () => {
+	it("get the timestamps and leave the id to the database", async () => {
+		const exportedAt = "2024-01-01T10:00:00.000Z";
+		const zipPath = path.join(workDir, "meta.zip");
+		const writer = new ZipExportWriter(zipPath);
+		await writer.writeMeta({ version: 1, exportedAt });
+		await writer.writeSchema({
+			name: "_datrix",
+			tableName: "_datrix",
+			fields: {
+				id: { type: "number" },
+				key: { type: "string" },
+				createdAt: { type: "date" },
+				updatedAt: { type: "date" },
+			},
+		} as unknown as SchemaDefinition);
+		const updatedAt = new Date("2023-01-01T10:00:00.000Z");
+		await writer.writeChunk("_datrix", [{ key: "a", updatedAt }]);
+		await writer.finalize();
+
+		const rows: Record<string, unknown>[] = [];
+		for await (const chunk of new ZipImportReader(zipPath).readChunks(
+			"_datrix",
+		)) {
+			rows.push(...chunk);
+		}
+		expect(rows).toEqual([
+			{ key: "a", createdAt: new Date(exportedAt), updatedAt },
+		]);
+	});
+});

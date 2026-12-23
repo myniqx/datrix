@@ -94,7 +94,7 @@ Two strategies are employed dynamically based on query depth and complexity:
 - **Implicit Commits:** As mentioned above, DDL operations cannot be transactionally undone if a migration crashes. Applies to both MySQL and MariaDB.
 - **Strict Mode Requirement:** It is highly recommended to run the server with `sql_mode` set to strict (`STRICT_ALL_TABLES` or `STRICT_TRANS_TABLES`). Without strict mode, MySQL/MariaDB silently truncates data or converts types instead of raising errors.
 - **Patterns use no index:** `$like`, `$contains`, `$startsWith`, `$endsWith`, `$regex` and their `$i` variants compare with `COLLATE utf8mb4_bin`, so that they give the same results whatever collation a table has.
-- **TEXT columns:** `string` fields without `maxLength` map to `TEXT`, which cannot carry `DEFAULT` or `UNIQUE` in MySQL — the adapter throws and asks for an explicit `maxLength` (VARCHAR) instead of silently changing storage semantics.
+- **TEXT columns:** `string` fields without `maxLength` map to `TEXT`. A `default` is written as an expression, `DEFAULT ('x')`, because `TEXT` takes no literal.
 - **`timezone` default is `"local"`:** Date round-trips are consistent only if every connecting process shares the server's notion of local time. Set `timezone: "Z"` for UTC storage.
 
 ## Testing

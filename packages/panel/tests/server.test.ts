@@ -270,7 +270,11 @@ describe("meta", () => {
 	it("describes the connection", async () => {
 		const info = await call("meta.info");
 		expect(info).toEqual(panel.info);
-		expect(info).toMatchObject({ adapter: "json", host: null });
+		const adapter = datrix.getAdapter().name;
+		expect(info).toMatchObject({
+			adapter,
+			host: adapter === "json" ? null : expect.stringContaining(":"),
+		});
 	});
 
 	it("describes the schemas without functions", async () => {
@@ -401,7 +405,7 @@ describe("data", () => {
 			],
 			["findMany", "tag", { orderBy: { label: "desc" }, offset: 1, limit: 1 }],
 			["count", "tag", { label: { $in: ["a", "z"] } }],
-			["countMany", "tag", { groupBy: ["label"] }],
+			["countMany", "tag", { groupBy: ["label"], where: { label: "a" } }],
 			["findMany", "post_tag"],
 		];
 		for (const [method, ...args] of calls) {
@@ -691,9 +695,12 @@ describe("sensitive flag", () => {
 		for (const row of rows) {
 			const value = String(row["value"]);
 			if (!value.includes('"sensitive":true')) continue;
-			await datrix.raw.update("_datrix", row.id, {
-				value: value.replaceAll(/,?"sensitive":true/g, ""),
-			});
+			// By key: MongoDB has no id in this table
+			await datrix.raw.updateMany(
+				"_datrix",
+				{ key: String(row["key"]) },
+				{ value: value.replaceAll(/,?"sensitive":true/g, "") },
+			);
 		}
 		expect(await storedField()).not.toHaveProperty("sensitive");
 		expect((await datrix.beginMigrate()).hasChanges()).toBe(false);

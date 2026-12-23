@@ -176,17 +176,23 @@ export function throwMissingTable(): never {
 	});
 }
 
+/** `limit` and `offset`; databases treat anything else differently */
+export function assertCount(name: "limit" | "offset", value: unknown): void {
+	if (!Number.isInteger(value) || (value as number) < 0) {
+		throwInvalidValue("pagination", name, value, "non-negative integer");
+	}
+}
+
 /**
  * Throw missing WHERE clause error for DELETE queries
  */
 export function throwDeleteWithoutWhere(): never {
 	throw new DatrixQueryBuilderError(
-		"DELETE query requires a WHERE clause. Use deleteAll() to delete all records explicitly.",
+		"DELETE query requires a WHERE clause. Use .where({}) to delete all records explicitly.",
 		{
 			code: "DELETE_WITHOUT_WHERE",
 			component: "builder",
-			suggestion:
-				"Add .where() clause or use deleteAll() for full table deletion",
+			suggestion: "Add a .where() clause; .where({}) matches all records",
 		},
 	);
 }

@@ -25,6 +25,7 @@ import { processData } from "./data";
 import { completeOrderBy, normalizeOrderBy, validateOrderBy } from "./orderby";
 import {
 	throwSchemaNotFound,
+	assertCount,
 	throwInvalidQueryType,
 	throwMissingTable,
 	throwMissingData,
@@ -129,6 +130,10 @@ export class DatrixQueryBuilder<
 	 * Add WHERE conditions
 	 */
 	where(conditions: WhereClause<TSchema>): this {
+		// A forgotten filter must not match every record
+		if (conditions === undefined || conditions === null) {
+			throwInvalidValue("where", "where", conditions, "object");
+		}
 		if (this.query.where === undefined) {
 			this.query.where = [conditions];
 		} else {
@@ -209,6 +214,7 @@ export class DatrixQueryBuilder<
 	 * Set limit
 	 */
 	limit(count: number): this {
+		assertCount("limit", count);
 		this.query.limit = count;
 		return this;
 	}
@@ -217,6 +223,7 @@ export class DatrixQueryBuilder<
 	 * Set offset
 	 */
 	offset(count: number): this {
+		assertCount("offset", count);
 		this.query.offset = count;
 		return this;
 	}
@@ -401,6 +408,21 @@ export class DatrixQueryBuilder<
 			}
 		}
 
+		// Rows collapsed into one can differ in every other field, so there is no
+		// value to sort by. Not every database refuses it.
+		const collapsedBy =
+			(this.query.groupBy as readonly string[] | undefined) ??
+			(this.query.distinct
+				? (normalizedSelect as readonly string[])
+				: undefined);
+		if (collapsedBy !== undefined) {
+			for (const { field } of normalizedOrderBy ?? []) {
+				if (!collapsedBy.includes(field as string)) {
+					throwInvalidField("orderBy", field as string, collapsedBy);
+				}
+			}
+		}
+
 		// having goes through the same validate/normalize pipeline as where
 		const normalizedHaving =
 			this.query.having !== undefined
@@ -439,10 +461,7 @@ export class DatrixQueryBuilder<
 						orderBy: completeOrderBy(
 							normalizedOrderBy,
 							this._schema,
-							(this.query.groupBy as readonly string[] | undefined) ??
-								(this.query.distinct
-									? (normalizedSelect as readonly string[])
-									: undefined),
+							collapsedBy,
 						),
 					}),
 					...(this.query.limit !== undefined && { limit: this.query.limit }),

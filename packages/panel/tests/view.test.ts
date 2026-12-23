@@ -1,6 +1,6 @@
 /** State of the table view: link parameters, filters and the query they make */
 
-import type { Datrix } from "@datrix/core";
+import type { Datrix, DatrixId } from "@datrix/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MediaFiles } from "../src/media";
 import { Jobs } from "../src/jobs";
@@ -364,6 +364,7 @@ describe("against a database", () => {
 	let datrix: Datrix;
 	let rpc: (method: string, ...args: unknown[]) => Promise<unknown>;
 	let real: readonly PanelSchema[];
+	let tagId: DatrixId;
 
 	beforeAll(async () => {
 		project = await createProject();
@@ -378,6 +379,7 @@ describe("against a database", () => {
 		real = (await rpc("meta.schemas")) as readonly PanelSchema[];
 
 		const tag = await datrix.create("tag", { label: "a" });
+		tagId = tag.id;
 		const users = [];
 		for (const name of ["Ann", "Bob"]) {
 			users.push(await datrix.create("user", { name, email: `${name}@x.org` }));
@@ -402,7 +404,8 @@ describe("against a database", () => {
 			number: "1",
 			date: "2026-01-01",
 			boolean: "true",
-			relation: "1",
+			relation: String(tagId),
+			uuid: String(tagId),
 		};
 		for (const target of real) {
 			for (const item of target.fields) {
@@ -435,7 +438,8 @@ describe("against a database", () => {
 				}
 			}
 		}
-	});
+		// Some hundred queries, over the network on most databases
+	}, 60_000);
 
 	it("reads pages, related records and filters on them", async () => {
 		const search: TableSearch = {
@@ -452,7 +456,7 @@ describe("against a database", () => {
 		expect(rows[1]).toMatchObject({
 			title: "Post 26",
 			author: { name: "Bob" },
-			tags: [{ id: 1 }],
+			tags: [{ id: tagId }],
 		});
 
 		const filtered = resolveView(find("post"), real, {

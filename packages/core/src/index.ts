@@ -32,6 +32,8 @@ export {
 	applyMetaIndexOperation,
 	pinIndexNames,
 	getFieldReference,
+	getJsonFields,
+	shortenIdentifier,
 	isSameReference,
 	isUniqueColumn,
 } from "./migration/structure";

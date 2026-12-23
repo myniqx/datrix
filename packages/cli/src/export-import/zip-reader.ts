@@ -5,6 +5,7 @@
  */
 
 import AdmZip from "adm-zip";
+import { DATRIX_META_MODEL } from "@datrix/core";
 import type { ImportReader, ExportMeta } from "@datrix/core";
 import type { SchemaDefinition } from "@datrix/core";
 import { decodeLine, parseLine, splitRecords } from "./csv";
@@ -86,7 +87,9 @@ export class ZipImportReader implements ImportReader {
 			const rows: Record<string, unknown>[] = [];
 			for (let i = 1; i < records.length; i++) {
 				try {
-					rows.push(decodeLine(records[i]!, headers, schema));
+					const row = decodeLine(records[i]!, headers, schema);
+					if (tableName === DATRIX_META_MODEL) this.completeMetaRow(row);
+					rows.push(row);
 				} catch (error) {
 					const message =
 						error instanceof Error ? error.message : String(error);
@@ -100,5 +103,16 @@ export class ZipImportReader implements ImportReader {
 
 			yield rows;
 		}
+	}
+
+	/**
+	 * The json adapter keeps no timestamps in `_datrix` and MongoDB no id. SQL
+	 * databases require the timestamps, and create the id if there is none.
+	 */
+	private completeMetaRow(row: Record<string, unknown>): void {
+		const exportedAt = new Date(this.getMetadata().meta.exportedAt);
+		row["createdAt"] ??= exportedAt;
+		row["updatedAt"] ??= exportedAt;
+		if (row["id"] === null) delete row["id"];
 	}
 }

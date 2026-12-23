@@ -17,6 +17,8 @@
 - `datrix doctor` finds `unique` fields the database does not enforce, and creates the index with `--fix`.
 - The plan of `--dry-run --json` includes data that moves between foreign keys and junction tables.
 - `datrix doctor` finds rows without a value in required fields. `--fix` does not fill them, so it exits with `1` until they are corrected.
+- **Fixed:** archives exported from the json adapter could not be imported into MySQL, and those from MongoDB not into SQL databases.
+- **Fixed:** strings such as `"1"` in `json` fields became a number after export and import.
 
 ## 0.3.2
 

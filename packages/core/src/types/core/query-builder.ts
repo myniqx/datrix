@@ -595,7 +595,7 @@ export interface QueryUpsertObject<T extends DatrixEntry> extends QueryBase {
 /**
  * DELETE query - delete rows matching conditions
  * select/populate are used by executor to fetch records before deletion
- * where is required — use deleteAll() explicitly if you want to delete everything
+ * where is required — pass {} explicitly if you want to delete everything
  */
 export interface QueryDeleteObject<T extends DatrixEntry> extends QueryBase {
 	readonly type: "delete";

@@ -6,6 +6,7 @@ import type { MySQLAdapter } from "../adapter";
 import {
 	DATRIX_META_MODEL,
 	getFieldReference,
+	getJsonFields,
 	getSchemaIdKind,
 } from "@datrix/core";
 import {
@@ -66,7 +67,12 @@ export class MySQLImporter {
 				const tables = await reader.getTables();
 				for (const tableName of tables) {
 					for await (const chunk of reader.readChunks(tableName)) {
-						await this.insertChunk(connection, tableName, chunk);
+						await this.insertChunk(
+							connection,
+							tableName,
+							chunk,
+							schemas.get(tableName),
+						);
 					}
 				}
 
@@ -108,6 +114,7 @@ export class MySQLImporter {
 		connection: PoolConnection,
 		tableName: string,
 		rows: Record<string, unknown>[],
+		schema: SchemaDefinition | undefined,
 	): Promise<void> {
 		if (rows.length === 0) return;
 
@@ -116,6 +123,7 @@ export class MySQLImporter {
 		const escapedTable = escapeIdentifier(tableName);
 		const columns = Object.keys(rows[0]!);
 		const escapedColumns = columns.map((c) => escapeIdentifier(c)).join(", ");
+		const jsonColumns = getJsonFields(schema);
 
 		for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
 			const batch = rows.slice(i, i + CHUNK_SIZE);
@@ -129,7 +137,9 @@ export class MySQLImporter {
 					const val = row[col] ?? null;
 					// mysql2 driver does not auto-serialize objects/arrays for JSON columns
 					values.push(
-						val !== null && typeof val === "object" && !(val instanceof Date)
+						val !== null &&
+							(jsonColumns.has(col) ||
+								(typeof val === "object" && !(val instanceof Date)))
 							? JSON.stringify(val)
 							: (val as ExecuteValues),
 					);
