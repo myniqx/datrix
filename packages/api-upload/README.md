@@ -154,6 +154,10 @@ new Upload({
 - Oversized requests are rejected from the `Content-Length` header (`413`) before the body is buffered. A hard streaming limit should still be enforced at the server/proxy level.
 - Files declared with an `image/*` MIME type are verified against their actual content (via sharp) — e.g. HTML uploaded as `image/png` is rejected with `400`. Non-image MIME types are stored as declared; serve local uploads with `X-Content-Type-Options: nosniff`.
 
+### Limits of a field
+
+`allowedTypes` and `maxSize` of a `file` field are checked when a file is linked to a record with `create` or `update`, by id, `connect`, `set` or in nested records. A file that does not fit fails with a `DatrixValidationError` that names the field (`400` over HTTP). `datrix.raw` skips the check, and so does a file whose record was created in the same `datrix.transaction()`.
+
 ## Media schema
 
 `ApiPlugin` automatically registers a `media` schema with the following fields:

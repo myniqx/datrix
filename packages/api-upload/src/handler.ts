@@ -21,6 +21,7 @@ import {
 	datrixErrorResponse,
 } from "@datrix/api";
 import { DatrixError, DatrixValidationError } from "@datrix/core";
+import { isMimeTypeAllowed } from "./file-limits";
 import type { UploadOptions } from "./types";
 import {
 	convertFormat,
@@ -343,18 +344,4 @@ function validateFileLimits(
 			status: 400,
 		});
 	}
-}
-
-function isMimeTypeAllowed(
-	mimetype: string,
-	allowedTypes: readonly string[],
-): boolean {
-	for (const allowed of allowedTypes) {
-		if (allowed === mimetype) return true;
-		if (allowed.endsWith("/*")) {
-			const prefix = allowed.slice(0, -2);
-			if (mimetype.startsWith(prefix + "/")) return true;
-		}
-	}
-	return false;
 }

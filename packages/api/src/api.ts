@@ -258,6 +258,8 @@ export class ApiPlugin<TRole extends string = string>
 		query: QueryObject<T>,
 		context: QueryContext,
 	): Promise<QueryObject<T>> {
+		await this.options.upload?.checkLinks?.(query, this.datrix);
+
 		if (!this.authConfig) {
 			return query;
 		}

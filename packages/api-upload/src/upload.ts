@@ -7,9 +7,15 @@
 
 import type { Datrix } from "@datrix/core";
 import type { IUpload } from "@datrix/core";
-import type { SchemaDefinition, SchemaPermission } from "@datrix/core";
+import type {
+	DatrixEntry,
+	QueryObject,
+	SchemaDefinition,
+	SchemaPermission,
+} from "@datrix/core";
 import { DatrixError } from "@datrix/core";
 import { createMediaSchema } from "./schema";
+import { checkFileLinks } from "./file-limits";
 import { handleUploadRequest } from "./handler";
 import type { UploadOptions } from "./types";
 
@@ -50,6 +56,13 @@ export class Upload<TResolutions extends string = string> implements IUpload {
 			uploadOptions: this.options,
 			injectUrls: (data) => this.injectUrls(data),
 		});
+	}
+
+	async checkLinks<T extends DatrixEntry>(
+		query: QueryObject<T>,
+		datrix: Datrix,
+	): Promise<void> {
+		await checkFileLinks(query, datrix, this.getModelName());
 	}
 
 	async injectUrls(data: unknown): Promise<unknown> {

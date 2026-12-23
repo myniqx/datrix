@@ -6,6 +6,7 @@
  */
 
 import { SchemaPermission } from "../core/permission";
+import type { QueryObject } from "../core/query-builder";
 import type { DatrixEntry, SchemaDefinition } from "../core/schema";
 
 /**
@@ -194,6 +195,16 @@ export interface IUpload {
 	 * url fields derived from key via the configured storage provider.
 	 */
 	injectUrls(data: unknown): Promise<unknown>;
+	/**
+	 * Check the files a query links to records against `allowedTypes` and
+	 * `maxSize` of the fields. The API plugin calls it before every write.
+	 *
+	 * @throws DatrixValidationError naming the field
+	 */
+	checkLinks?<T extends DatrixEntry>(
+		query: QueryObject<T>,
+		datrix: unknown,
+	): Promise<void>;
 	/**
 	 * Resolve a public URL for the given storage key via the configured provider.
 	 * Used by the CLI file exporter to download files during export.

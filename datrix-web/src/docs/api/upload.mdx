@@ -178,9 +178,23 @@ new Upload({
 } satisfies UploadOptions)
 ```
 
-`allowedMimeTypes` supports wildcards (`image/*`) and exact types (`image/png`).
+`allowedMimeTypes` supports wildcards (`image/*`) and exact types (`image/png`). They apply to every upload.
 
 For `image/*` types, the declared MIME type is verified against the actual file content (via `sharp`) — a mismatched file is rejected rather than stored under a false type. Non-image types are not content-verified; the declared type is trusted as-is, so avoid serving them inline from a public bucket without `Content-Disposition: attachment` / `X-Content-Type-Options: nosniff`.
+
+### Limits of a field
+
+**New (Unreleased).** `allowedTypes` and `maxSize` of a [`file` field](/docs/core/setup#file) are checked when a file is linked to a record:
+
+```typescript
+cover: { type: "file", allowedTypes: ["image/*"], maxSize: 1024 * 1024 }
+```
+
+`create` and `update` with a file that does not fit fail with a `DatrixValidationError` that names the field, over HTTP with `400`. This applies to every way of linking (id, `connect`, `set`, several files, nested records), and to `datrix panel`. The size and type of the stored file count, i.e. after a conversion with `format`.
+
+- Files that are linked already are not checked again, unless you write them again, e.g. with `set`.
+- `datrix.raw` skips the check, like all plugin hooks.
+- In `datrix.transaction()`, a file whose record was created in the same transaction is not checked.
 
 ---
 

@@ -4,7 +4,8 @@
 
 ### Patch Changes
 
-- Released alongside `@datrix/core`; no changes in this package.
+- **Breaking:** `allowedTypes` and `maxSize` of a `file` field are enforced when a file is linked to a record, with a `DatrixValidationError` that names the field. They were accepted in schemas but never checked. Takes one extra query, and none if no such field is written.
+- `*/*` and `*` in `allowedMimeTypes` allow every type; they refused all of them.
 
 ## 0.3.2
 

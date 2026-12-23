@@ -251,6 +251,8 @@ Fixed outside the panel, because system tables and relation filters failed:
 
 Known and not fixed:
 
+- Limits of a file field are not checked when the link is written from the side
+  of the file, i.e. the hidden foreign key of a `multiple` field in `media`.
 - Fields that became required on MongoDB or json with an earlier version can
   still have rows without a value. Neither migrate nor the doctor looks for them.
 - `$not`, `$ne`, `$nin` and `$notContains` on a plain field leave out records
@@ -314,8 +316,8 @@ Decisions:
 - A link that the other record requires cannot be removed here, only moved.
 - Relations stored in a system table (`writable: false`) are not in the form, and
   neither is a foreign key column next to its relation.
-- `allowedTypes` and `maxSize` of a file field limit what the picker offers. Core
-  does not check them.
+- `allowedTypes` and `maxSize` of a file field limit what the picker offers. The
+  upload plugin checks them in its hook, so also for writes through the panel.
 - The delete dialog counts direct references only; cascades of cascades are
   mentioned but not counted.
 
