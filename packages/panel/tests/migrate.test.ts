@@ -15,7 +15,9 @@ import {
 	createDatrixWithSchemas,
 	getTmpDir,
 } from "../../core/tests/migration/e2e/setup/config";
+import { getMissingId } from "../../core/tests/migration/e2e/setup/adapter";
 import { dropAllTables } from "../../core/tests/migration/e2e/setup/helpers";
+import { setUnchecked } from "../../core/tests/migration/e2e/setup/unchecked";
 import { type PanelHandle, startPanel } from "../src/index";
 import { decode, encode } from "../src/shared/codec";
 import type {
@@ -27,9 +29,6 @@ import type {
 	MigrationStatus,
 	RpcResponse,
 } from "../src/shared/protocol";
-
-const adapterType = process.env["ADAPTER"]?.toLowerCase() ?? "json";
-const hasForeignKeys = !["json", "mongodb"].includes(adapterType);
 
 const text: FieldDefinition = { type: "string", maxLength: 80 };
 const item = (
@@ -375,7 +374,7 @@ describe("outdated plans", () => {
 });
 
 describe("data conflicts", () => {
-	it.runIf(hasForeignKeys)("assigns a record to rows without one", async () => {
+	it("assigns a record to rows without one", async () => {
 		await setup(item(), owner);
 		const id = await create("owner", { name: "Ada" });
 		const first = await create("item", { title: "a" });
@@ -411,87 +410,81 @@ describe("data conflicts", () => {
 		expect(await datrix!.count("item", { ownerId: id } as never)).toBe(1);
 	});
 
-	it.runIf(hasForeignKeys)(
-		"asks again when another answer makes this one impossible",
-		async () => {
-			const other: SchemaDefinition = { name: "other", fields: { name: text } };
-			const link = (model: string): FieldDefinition => ({
-				type: "relation",
-				kind: "belongsTo",
-				model,
-				foreignKey: "linkId",
-				required: model === "other",
-			});
-			await setup(item({ link: link("owner") }), owner, other);
-			const target = await create("other", { name: "b" });
-			// Integer ids of the two tables must not match by chance
-			await create("owner", { name: "first" });
-			await create("item", {
-				link: { connect: await create("owner", { name: "a" }) },
-			});
-			await open([item({ link: link("other") }), owner, other]);
-			const model = "fk_model_change:items.link";
-			const kept = await resolve((await plan()).id, { [model]: "keep_column" });
-			const answers = {
-				[model]: "keep_column",
-				"items.linkId": `assign:${target}`,
-			};
-			const ready = await resolve(kept.id, answers);
-			expect(ready.ready).toBe(true);
-			// The record of the earlier answer is gone in the meantime
-			await call("delete", "other", target);
-			const again = await resolve(ready.id, {
-				...answers,
-				[model]: "drop_and_recreate",
-			});
-			expect(
-				again.questions.find(({ id }) => id === "items.linkId")?.answer,
-			).toBeNull();
-			expect(again.ready).toBe(false);
-		},
-	);
+	it("asks again when another answer makes this one impossible", async () => {
+		const other: SchemaDefinition = { name: "other", fields: { name: text } };
+		const link = (model: string): FieldDefinition => ({
+			type: "relation",
+			kind: "belongsTo",
+			model,
+			foreignKey: "linkId",
+			required: model === "other",
+		});
+		await setup(item({ link: link("owner") }), owner, other);
+		const target = await create("other", { name: "b" });
+		// Integer ids of the two tables must not match by chance
+		await create("owner", { name: "first" });
+		await create("item", {
+			link: { connect: await create("owner", { name: "a" }) },
+		});
+		await open([item({ link: link("other") }), owner, other]);
+		const model = "fk_model_change:items.link";
+		const kept = await resolve((await plan()).id, { [model]: "keep_column" });
+		const answers = {
+			[model]: "keep_column",
+			"items.linkId": `assign:${target}`,
+		};
+		const ready = await resolve(kept.id, answers);
+		expect(ready.ready).toBe(true);
+		// The record of the earlier answer is gone in the meantime
+		await call("delete", "other", target);
+		const again = await resolve(ready.id, {
+			...answers,
+			[model]: "drop_and_recreate",
+		});
+		expect(
+			again.questions.find(({ id }) => id === "items.linkId")?.answer,
+		).toBeNull();
+		expect(again.ready).toBe(false);
+	});
 
-	it.runIf(hasForeignKeys)(
-		"sets links to missing records to null",
-		async () => {
-			const other: SchemaDefinition = { name: "other", fields: { name: text } };
-			const link = (model: string): FieldDefinition => ({
-				type: "relation",
-				kind: "belongsTo",
-				model,
-				foreignKey: "linkId",
-			});
-			await setup(item({ link: link("owner") }), owner, other);
-			const id = await create("owner", { name: "a" });
-			await create("item", { link: { connect: id } });
-			await open([item({ link: link("other") }), owner, other]);
+	it("sets links to missing records to null", async () => {
+		const other: SchemaDefinition = { name: "other", fields: { name: text } };
+		const link = (model: string): FieldDefinition => ({
+			type: "relation",
+			kind: "belongsTo",
+			model,
+			foreignKey: "linkId",
+		});
+		await setup(item({ link: link("owner") }), owner, other);
+		const id = await create("owner", { name: "a" });
+		await create("item", { link: { connect: id } });
+		await open([item({ link: link("other") }), owner, other]);
 
-			let current = await plan();
-			const keep = Object.fromEntries(
-				current.questions.map(({ id }) => [id, "keep_column"]),
-			);
-			if (current.changes === null) current = await resolve(current.id, keep);
-			const conflict = current.questions.find(
-				(entry) => entry.id === "items.linkId",
-			);
-			expect(conflict).toMatchObject({
-				rows: { count: 1 },
-				options: [{ answer: "set_null" }],
-			});
-			const ready = await resolve(current.id, {
-				...Object.fromEntries(
-					current.questions.map(({ id, answer }) => [id, answer ?? "set_null"]),
-				),
-			});
-			expect(
-				ready.changes!.find((change) => change.type === "fillForeignKey"),
-			).toMatchObject({ destructive: true });
-			expect((await apply(ready.id)).ok).toBe(true);
-			expect(
-				await datrix!.count("item", { linkId: { $null: true } } as never),
-			).toBe(1);
-		},
-	);
+		let current = await plan();
+		const keep = Object.fromEntries(
+			current.questions.map(({ id }) => [id, "keep_column"]),
+		);
+		if (current.changes === null) current = await resolve(current.id, keep);
+		const conflict = current.questions.find(
+			(entry) => entry.id === "items.linkId",
+		);
+		expect(conflict).toMatchObject({
+			rows: { count: 1 },
+			options: [{ answer: "set_null" }],
+		});
+		const ready = await resolve(current.id, {
+			...Object.fromEntries(
+				current.questions.map(({ id, answer }) => [id, answer ?? "set_null"]),
+			),
+		});
+		expect(
+			ready.changes!.find((change) => change.type === "fillForeignKey"),
+		).toMatchObject({ destructive: true });
+		expect((await apply(ready.id)).ok).toBe(true);
+		expect(
+			await datrix!.count("item", { linkId: { $null: true } } as never),
+		).toBe(1);
+	});
 
 	it("lists duplicates that have to be corrected first", async () => {
 		await setup(item());
@@ -695,48 +688,40 @@ describe("doctor", () => {
 		expect(await fix(diagnosis.id, [issue!.key])).toBe("PANEL_OUTDATED");
 	});
 
-	it.runIf(hasForeignKeys)(
-		"removes links to missing records only when allowed",
-		async () => {
-			const link: FieldDefinition = {
-				type: "relation",
-				kind: "belongsTo",
-				model: "owner",
-				onDelete: "setNull",
-			};
-			const instance = await setup(item({ owner: link }), owner);
-			await create("item", {
-				owner: { connect: await create("owner", { name: "a" }) },
-			});
-			const adapter = instance.getAdapter();
-			const [fk] = await adapter.inspector!.foreignKeys!.list("items");
-			const mysql = adapterType !== "postgres";
-			const quote = mysql ? "`" : '"';
-			await adapter.executeRawQuery(
-				`ALTER TABLE items DROP ${mysql ? "FOREIGN KEY" : "CONSTRAINT"} ${quote}${fk!.name}${quote}`,
-				[],
-			);
-			await adapter.executeRawQuery("DELETE FROM owners", []);
+	it("removes links to missing records only when allowed", async () => {
+		const link: FieldDefinition = {
+			type: "relation",
+			kind: "belongsTo",
+			model: "owner",
+			onDelete: "setNull",
+		};
+		const instance = await setup(item({ owner: link }), owner);
+		await setUnchecked(
+			instance.getAdapter(),
+			"items",
+			await create("item", {}),
+			"ownerId",
+			getMissingId(),
+		);
 
-			let diagnosis = await call<Diagnosis>("doctor.diagnose");
-			const [issue] = issuesOf(diagnosis);
-			expect(issue).toMatchObject({ needsNullOrphans: true });
-			expect(
-				await call<FixOutcome[]>("doctor.fix", diagnosis.id, [issue!.key], {
-					nullOrphans: false,
-				}),
-			).toMatchObject([{ status: "skipped" }]);
+		let diagnosis = await call<Diagnosis>("doctor.diagnose");
+		const [issue] = issuesOf(diagnosis);
+		expect(issue).toMatchObject({ needsNullOrphans: true });
+		expect(
+			await call<FixOutcome[]>("doctor.fix", diagnosis.id, [issue!.key], {
+				nullOrphans: false,
+			}),
+		).toMatchObject([{ status: "skipped" }]);
 
-			diagnosis = await call("doctor.diagnose");
-			expect(
-				await call<FixOutcome[]>("doctor.fix", diagnosis.id, [issue!.key], {
-					nullOrphans: true,
-				}),
-			).toMatchObject([{ status: "fixed" }]);
-			expect(
-				await datrix!.count("item", { ownerId: { $null: true } } as never),
-			).toBe(1);
-			expect(issuesOf(await call("doctor.diagnose"))).toEqual([]);
-		},
-	);
+		diagnosis = await call("doctor.diagnose");
+		expect(
+			await call<FixOutcome[]>("doctor.fix", diagnosis.id, [issue!.key], {
+				nullOrphans: true,
+			}),
+		).toMatchObject([{ status: "fixed" }]);
+		expect(
+			await datrix!.count("item", { ownerId: { $null: true } } as never),
+		).toBe(1);
+		expect(issuesOf(await call("doctor.diagnose"))).toEqual([]);
+	});
 });

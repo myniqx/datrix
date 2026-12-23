@@ -6,6 +6,7 @@
 
 - **Fixed:** `unique: true` was not enforced when it was added to an existing field, and stayed when it was removed. Run `datrix doctor --fix` to create missing indexes.
 - **Fixed:** filters on the id of a `hasOne` or `hasMany` relation (`{ posts: { id: 1 } }`) looked for the foreign key in the wrong table.
+- `findRows` moved from `inspector.foreignKeys` to the adapter, next to the new `findDuplicates`.
 - Declares `migrationLevel: 3`; the new `@datrix/core` refuses to migrate with older versions of this package.
 
 ## 0.3.2

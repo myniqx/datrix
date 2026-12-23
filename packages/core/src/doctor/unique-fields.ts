@@ -17,6 +17,7 @@ export const uniqueFieldsCheck: DoctorCheck = {
 	title: "Unique fields",
 
 	async detect({ adapter, inspector, tables }) {
+		if (!inspector) return [];
 		const issues: DoctorIssue[] = [];
 
 		for (const { name: table, schema, stored, columns } of tables) {

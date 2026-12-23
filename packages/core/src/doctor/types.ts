@@ -41,7 +41,8 @@ export interface DoctorTable {
 
 export interface DoctorContext {
 	readonly adapter: DatabaseAdapter;
-	readonly inspector: StructureInspector;
+	/** Absent when the storage has no physical indexes or constraints */
+	readonly inspector: StructureInspector | undefined;
 	readonly tables: readonly DoctorTable[];
 }
 

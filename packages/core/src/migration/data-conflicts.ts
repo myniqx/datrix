@@ -11,7 +11,6 @@ import type {
 	DatabaseAdapter,
 	DuplicateSummary,
 	RowSummary,
-	StructureInspector,
 } from "../types/adapter";
 import type { IdValue } from "../types/core/entry";
 import type { MigrationOperation } from "../types/core/migration";
@@ -213,7 +212,7 @@ export function maskDuplicates(
  * Check one added or modified column against the existing rows.
  */
 export async function findDataConflict(
-	foreignKeys: NonNullable<StructureInspector["foreignKeys"]>,
+	adapter: DatabaseAdapter,
 	change: {
 		readonly tableName: string;
 		readonly column: string;
@@ -236,7 +235,7 @@ export async function findDataConflict(
 
 	if (!oldDefinition) {
 		if (required) {
-			emptyRows = await foreignKeys.findRows(
+			emptyRows = await adapter.findRows!(
 				tableName,
 				{ kind: "all" },
 				ROW_SAMPLE_SIZE,
@@ -244,14 +243,14 @@ export async function findDataConflict(
 		}
 	} else {
 		if (required && !oldDefinition.required) {
-			emptyRows = await foreignKeys.findRows(
+			emptyRows = await adapter.findRows!(
 				tableName,
 				{ kind: "null", column },
 				ROW_SAMPLE_SIZE,
 			);
 		}
 		if (!isSameReference(getFieldReference(oldDefinition), references)) {
-			orphanedRows = await foreignKeys.findRows(
+			orphanedRows = await adapter.findRows!(
 				tableName,
 				change.currentTarget === null
 					? { kind: "notNull", column }
@@ -273,8 +272,8 @@ export async function findDataConflict(
 		change.currentTarget !== null &&
 		!schema?._isJunctionTable &&
 		!isInUniqueColumn(column, newDefinition, schema) &&
-		(await foreignKeys.findRows(change.currentTarget, { kind: "all" }, 1))
-			.count > 0
+		(await adapter.findRows!(change.currentTarget, { kind: "all" }, 1)).count >
+			0
 	) {
 		possibleActions.push("assign");
 	}

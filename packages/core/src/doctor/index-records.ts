@@ -33,6 +33,7 @@ export const indexRecordsCheck: DoctorCheck = {
 	title: "Index records",
 
 	async detect({ adapter, inspector, tables }) {
+		if (!inspector) return [];
 		const issues: DoctorIssue[] = [];
 
 		const inspect = async ({ name: table, schema, stored }: DoctorTable) => {

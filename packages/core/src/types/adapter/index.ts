@@ -170,7 +170,7 @@ export type AlterOperation =
 	| { readonly type: "dropMetaIndex"; readonly indexName: string }
 	/**
 	 * Make the column's FOREIGN KEY constraint match `references`, replacing
-	 * any existing one. No-op on adapters without native foreign keys.
+	 * any existing one. No-op on databases without native foreign keys.
 	 */
 	| {
 			readonly type: "setForeignKey";
@@ -180,7 +180,7 @@ export type AlterOperation =
 	/**
 	 * Write `value` into every row whose foreign key points at a missing
 	 * record, plus the NULL ones with `includeEmpty`. Must run while the column
-	 * has no constraint. No-op on adapters without native foreign keys.
+	 * has no constraint. Also needed without native foreign keys.
 	 */
 	| {
 			readonly type: "fillForeignKey";
@@ -263,8 +263,8 @@ export interface DuplicateSummary {
 
 /**
  * Reads the real database structure, as opposed to `getTableSchema`, which
- * returns what `_datrix` recorded. Used by `datrix doctor` and by the data
- * check `datrix migrate` runs before changing anything.
+ * returns what `_datrix` recorded. Used by `datrix doctor`, and by
+ * `datrix migrate` to tell whether unique fields and indexes are enforced.
  */
 export interface StructureInspector {
 	/**
@@ -279,11 +279,6 @@ export interface StructureInspector {
 	/** Absent when the database has no native foreign keys */
 	readonly foreignKeys?: {
 		list(tableName: string): Promise<readonly PhysicalForeignKey[]>;
-		findRows(
-			tableName: string,
-			filter: RowFilter,
-			sampleSize: number,
-		): Promise<RowSummary>;
 	};
 }
 
@@ -307,11 +302,10 @@ export interface DatabaseAdapter<TConfig = object>
 	 *
 	 * - absent: up to 0.3.1
 	 * - 2: index changes are recorded in `_datrix`, foreign keys follow column
-	 *   changes, `addMetaIndex` / `dropMetaIndex` / `setForeignKey` /
-	 *   `fillForeignKey` are handled (or ignored without foreign keys)
+	 *   changes, `addMetaIndex` / `dropMetaIndex` / `setForeignKey` are handled
 	 * - 3: `unique` fields are enforced by every operation that adds, changes,
-	 *   renames or drops a column, `setUnique` is handled, `findDuplicates()`
-	 *   exists
+	 *   renames or drops a column, `setUnique` and `fillForeignKey` are handled
+	 *   on every database, `findDuplicates()` and `findRows()` exist
 	 */
 	readonly migrationLevel?: number;
 
@@ -343,6 +337,19 @@ export interface DatabaseAdapter<TConfig = object>
 		columns: readonly string[],
 		sampleSize: number,
 	): Promise<DuplicateSummary>;
+	/**
+	 * Find rows by the state of one column, e.g. foreign keys that point at a
+	 * missing record.
+	 *
+	 * Required from migration level 3 on.
+	 *
+	 * @param sampleSize - Ids to return, lowest first
+	 */
+	findRows?(
+		tableName: string,
+		filter: RowFilter,
+		sampleSize: number,
+	): Promise<RowSummary>;
 
 	// Export / Import
 	exportData(writer: ExportWriter): Promise<void>;

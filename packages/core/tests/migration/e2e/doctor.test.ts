@@ -10,6 +10,10 @@ import type { Datrix, IndexDefinition, SchemaDefinition } from "@datrix/core";
 import { createDatrixWithSchemas, getTmpDir } from "./setup/config";
 import { applyMigration, dropAllTables } from "./setup/helpers";
 import { getMissingId } from "./setup/adapter";
+import {
+	dropForeignKey as dropConstraint,
+	setUnchecked,
+} from "./setup/unchecked";
 
 const adapterType = process.env["ADAPTER"]?.toLowerCase() ?? "json";
 const isMySQL = adapterType === "mysql" || adapterType === "mariadb";
@@ -62,15 +66,8 @@ describe("Doctor", () => {
 	const sql = (statement: string) =>
 		datrix.getAdapter().executeRawQuery(statement, []);
 
-	async function dropForeignKey(column: string): Promise<void> {
-		const fks = await datrix
-			.getAdapter()
-			.inspector!.foreignKeys!.list("orders");
-		const fk = fks.find((f) => f.column === column)!;
-		await sql(
-			`ALTER TABLE orders DROP ${isMySQL ? "FOREIGN KEY" : "CONSTRAINT"} ${q}${fk.name}${q}`,
-		);
-	}
+	const dropForeignKey = (column: string) =>
+		dropConstraint(datrix.getAdapter(), "orders", column);
 
 	it("refuses adapters from before the migration contract", async () => {
 		await setup([customer, order()]);
@@ -287,16 +284,19 @@ describe("Doctor", () => {
 	});
 
 	async function orphan(column: string): Promise<void> {
-		await dropForeignKey(column);
 		const { id } = await datrix.create("customer", { name: "a" } as never);
 		await datrix.create("order", { no: 1, code: "a", customer: id } as never);
-		await datrix.create("order", { no: 2, code: "b" } as never);
-		await sql(
-			`UPDATE orders SET ${q}${column}${q} = '${getMissingId()}' WHERE no = 2`,
+		const broken = await datrix.create("order", { no: 2, code: "b" } as never);
+		await setUnchecked(
+			datrix.getAdapter(),
+			"orders",
+			broken.id,
+			column,
+			getMissingId(),
 		);
 	}
 
-	it.runIf(isSQL).each(["customerId", "parentId"])(
+	it.each(["customerId", "parentId"])(
 		"touches orphaned rows only when allowed (%s)",
 		async (column) => {
 			await setup([customer, order()]);
@@ -313,15 +313,19 @@ describe("Doctor", () => {
 				{ status: "fixed" },
 			]);
 			expect(await issues()).toEqual([]);
-			const rows = (await sql(
-				`SELECT ${q}${column}${q} AS fk, ${q}customerId${q} AS customer FROM orders ORDER BY no`,
-			)) as unknown as { rows: { fk: unknown; customer: unknown }[] };
-			expect(rows.rows[1]!.fk).toBeNull();
-			expect(rows.rows[0]!.customer).not.toBeNull(); // valid row untouched
+			const { rows } = await datrix.getAdapter().executeQuery({
+				type: "select",
+				table: "orders",
+				select: ["customerId", "parentId"],
+				orderBy: [{ field: "no", direction: "asc" }],
+			} as never);
+			const [valid, repaired] = rows as unknown as Record<string, unknown>[];
+			expect(repaired![column]).toBeNull();
+			expect(valid!["customerId"]).not.toBeNull(); // valid row untouched
 		},
 	);
 
-	it.runIf(isSQL)("never clears orphans of a cascade relation", async () => {
+	it("never clears orphans of a cascade relation", async () => {
 		await setup([customer, order("cascade")]);
 		await orphan("customerId");
 

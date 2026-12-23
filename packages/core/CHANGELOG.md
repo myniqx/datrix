@@ -11,12 +11,13 @@
 - **Fixed:** `disconnect` on `hasOne` and `hasMany` also unlinked records that belong to another parent. `set` and `connect` no longer clear links that stay, which failed for required relations.
 - **Fixed:** `select` on a junction table asked for timestamps it does not have.
 - Migrations look for duplicates before a field or index becomes unique, on every database, and stop with the values and their rows. New conflict kind `"duplicate"` in `findDataConflicts()`.
-- `diagnose()` finds unique fields the database does not enforce, and `fixIssues()` creates the index.
+- `findDataConflicts()` finds rows that do not fit a new or changed relation on MongoDB and json too. Before, a relation could become required there while rows had no value, and `apply()` and `migration.auto` went through; now they throw until the conflict is resolved.
+- `diagnose()` finds unique fields the database does not enforce, and `fixIssues()` creates the index. On MongoDB and json it finds links to missing records.
 - `apply()` throws a `MigrationFailedError` with the result of each operation when the database refuses a change. Results of successful migrations have `operations` too.
 - `getPlan()` includes the data transfers between foreign keys and junction tables.
 - Added the field option `sensitive`, which tools that show data use to mask a value. It never causes a migration.
 - Added `ambiguousQuestion`, `conflictQuestion`, `answerAmbiguous`, `answerConflict`, `describeOperation` and `suggestsStructureMismatch` for tools that run migrations.
-- Adapter contract: `migrationLevel` 3. Adapters enforce `unique` in every operation that creates or changes a column, handle `setUnique` and implement `findDuplicates`. `beginMigrate()` and `diagnose()` refuse older adapters; queries still work.
+- Adapter contract: `migrationLevel` 3. Adapters enforce `unique` in every operation that creates or changes a column, handle `setUnique` and `fillForeignKey`, and implement `findDuplicates` and `findRows` (moved from `inspector.foreignKeys`). `beginMigrate()` and `diagnose()` refuse older adapters; queries still work.
 
 ## 0.3.2
 

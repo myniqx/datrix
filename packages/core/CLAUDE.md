@@ -251,8 +251,12 @@ with a newer core. Level 3 requires:
 
 - `addIndex` / `dropIndex` also update the index list in `_datrix`.
 - `addColumn` / `modifyColumn` create or replace the column's foreign key.
-- `addMetaIndex`, `dropMetaIndex`, `setForeignKey`, `fillForeignKey` are handled
-  (the last two are no-ops without native foreign keys).
+- `addMetaIndex`, `dropMetaIndex`, `setForeignKey` are handled (the last one is a
+  no-op without native foreign keys).
+- `findRows` finds rows by the state of a column, and `fillForeignKey` writes an
+  id or null into empty foreign keys and those pointing at a missing record. Both
+  work on every database: core asks the same questions everywhere, and never
+  looks at whether there are native foreign keys to decide.
 - `unique` fields are enforced however they came about: `createTable`,
   `addColumn`, `modifyColumn` (also when `unique` is removed), `renameColumn`,
   `dropColumn`. Any number of rows may have no value, as in SQL.

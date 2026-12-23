@@ -20,6 +20,8 @@ import {
 	GroupCountData,
 	QueryMetadata,
 	QueryResult,
+	RowFilter,
+	RowSummary,
 	StructureInspector,
 	Transaction,
 } from "@datrix/core";
@@ -56,6 +58,7 @@ import { PostgresExporter } from "./export-import/exporter";
 import { PostgresImporter } from "./export-import/importer";
 import { ExportWriter, ImportReader } from "@datrix/core";
 import { findDuplicates } from "./duplicates";
+import { findRows } from "./rows";
 import { buildForeignKeyClause, buildUnmatchedCondition } from "./foreign-key";
 import { PostgresInspector } from "./inspector";
 import { convertRowTypes, schemaNeedsConversion } from "./type-conversion";
@@ -939,6 +942,20 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 			this.getTranslator(),
 			tableName,
 			columns,
+			sampleSize,
+		);
+	}
+
+	async findRows(
+		tableName: string,
+		filter: RowFilter,
+		sampleSize: number,
+	): Promise<RowSummary> {
+		return findRows(
+			this.config.runner,
+			this.getTranslator(),
+			tableName,
+			filter,
 			sampleSize,
 		);
 	}

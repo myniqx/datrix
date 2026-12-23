@@ -1,14 +1,10 @@
 import type {
-	IdValue,
 	PhysicalForeignKey,
 	PhysicalIndex,
-	RowFilter,
-	RowSummary,
 	StructureInspector,
 } from "@datrix/core";
 
 import type { PgRunner } from "./driver";
-import { buildUnmatchedCondition } from "./foreign-key";
 import type { PostgresQueryTranslator } from "./query-translator";
 
 /** pg_constraint.confdeltype / confupdtype ("a" = NO ACTION) */
@@ -104,47 +100,5 @@ export class PostgresInspector implements StructureInspector {
 				},
 			}));
 		},
-
-		findRows: async (
-			tableName: string,
-			filter: RowFilter,
-			sampleSize: number,
-		): Promise<RowSummary> => {
-			const rows = `FROM ${this.translator.escapeIdentifier(tableName)} t WHERE ${this.condition(filter)}`;
-			const params = filter.kind === "id" ? [filter.id] : [];
-			const total = await this.runner.query<{ count: string }>(
-				`SELECT COUNT(*) AS "count" ${rows}`,
-				params,
-			);
-			const count = Number(total.rows[0]!.count);
-			if (count === 0) return { count, sampleIds: [] };
-
-			const sample = await this.runner.query<{ id: IdValue }>(
-				`SELECT t."id" AS "id" ${rows} ORDER BY t."id" LIMIT ${sampleSize}`,
-				params,
-			);
-			return { count, sampleIds: sample.rows.map((r) => r.id) };
-		},
 	};
-
-	/** Condition on the table aliased as `t` */
-	private condition(filter: RowFilter): string {
-		switch (filter.kind) {
-			case "all":
-				return "TRUE";
-			case "id":
-				return `t."id" = $1`;
-			case "null":
-				return `t.${this.translator.escapeIdentifier(filter.column)} IS NULL`;
-			case "notNull":
-				return `t.${this.translator.escapeIdentifier(filter.column)} IS NOT NULL`;
-			case "orphan":
-				return buildUnmatchedCondition(
-					this.translator,
-					filter.column,
-					filter.references,
-					false,
-				);
-		}
-	}
 }

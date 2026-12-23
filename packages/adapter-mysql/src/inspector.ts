@@ -3,12 +3,8 @@ import type {
 	IdValue,
 	PhysicalForeignKey,
 	PhysicalIndex,
-	RowFilter,
-	RowSummary,
 	StructureInspector,
 } from "@datrix/core";
-
-import { escapeIdentifier } from "./helpers";
 
 const ACTIONS: Record<string, string> = {
 	CASCADE: "cascade",
@@ -97,45 +93,5 @@ export class MySQLInspector implements StructureInspector {
 				},
 			}));
 		},
-
-		findRows: async (
-			tableName: string,
-			filter: RowFilter,
-			sampleSize: number,
-		): Promise<RowSummary> => {
-			const rows = `FROM ${escapeIdentifier(tableName)} t WHERE ${this.condition(filter)}`;
-			const params = filter.kind === "id" ? [filter.id] : [];
-			const [total] = await this.select(
-				`SELECT COUNT(*) AS total ${rows}`,
-				params,
-			);
-			const count = Number(total!["total"]);
-			if (count === 0) return { count, sampleIds: [] };
-
-			const sample = await this.select(
-				`SELECT t.\`id\` AS id ${rows} ORDER BY t.\`id\` LIMIT ${sampleSize}`,
-				params,
-			);
-			return { count, sampleIds: sample.map((r) => r["id"] as IdValue) };
-		},
 	};
-
-	/** Condition on the table aliased as `t` */
-	private condition(filter: RowFilter): string {
-		switch (filter.kind) {
-			case "all":
-				return "TRUE";
-			case "id":
-				return "t.`id` = ?";
-			case "null":
-				return `t.${escapeIdentifier(filter.column)} IS NULL`;
-			case "notNull":
-				return `t.${escapeIdentifier(filter.column)} IS NOT NULL`;
-			case "orphan": {
-				const col = escapeIdentifier(filter.column);
-				const refCol = escapeIdentifier(filter.references.column ?? "id");
-				return `t.${col} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ${escapeIdentifier(filter.references.table)} r WHERE r.${refCol} = t.${col})`;
-			}
-		}
-	}
 }

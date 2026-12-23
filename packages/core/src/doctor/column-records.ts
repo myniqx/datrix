@@ -15,7 +15,7 @@ export const columnRecordsCheck: DoctorCheck = {
 	id: "column-records",
 	title: "Column records",
 
-	async detect({ adapter, inspector, tables }) {
+	async detect({ adapter, tables }) {
 		const issues: DoctorIssue[] = [];
 
 		for (const { name: table, schema, stored, columns } of tables) {
@@ -59,10 +59,8 @@ export const columnRecordsCheck: DoctorCheck = {
 				const fixDescription = "record the column as the schema declares it";
 				const references = getFieldReference(field);
 				const orphans =
-					references &&
-					inspector.foreignKeys &&
-					(await adapter.tableExists(references.table))
-						? await inspector.foreignKeys.findRows(
+					references && (await adapter.tableExists(references.table))
+						? await adapter.findRows!(
 								table,
 								{ kind: "orphan", column, references },
 								ROW_SAMPLE_SIZE,

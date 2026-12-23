@@ -36,6 +36,8 @@ import {
 	GroupCountData,
 	QueryMetadata,
 	QueryResult,
+	RowFilter,
+	RowSummary,
 	StructureInspector,
 	Transaction,
 } from "@datrix/core";
@@ -71,6 +73,7 @@ import {
 import { getSchemaIdKind } from "@datrix/core";
 import type { IdValue } from "@datrix/core";
 import { findDuplicates } from "./duplicates";
+import { findRows } from "./rows";
 import {
 	escapeIdentifier,
 	escapeValue,
@@ -1089,6 +1092,17 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 			throwNotConnected({ adapter: "mysql" });
 		}
 		return findDuplicates(this.pool!, tableName, columns, sampleSize);
+	}
+
+	async findRows(
+		tableName: string,
+		filter: RowFilter,
+		sampleSize: number,
+	): Promise<RowSummary> {
+		if (!this.pool) {
+			throwNotConnected({ adapter: "mysql" });
+		}
+		return findRows(this.pool!, tableName, filter, sampleSize);
 	}
 
 	/**

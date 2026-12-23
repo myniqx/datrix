@@ -28,7 +28,8 @@ function satisfies(
 
 /**
  * Every reference recorded in `_datrix` must be backed by a FOREIGN KEY
- * constraint with the same target and actions.
+ * constraint with the same target and actions. Where the database has no
+ * constraints, only the rows can be wrong.
  *
  * Versions up to 0.3.1 did not create constraints for relations added to
  * existing tables, nor update them when `onDelete` / `onUpdate` changed.
@@ -38,12 +39,11 @@ export const foreignKeysCheck: DoctorCheck = {
 	title: "Foreign key constraints",
 
 	async detect({ adapter, inspector, tables }) {
-		const inspectorFks = inspector.foreignKeys;
-		if (!inspectorFks) return [];
+		const constraints = inspector?.foreignKeys;
 		const issues: DoctorIssue[] = [];
 
 		for (const { name: table, schema, stored, columns } of tables) {
-			const physical = await inspectorFks.list(table);
+			const physical = await constraints?.list(table);
 
 			for (const [column, field] of Object.entries(stored.fields)) {
 				const reference = getFieldReference(field);
@@ -52,14 +52,15 @@ export const foreignKeysCheck: DoctorCheck = {
 				// reported by the column check
 				if (columns && !columns.has(column)) continue;
 
-				const existing = physical.filter((fk) => fk.column === column);
-				if (existing.length === 1 && satisfies(existing[0]!, reference)) {
+				const existing = physical?.filter((fk) => fk.column === column);
+				if (existing?.length === 1 && satisfies(existing[0]!, reference)) {
 					continue;
 				}
 
 				const target = `${reference.table}.${reference.column ?? "id"}`;
-				const message =
-					existing.length === 0
+				const message = !existing
+					? `'${column}' → ${target} links to records that do not exist`
+					: existing.length === 0
 						? `foreign key on '${column}' → ${target} is missing`
 						: `foreign key on '${column}' does not match _datrix (${target}, onDelete: ${reference.onDelete ?? "default"})`;
 				const base = { check: "foreign-keys", table, message };
@@ -76,13 +77,14 @@ export const foreignKeysCheck: DoctorCheck = {
 					adapter.alterTable(table, [
 						{ type: "setForeignKey", column, references: reference },
 					]);
-				const orphans = await inspectorFks.findRows(
+				const orphans = await adapter.findRows!(
 					table,
 					{ kind: "orphan", column, references: reference },
 					ROW_SAMPLE_SIZE,
 				);
 
 				if (orphans.count === 0) {
+					if (!constraints) continue;
 					issues.push({
 						...base,
 						fixDescription: "create the constraint",
@@ -97,7 +99,7 @@ export const foreignKeysCheck: DoctorCheck = {
 						...base,
 						details,
 						needsNullOrphans: true,
-						fixDescription: `set '${column}' to NULL on these rows and create the constraint`,
+						fixDescription: `set '${column}' to NULL on these rows${constraints ? " and create the constraint" : ""}`,
 						fix: () =>
 							adapter.alterTable(table, [
 								{

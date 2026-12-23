@@ -47,14 +47,14 @@ export async function diagnose(
 	const inspector = adapter.inspector;
 	const tables: DoctorTable[] = [];
 
-	if (inspector && (await adapter.tableExists(DATRIX_META_MODEL))) {
+	if (await adapter.tableExists(DATRIX_META_MODEL)) {
 		for (const schema of datrix.getSchemas().getAll()) {
 			if (schema.name.startsWith("_datrix")) continue;
 			const name = schema.tableName ?? schema.name;
 			if (!(await adapter.tableExists(name))) continue;
 			const stored = await adapter.getTableSchema(name);
 			if (!stored) continue;
-			const columns = await inspector.getColumns?.(name);
+			const columns = await inspector?.getColumns?.(name);
 			tables.push({
 				name,
 				schema,
@@ -66,9 +66,7 @@ export async function diagnose(
 
 	const results: DoctorCheckResult[] = [];
 	for (const { id, title, detect } of DOCTOR_CHECKS) {
-		const issues = inspector
-			? await detect({ adapter, inspector, tables })
-			: [];
+		const issues = await detect({ adapter, inspector, tables });
 		results.push({ id, title, issues });
 	}
 	return results;

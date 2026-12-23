@@ -7,6 +7,8 @@ import {
 	DuplicateSummary,
 	IdValue,
 	QueryResult,
+	RowFilter,
+	RowSummary,
 	Transaction,
 } from "@datrix/core";
 import { QueryObject } from "@datrix/core";
@@ -39,7 +41,11 @@ import {
 import { JsonTransaction } from "./transaction";
 import { DATRIX_META_MODEL, DATRIX_META_KEY_PREFIX } from "@datrix/core";
 import { applyMetaIndexOperation } from "@datrix/core";
-import { createMetaTable, validateTableName } from "./table-utils";
+import {
+	createMetaTable,
+	normalizeStoredId,
+	validateTableName,
+} from "./table-utils";
 import { JsonExporter } from "./export-import/exporter";
 import { JsonImporter } from "./export-import/importer";
 import type { ExportWriter, ImportReader } from "@datrix/core";
@@ -1174,6 +1180,20 @@ export class JsonAdapter implements DatabaseAdapter<JsonAdapterConfig> {
 					}
 					break;
 				}
+
+				case "fillForeignKey": {
+					const { column, references, value, includeEmpty } = op;
+					const isOrphan = await this.createRowMatcher({
+						kind: "orphan",
+						column,
+						references,
+					});
+					for (const row of json.data as Record<string, unknown>[]) {
+						const isEmpty = (row[column] ?? null) === null;
+						if (isEmpty ? includeEmpty : isOrphan(row)) row[column] = value;
+					}
+					break;
+				}
 			}
 		}
 
@@ -1227,6 +1247,48 @@ export class JsonAdapter implements DatabaseAdapter<JsonAdapterConfig> {
 				rows: { count: ids.length, sampleIds: ids.slice(0, sampleSize) },
 			})),
 		};
+	}
+
+	/**
+	 * Rows selected by the state of one column
+	 */
+	async findRows(
+		tableName: string,
+		filter: RowFilter,
+		sampleSize: number,
+	): Promise<RowSummary> {
+		const matches = await this.createRowMatcher(filter);
+		const { data } = await this.readTable(tableName);
+		const ids = (data as Record<string, unknown>[])
+			.filter(matches)
+			.map((row) => row["id"] as IdValue);
+		return { count: ids.length, sampleIds: ids.slice(0, sampleSize) };
+	}
+
+	private async createRowMatcher(
+		filter: RowFilter,
+	): Promise<(row: Record<string, unknown>) => boolean> {
+		switch (filter.kind) {
+			case "all":
+				return () => true;
+			case "id":
+				return (row) => row["id"] === filter.id;
+			case "null":
+				return (row) => (row[filter.column] ?? null) === null;
+			case "notNull":
+				return (row) => (row[filter.column] ?? null) !== null;
+			case "orphan": {
+				const { table, column = "id" } = filter.references;
+				const target = await this.readTable(table);
+				const existing = new Set(
+					target.data.map((row) => normalizeStoredId(row[column])),
+				);
+				return (row) => {
+					const value = row[filter.column] ?? null;
+					return value !== null && !existing.has(normalizeStoredId(value));
+				};
+			}
+		}
 	}
 
 	async renameTable(from: string, to: string): Promise<void> {

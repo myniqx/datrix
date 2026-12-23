@@ -112,7 +112,7 @@ describe("Foreign key columns declared on both sides", () => {
 		expect(await datrix.count("book")).toBe(0);
 	});
 
-	it.runIf(isSQL)("asks about rows without a value", async () => {
+	it("asks about rows without a value", async () => {
 		await setup(author("hasMany"), book());
 		const a = await create("author", { name: "a" });
 		await create("book", { title: "b" });

@@ -19,6 +19,8 @@ Adds a [local web panel](/docs/cli/panel), and fixes unique fields, foreign keys
 3. **MySQL / MariaDB:** run `datrix doctor --fix` as well. A field that became `unique` after its table was created has no index yet.
 4. Run `datrix migrate`, even if you changed no schema. It can show changes to foreign keys that were defined wrongly before (see below).
 
+**MongoDB and JSON: `migrate` can ask about existing rows.** A relation that is new, required or points to another model is now checked there as on SQL databases. In CI, or with `migration.auto`, such a migration stops until it has an answer; see [Existing data that does not fit](/docs/cli#existing-data-that-does-not-fit).
+
 **Deleting a parent can now delete its children.** With a required `belongsTo` and a `hasMany` on the other side, the foreign key could get `onDelete: "setNull"` instead of `"cascade"`, depending on the order of the schemas. Now it is always `"cascade"`, as documented: deleting the parent deletes the children. This applies after the next migration, but **on MongoDB as soon as the new version runs**. Set `onDelete: "restrict"` on the `belongsTo` to prevent it.
 
 ### panel
@@ -40,13 +42,14 @@ Adds a [local web panel](/docs/cli/panel), and fixes unique fields, foreign keys
 ### cli
 
 - **`datrix migrate` looks for duplicates** before a field or index becomes unique, on every database, and stops with the values and their rows. See [Existing data that does not fit](/docs/cli#existing-data-that-does-not-fit).
-- **`datrix doctor` checks unique fields** and creates missing indexes with `--fix`.
+- **Relations are checked against existing rows on MongoDB and JSON too.** Empty required relations and links to missing records are found before anything is changed, with the same questions and answers as on SQL databases.
+- **`datrix doctor` checks unique fields** and creates missing indexes with `--fix`. On MongoDB and JSON it also finds links to missing records, so it can report problems and exit with `1` where it did not before.
 
 ### core
 
 - New field option [`sensitive`](/docs/core/schema#sensitive-fields) for secret values. The API plugin sets it on its password fields.
 - A migration that fails halfway throws a `MigrationFailedError`; `error.result.operations` tells what happened to each operation.
-- Custom adapters have to declare `migrationLevel: 3` once they enforce `unique` in every migration operation, handle `setUnique` and implement `findDuplicates`; without it, core refuses to migrate.
+- Custom adapters have to declare `migrationLevel: 3` once they enforce `unique` in every migration operation, handle `setUnique` and `fillForeignKey` (also without native foreign keys), and implement `findDuplicates` and `findRows`; without it, core refuses to migrate.
 
 ## 0.3.2
 

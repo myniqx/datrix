@@ -1151,15 +1151,10 @@ export class MigrationSession {
 		return conflicts;
 	}
 
-	/** Always null on databases without foreign keys */
 	private async findForeignKeyConflict(
 		diff: SchemaDiff,
 	): Promise<DataConflict | null> {
-		const foreignKeys = this.adapter.inspector?.foreignKeys;
-		if (
-			!foreignKeys ||
-			(diff.type !== "fieldAdded" && diff.type !== "fieldModified")
-		) {
+		if (diff.type !== "fieldAdded" && diff.type !== "fieldModified") {
 			return null;
 		}
 		const newDefinition =
@@ -1173,7 +1168,7 @@ export class MigrationSession {
 		}
 
 		const target = this.currentTableName(references.table);
-		return findDataConflict(foreignKeys, {
+		return findDataConflict(this.adapter, {
 			tableName: diff.tableName,
 			column: diff.fieldName,
 			...(diff.type === "fieldModified" && {
@@ -1273,7 +1268,7 @@ export class MigrationSession {
 			: undefined;
 		const found =
 			id !== undefined &&
-			(await this.adapter.inspector!.foreignKeys!.findRows(
+			(await this.adapter.findRows!(
 				this.currentTableName(conflict.targetTable),
 				{ kind: "id", id },
 				1,

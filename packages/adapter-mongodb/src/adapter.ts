@@ -48,6 +48,7 @@ import {
 	findDuplicates,
 	isFieldUniqueIndex,
 } from "./unique-index";
+import { fillForeignKey, findRows } from "./rows";
 import type { QueryObject, QuerySelectObject } from "@datrix/core";
 import type { DatrixEntry } from "@datrix/core";
 import type {
@@ -58,6 +59,8 @@ import type {
 	GroupCountData,
 	QueryMetadata,
 	QueryResult,
+	RowFilter,
+	RowSummary,
 	StructureInspector,
 	Transaction,
 } from "@datrix/core";
@@ -1255,6 +1258,9 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 					case "setUnique":
 						updateUnique(op.column, undefined, fields[op.column]);
 						break;
+					case "fillForeignKey":
+						await fillForeignKey(collection, op, sessionOpts);
+						break;
 				}
 			}
 
@@ -1288,6 +1294,17 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 			throwNotConnected({ adapter: "mongodb" });
 		}
 		return findDuplicates(this.db!, tableName, columns, sampleSize);
+	}
+
+	async findRows(
+		tableName: string,
+		filter: RowFilter,
+		sampleSize: number,
+	): Promise<RowSummary> {
+		if (!this.db) {
+			throwNotConnected({ adapter: "mongodb" });
+		}
+		return findRows(this.db!, tableName, filter, sampleSize);
 	}
 
 	/**
