@@ -318,6 +318,10 @@ export type OrderDirection = "asc" | "desc";
 export type OrderByItem<T extends DatrixEntry> = {
 	readonly field: ScalarFieldKeys<T>;
 	readonly direction: OrderDirection;
+	/**
+	 * Position of records without a value. Default: they count as the lowest
+	 * value, so they are first with "asc" and last with "desc".
+	 */
 	readonly nulls?: "first" | "last";
 };
 
@@ -327,6 +331,10 @@ export type OrderByItem<T extends DatrixEntry> = {
 export type FallbackOrderByItem = {
 	readonly field: string;
 	readonly direction: OrderDirection;
+	/**
+	 * Position of records without a value. Default: they count as the lowest
+	 * value, so they are first with "asc" and last with "desc".
+	 */
 	readonly nulls?: "first" | "last";
 };
 

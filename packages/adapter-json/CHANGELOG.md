@@ -4,6 +4,9 @@
 
 ### Patch Changes
 
+- **Breaking:** `orderBy` places records without a value first with `asc`, as on the other databases.
+- New option `locale` sorts text by the rules of a language, e.g. `"tr"`.
+- **Fixed:** `limit` and `offset` with `distinct` or `groupBy` counted the records instead of the rows of the result.
 - **Fixed:** deleting a record left links to it in other records of the same table, and `onDelete: "cascade"` in a circle never ended.
 - **Fixed:** fields that never had a value were missing in the result instead of `null`.
 - **Fixed:** the foreign key a `hasOne` or `hasMany` relation adds to the other model accepted ids of missing records.

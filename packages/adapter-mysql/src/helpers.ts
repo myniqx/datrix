@@ -9,6 +9,7 @@ import type {
 	DatrixEntry,
 	ForeignKeyReference,
 	OrderByItem,
+	SchemaDefinition,
 } from "@datrix/core";
 
 const VALID_IDENTIFIER_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
@@ -140,13 +141,15 @@ export function clampGeneratedIdentifier(name: string): string {
 }
 
 /**
- * Build an ORDER BY clause with MySQL's CASE workaround for NULLS FIRST/LAST
- * (MySQL has no native NULLS FIRST/LAST syntax).
+ * Build an ORDER BY clause. MySQL takes null as the lowest value, as Datrix
+ * does; any other position needs a CASE, which no index can serve.
  *
+ * @param schema - Schema of the table; required columns need no CASE
  * @param qualifier - Optional unescaped table name or alias to prefix columns with
  */
 export function buildOrderByClause(
 	orderBy: readonly OrderByItem<DatrixEntry>[],
+	schema: SchemaDefinition | undefined,
 	qualifier?: string,
 ): string {
 	const prefix = qualifier ? `${escapeIdentifier(qualifier)}.` : "";
@@ -155,8 +158,15 @@ export function buildOrderByClause(
 			const field = `${prefix}${escapeIdentifier(item.field as string)}`;
 			const direction = item.direction.toUpperCase();
 
-			if (item.nulls) {
-				const nullsFirst = item.nulls.toUpperCase() === "FIRST";
+			const isDefault =
+				item.nulls === undefined ||
+				(item.nulls === "first") === (item.direction === "asc");
+			if (
+				!isDefault &&
+				item.field !== "id" &&
+				!schema?.fields[item.field as string]?.required
+			) {
+				const nullsFirst = item.nulls === "first";
 				return `CASE WHEN ${field} IS NULL THEN ${nullsFirst ? 0 : 1} ELSE ${nullsFirst ? 1 : 0} END, ${field} ${direction}`;
 			}
 

@@ -27,6 +27,20 @@ export type AdapterType = "json" | "postgres" | "mysql" | "mariadb" | "mongodb";
 const DEFAULT_ADAPTER: AdapterType = "json";
 const DEFAULT_ID_TYPE: IdType = "int";
 
+/** Text is sorted by the rules of this language, set up as users would */
+export type TestLanguage = "tr";
+
+export interface AdapterOptions {
+	/** Reuse an existing database */
+	readonly skipCreate?: boolean;
+	readonly language?: TestLanguage;
+}
+
+const TURKISH_COLLATION = {
+	mysql: "utf8mb4_tr_0900_as_cs",
+	mariadb: "utf8mb4_uca1400_turkish_nopad_as_cs",
+} as const;
+
 /**
  * Adapter instance + idType every test runs with
  */
@@ -78,7 +92,7 @@ function generateDbName(root: string): string {
 export async function getAdapter(
 	type: AdapterType,
 	root: string,
-	options?: { skipCreate?: boolean },
+	options?: AdapterOptions,
 ): Promise<DatabaseAdapter> {
 	switch (type) {
 		case "json":
@@ -88,6 +102,7 @@ export async function getAdapter(
 				readLock: false,
 				lockTimeout: 5000,
 				staleTimeout: 10000,
+				...(options?.language && { locale: options.language }),
 			}) as DatabaseAdapter;
 
 		case "postgres": {
@@ -106,6 +121,7 @@ export async function getAdapter(
 					port,
 					user,
 					password,
+					...(options?.language && { icuLocale: options.language }),
 				});
 			}
 
@@ -152,6 +168,7 @@ export async function getAdapter(
 				password,
 				connectionLimit: 10,
 				connectTimeout: 5000,
+				...(options?.language && { collation: TURKISH_COLLATION[type] }),
 			}) as DatabaseAdapter;
 		}
 
@@ -174,6 +191,7 @@ export async function getAdapter(
 				connectTimeoutMS: 5000,
 				serverSelectionTimeoutMS: 5000,
 				appName: "datrix-test",
+				...(options?.language && { collation: { locale: options.language } }),
 			}) as DatabaseAdapter;
 		}
 
@@ -232,7 +250,7 @@ export function getMissingId(): DatrixId {
  * DEFAULT_ADAPTER / DEFAULT_ID_TYPE above.
  *
  * @param root - Data directory (JSON) or unique identifier for the DB name
- * @param options - skipCreate: reuse an existing database
+ * @param options - see AdapterOptions
  *
  * @example
  * const { adapter, idType } = await getTestEnv(tmpDir);
@@ -246,13 +264,13 @@ export function getMissingId(): DatrixId {
  *
  * // Docker commands for test databases:
  * // docker run -d --name mysql-test -e MYSQL_ROOT_PASSWORD=datrix -e MYSQL_USER=datrix -e MYSQL_PASSWORD=datrix -e MYSQL_DATABASE=datrix -p 3306:3306 mysql:8.0
- * // docker run -d --name mariadb-test -e MYSQL_ROOT_PASSWORD=datrix -e MYSQL_USER=datrix -e MYSQL_PASSWORD=datrix -e MYSQL_DATABASE=datrix -p 3307:3306 mariadb:10.5
+ * // docker run -d --name mariadb-test -e MYSQL_ROOT_PASSWORD=datrix -e MYSQL_USER=datrix -e MYSQL_PASSWORD=datrix -e MYSQL_DATABASE=datrix -p 3307:3306 mariadb:10.11
  * // docker run -d --name postgres-test -e POSTGRES_USER=datrix_test -e POSTGRES_PASSWORD=datrix_test -e POSTGRES_DB=datrix_test -p 5432:5432 postgres:16
  * // docker run -d --name mongodb-test -p 27017:27017 mongo:7
  */
 export async function getTestEnv(
 	root: string,
-	options?: { skipCreate?: boolean },
+	options?: AdapterOptions,
 ): Promise<TestEnv> {
 	const adapterType = getTestAdapterType();
 	return {

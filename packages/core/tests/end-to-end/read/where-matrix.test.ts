@@ -59,6 +59,18 @@ const schemas = [
 	defineSchema({ name: "tag", fields: named }),
 	defineSchema({ name: "badge", fields: ofSample }),
 	defineSchema({ name: "note", fields: ofSample }),
+	/** Its name is the value under test, a line refers to each */
+	defineSchema({
+		name: "word",
+		fields: { ...named, text: { type: "string" } },
+	}),
+	defineSchema({
+		name: "line",
+		fields: {
+			...named,
+			word: { type: "relation", kind: "belongsTo", model: "word" },
+		},
+	}),
 	/** One for each sample, with its name, and "lone" without a sample */
 	defineSchema({ name: "holder", fields: ofSample }),
 ];
@@ -555,6 +567,44 @@ const RELATIONS: readonly WhereCase[] = [
 	],
 ];
 
+/** Texts that differ only in case, accents or a space at the end */
+const WORDS = ["ANN", "Ann", "Ann ", "Anna", "ann", "Änn", "änn"];
+
+const WORD_CASES: readonly (readonly [Operator, unknown, readonly string[]])[] =
+	[
+		["$eq", "Ann", ["Ann"]],
+		["$eq", "ann", ["ann"]],
+		["$eq", "Änn", ["Änn"]],
+		["$eq", "Ann ", ["Ann "]],
+		["$eq", "aNN", []],
+		["$ne", "Ann", ["ANN", "Ann ", "Anna", "ann", "Änn", "änn"]],
+		["$ne", "aNN", WORDS],
+		["$in", ["Ann", "änn", "ANNA"], ["Ann", "änn"]],
+		["$nin", ["Ann", "änn"], ["ANN", "Ann ", "Anna", "ann", "Änn"]],
+		["$like", "ann", ["ann"]],
+		["$like", "_nn", ["Ann", "ann", "Änn", "änn"]],
+		["$like", "Ä%", ["Änn"]],
+		["$ilike", "ann", ["ANN", "Ann", "ann"]],
+		["$ilike", "ÄNN", ["Änn", "änn"]],
+		["$startsWith", "An", ["Ann", "Ann ", "Anna"]],
+		["$startsWith", "Än", ["Änn"]],
+		["$endsWith", "nn", ["Ann", "ann", "Änn", "änn"]],
+		["$endsWith", "Änn", ["Änn"]],
+		["$istartsWith", "an", ["ANN", "Ann", "Ann ", "Anna", "ann"]],
+		["$istartsWith", "ÄN", ["Änn", "änn"]],
+		["$iendsWith", "NN", ["ANN", "Ann", "ann", "Änn", "änn"]],
+		["$iendsWith", "ÄNN", ["Änn", "änn"]],
+		["$contains", "Ann", ["Ann", "Ann ", "Anna"]],
+		["$contains", "än", ["änn"]],
+		["$notContains", "Ann", ["ANN", "ann", "Änn", "änn"]],
+		["$icontains", "ANN", ["ANN", "Ann", "Ann ", "Anna", "ann"]],
+		["$icontains", "Än", ["Änn", "änn"]],
+		["$regex", "^ann", ["ann"]],
+		["$regex", /^Änn/, ["Änn"]],
+		["$regex", /^ann$/i, ["ANN", "Ann", "ann"]],
+		["$regex", /^ÄNN/i, ["Änn", "änn"]],
+	];
+
 describe("Where operators on every field type", () => {
 	let datrix: Datrix;
 	const tmpDir = getTmpDir("where_matrix");
@@ -617,6 +667,10 @@ describe("Where operators on every field type", () => {
 			await add("holder", `holder ${name}`, { name, sample: ids[name] });
 		}
 		await add("holder", "lone", { name: "lone" });
+		for (const name of WORDS) {
+			await add("word", `word ${name}`, { name, text: name });
+			await add("line", `line ${name}`, { name, word: ids[`word ${name}`] });
+		}
 	});
 
 	afterAll(async () => {
@@ -689,6 +743,36 @@ describe("Where operators on every field type", () => {
 	describe("relations", () => {
 		it.each(RELATIONS)("%s", async (_title, where, expected) => {
 			await check(where(ids), expected);
+		});
+	});
+
+	describe("case, accents and spaces at the end", () => {
+		it("has cases for every operator on text", () => {
+			const operators = new Set(WORD_CASES.map(([operator]) => operator));
+			expect([...operators].sort()).toEqual(
+				[...TEXT_ONLY, "$eq", "$ne", "$in", "$nin"].sort(),
+			);
+		});
+
+		// Required and optional fields take different paths
+		it.each(WORD_CASES)("%s %j finds %j", async (operator, value, expected) => {
+			for (const field of ["name", "text"]) {
+				const where = { [field]: { [operator]: value } };
+				expect(await names(where, "word")).toEqual(expected);
+				expect(await names({ $not: where }, "word"), "$not").toEqual(
+					others(expected, WORDS),
+				);
+				expect(await names({ word: where }, "line"), "relation").toEqual(
+					expected,
+				);
+			}
+		});
+
+		it("groups by the exact value", async () => {
+			const groups = await datrix.countMany("word", {
+				groupBy: ["text"],
+			} as never);
+			expect(groups).toHaveLength(WORDS.length);
 		});
 	});
 

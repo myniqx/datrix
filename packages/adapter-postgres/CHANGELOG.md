@@ -4,6 +4,7 @@
 
 ### Patch Changes
 
+- **Breaking:** `orderBy` places records without a value first with `asc` and last with `desc`, as on the other databases; see `@datrix/adapter-postgres-core`.
 - **Fixed:** the package had no type declarations although its `package.json` pointed to them.
 - **Breaking:** `$startsWith` and `$endsWith` are case-sensitive, like on the other databases. Use the new `$istartsWith` and `$iendsWith` to ignore case.
 - **Breaking:** `$ne`, `$nin`, `$notContains` and `$not` on a field also find records without a value; see `@datrix/adapter-postgres-core`.

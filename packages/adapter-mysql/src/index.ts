@@ -2,7 +2,7 @@
  * Datrix MySQL Adapter
  *
  * MySQL/MariaDB adapter for Datrix framework.
- * Requires MySQL 8.0.16+ or MariaDB 10.5+ (window functions, JSON aggregation,
+ * Requires MySQL 8.0.16+ or MariaDB 10.11+ (window functions, JSON aggregation,
  * expression defaults, enforced CHECK constraints).
  *
  * @example

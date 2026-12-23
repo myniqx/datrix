@@ -38,6 +38,14 @@ import { PostgresQueryObject, TranslateResult } from "./types";
  */
 const MAX_WHERE_DEPTH = 10;
 
+/** Whether a column can be without a value. Unknown ones are taken for it. */
+export function isOptionalColumn(
+	schema: SchemaDefinition | undefined,
+	column: string,
+): boolean {
+	return column !== "id" && schema?.fields[column]?.required !== true;
+}
+
 /**
  * PostgreSQL query translator implementation
  */
@@ -679,22 +687,24 @@ export class PostgresQueryTranslator implements QueryTranslator {
 
 	/**
 	 * Translate ORDER BY clause
+	 *
+	 * Required columns get no NULLS: an index only serves an ORDER BY with the
+	 * same position of nulls, and theirs have the default one (see createIndex).
 	 */
-	private translateOrderBy<T extends DatrixEntry>(
-		orderBy: QuerySelectObject<T>["orderBy"],
-		tableAlias?: string,
+	translateOrderBy<T extends DatrixEntry>(
+		orderBy: NonNullable<QuerySelectObject<T>["orderBy"]>,
+		tableName: string,
+		tableAlias: string = tableName,
 	): string {
-		const tablePrefix = tableAlias
-			? `${this.escapeIdentifier(tableAlias)}.`
-			: "";
-		return orderBy!
-			.map((item) => {
-				let sql = `${tablePrefix}${this.escapeIdentifier(item.field as string)}`;
-				sql += ` ${item.direction.toUpperCase()}`;
-				if (item.nulls) {
-					sql += ` NULLS ${item.nulls.toUpperCase()}`;
-				}
-				return sql;
+		const modelName = this.schemaRegistry.findModelByTableName(tableName);
+		const schema = modelName ? this.schemaRegistry.get(modelName) : undefined;
+		return orderBy
+			.map(({ field, direction, nulls }) => {
+				const sql = `${this.escapeIdentifier(tableAlias)}.${this.escapeIdentifier(field as string)} ${direction.toUpperCase()}`;
+				if (!isOptionalColumn(schema, field as string)) return sql;
+				// PostgreSQL takes null as the highest value, Datrix as the lowest
+				const position = nulls ?? (direction === "asc" ? "first" : "last");
+				return `${sql} NULLS ${position.toUpperCase()}`;
 			})
 			.join(", ");
 	}

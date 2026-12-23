@@ -52,8 +52,15 @@ new JsonAdapter({
   // Automatically create the _datrix metadata table on connect
   // Use when running the adapter without Datrix core (e.g. direct usage or tests)
   standalone: false,  // default: false
+
+  // Sort text by the rules of a language
+  locale: "tr",  // default: by character codes
 })
 ```
+
+### Order of text
+
+By default, text is sorted by character codes: `Z` comes before `a`, and `ş` after `z`. **New in Unreleased:** `locale` takes a language such as `"tr"` or `"de-AT"` and sorts by its rules, using `Intl.Collator`. It can be changed at any time. Filters and `unique` always compare the exact text.
 
 ---
 

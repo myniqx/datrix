@@ -53,10 +53,25 @@ function matches(
 	physical: PhysicalIndex,
 	schema: SchemaDefinition,
 ): boolean {
-	const columns = getIndexColumns(index, schema);
+	const columns = [...getIndexColumns(index, schema)].sort().join();
 	return (
 		(index.unique ?? false) === physical.unique &&
-		[...columns].sort().join() === [...physical.fields].sort().join()
+		(columns === [...physical.fields].sort().join() ||
+			(physical.endsWithId === true &&
+				columns === [...physical.fields, "id"].sort().join()))
+	);
+}
+
+function servesOrderBy(
+	{ fields, lacksId, emptyFirst }: PhysicalIndex,
+	stored: SchemaDefinition,
+): boolean {
+	const isOptional = (column: string): boolean =>
+		column !== "id" && stored.fields[column]?.required !== true;
+	return (
+		!lacksId &&
+		(!emptyFirst ||
+			fields.every((c) => isOptional(c) === emptyFirst.includes(c)))
 	);
 }
 
@@ -98,6 +113,21 @@ export const indexRecordsCheck: DoctorCheck = {
 					"remove the record (datrix migrate recreates the index if the schema still declares it)",
 					{ type: "dropMetaIndex", indexName },
 				);
+			}
+
+			for (const index of recorded) {
+				const existing = physical.find((p) => matches(index, p, stored));
+				if (!existing || servesOrderBy(existing, stored)) continue;
+				issues.push({
+					check: "index-records",
+					table,
+					message: `index '${existing.name}' was created by an older version and does not help with orderBy`,
+					fixDescription: "create the index again",
+					fix: async () => {
+						await adapter.dropIndex(table, existing.name);
+						await adapter.addIndex(table, index);
+					},
+				});
 			}
 
 			for (const index of schema.indexes ?? []) {

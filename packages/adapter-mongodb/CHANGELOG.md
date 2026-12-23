@@ -4,6 +4,8 @@
 
 ### Patch Changes
 
+- New option `collation` for the collections Datrix creates, to sort text by the rules of a language, e.g. `{ locale: "tr" }`. Options that make different texts equal are refused.
+- Entries in `indexes` without `unique` end with the id, so that they serve `orderBy`. `datrix doctor --fix` replaces existing ones.
 - **Fixed:** nested `populate`: `hasOne` and `hasMany` were empty if the relation back to the parent was populated below them, and foreign keys that were not asked for were in the result.
 - **Fixed:** `limit: 0` in `populate` failed, and `nulls` in `orderBy` was ignored.
 - **Fixed:** a foreign key that is in `select` was missing if its relation was populated in a nested `populate`.

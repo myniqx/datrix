@@ -4,6 +4,7 @@
 
 ### Patch Changes
 
+- **Breaking:** `orderBy` places records without a value first with `asc` and last with `desc`, as on the other databases. New indexes have this order as well; `datrix doctor --fix` replaces existing ones.
 - **Fixed:** a foreign key that is in `select` was missing if its relation was populated.
 - **Breaking:** `$ne`, `$nin`, `$notContains` and `$not` on a field also find records without a value, as on MongoDB and json. Add `$notNull: true` to leave them out. A null in the list of `$in` or `$nin` stands for "no value"; `$nin` with a null found nothing before.
 - **Fixed:** `$regex` ignored the `i` flag of a `RegExp`.

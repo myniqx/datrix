@@ -64,7 +64,11 @@ await datrix.findMany("user", {
 });
 ```
 
-Text operators respect case on every database, except those that start with `$i`.
+Text operators respect case on every database, except those that start with `$i`. `$eq`, `$ne`, `$in` and `$nin` compare the exact text: "Ann", "ann" and "Änn" are three values. On MySQL and MariaDB this depends on the [collation](/docs/adapters/mysql#comparing-and-sorting-text) of the table.
+
+> **Changed (Unreleased):** on MySQL and MariaDB, `$eq`, `$ne`, `$in` and `$nin` ignored case and accents.
+
+**What can differ between databases:** [the order of text](#order-of-text) in `orderBy`, and which letters belong together when case is ignored (such as the Turkish ı, i and İ), follow rules that each database brings itself. `$gt`, `$gte`, `$lt` and `$lte` are for numbers and dates.
 
 > **Changed (Unreleased):** `$startsWith` and `$endsWith` ignored case on PostgreSQL and MongoDB. Use `$istartsWith` and `$iendsWith` to keep that.
 
@@ -280,6 +284,28 @@ await datrix.findMany("user", {
 	orderBy: ["-createdAt", "name"], // createdAt DESC, name ASC
 });
 ```
+
+**Changed (Unreleased):** the order is the same on every database, also in `populate`:
+
+- **Records without a value** count as the lowest value: first with `asc`, last with `desc`. Set `nulls: "first"` or `nulls: "last"` (in the full format) to place them elsewhere. For a position other than the default, the database has to sort all matching records instead of reading an index, except where the field is required.
+- **Records with equal values** are in the order of their ids, in the direction of the last field. So no page repeats or skips a record, as long as the data does not change. With `distinct` and `groupBy`, the other fields of the result decide.
+- `false` comes before `true`, and `enum` values are sorted as text, not in the order of their declaration.
+- **`json` and `array` fields** cannot be sorted by. Store the value to sort by in a field of its own.
+
+Without `orderBy`, the order is not defined: always set it for pages.
+
+An index on the field makes sorting fast. On PostgreSQL, if very many records share a value (such as a status), an index that ends with the id helps more: `{ fields: ["status", "id"] }`. The other databases do this by themselves.
+
+### Order of text
+
+Numbers, dates, booleans and ids have one order. Text does not, as it depends on the language:
+
+| Database | Default | Rules of a language |
+| --- | --- | --- |
+| PostgreSQL | Setting of your database | [Create the database with it](/docs/adapters/postgres#order-of-text) |
+| MySQL / MariaDB | Unicode | [`collation`](/docs/adapters/mysql#comparing-and-sorting-text) |
+| MongoDB | Character codes (`Z` before `a`) | [`collation`](/docs/adapters/mongodb#order-of-text) |
+| JSON | Character codes (`Z` before `a`) | [`locale`](/docs/adapters/json#order-of-text) |
 
 ---
 

@@ -98,6 +98,12 @@ interface JsonAdapterConfig {
 	 * during writes.
 	 */
 	readLock?: boolean;
+
+	/**
+	 * Language whose rules sort text, e.g. "tr" (optional)
+	 * Default: text is sorted by character codes
+	 */
+	locale?: string;
 }
 ```
 

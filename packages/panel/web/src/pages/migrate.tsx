@@ -114,27 +114,47 @@ function UnenforcedUnique({
 	return lists.map(
 		([title, items]) =>
 			items.length > 0 && (
-				<UnenforcedList key={title} title={title} items={items} />
+				<DoctorAlert
+					key={title}
+					title={title}
+					items={items.map(
+						({ table, columns }) => `${table}: ${columns.join(" + ")}`,
+					)}
+					testId="unenforced-unique"
+				/>
 			),
 	);
 }
 
-function UnenforcedList({
+function OutdatedText({ tables }: { tables: readonly string[] }) {
+	if (tables.length === 0) return null;
+	return (
+		<DoctorAlert
+			title="Filters and unique fields ignore case and accents in tables from an older version"
+			items={tables}
+			testId="outdated-text"
+		/>
+	);
+}
+
+function DoctorAlert({
 	title,
 	items,
+	testId,
 }: {
 	title: string;
-	items: NonNullable<MigrationPlanView["unenforcedUnique"]>;
+	items: readonly string[];
+	testId: string;
 }) {
 	return (
-		<Alert variant="warning" data-testid="unenforced-unique">
+		<Alert variant="warning" data-testid={testId}>
 			<TriangleAlert />
 			<AlertTitle>{title}</AlertTitle>
 			<AlertDescription>
 				<ul className="my-1.5 grid gap-0.5 font-mono text-[13px]">
-					{items.map(({ table, columns }) => (
-						<li key={`${table} ${columns.join()}`} className="break-words">
-							{table}: {columns.join(" + ")}
+					{items.map((item) => (
+						<li key={item} className="break-words">
+							{item}
 						</li>
 					))}
 				</ul>
@@ -380,6 +400,7 @@ export function MigratePage({
 		content = (
 			<>
 				<UnenforcedUnique columns={plan.unenforcedUnique ?? []} />
+				<OutdatedText tables={plan.outdatedText ?? []} />
 				<Card>
 					<EmptyState
 						data-testid="up-to-date"

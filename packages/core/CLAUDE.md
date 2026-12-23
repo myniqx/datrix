@@ -68,7 +68,7 @@ Datrix uses a layered validation architecture. Each layer has specific responsib
 | `where.ts` | Depth limit (max 10 levels) | `throwMaxDepthExceeded()` |
 | `where.ts` | id / FK / relation IDs match the target schema's id kind (integer, or uuid → lowercased) | `throwCoercionFailed()` |
 | `where.ts` | Primitive/`$null` shortcuts only on belongsTo/hasOne | `throwInvalidValue()` |
-| `orderby.ts` | orderBy fields exist, direction is `asc\|desc` | `throwInvalidField()` / `throwInvalidValue()` |
+| `orderby.ts` | orderBy fields exist and have a single value (no relation, json, array), direction is `asc\|desc` | `throwInvalidField()` / `throwInvalidValue()` |
 | `select.ts` | Field exists in schema | `throwInvalidFields()` |
 | `select.ts` | Relation fields not in SELECT | `throwRelationInSelect()` |
 | `populate.ts` | Field is a relation | `throwInvalidValue()` |
@@ -112,6 +112,9 @@ core. Users who need per-row behavior loop single-record `update` themselves.
   `$null` and `$notNull` → `{ profile: { $null: true | false } }`. The FK is in
   the related table, so adapters translate this one (`[NOT] EXISTS`).
 - Type coercion for query parameters (string "5" → number 5)
+- `orderBy` ends with the id (`completeOrderBy`), so records with equal values
+  have a fixed order. Without `nulls`, adapters take null for the lowest value;
+  their indexes must serve exactly that order.
 - uuid ids canonicalized to lowercase (the only place ids are normalized —
   everything downstream treats ids as opaque)
 

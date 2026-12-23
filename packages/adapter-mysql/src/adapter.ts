@@ -57,6 +57,7 @@ import { MySQLInspector } from "./inspector";
 import { validateQueryObject } from "@datrix/core";
 import {
 	FieldDefinition,
+	ForeignKeyReference,
 	IndexDefinition,
 	ISchemaRegistry,
 	SchemaDefinition,
@@ -73,7 +74,13 @@ import {
 import { getSchemaIdKind } from "@datrix/core";
 import type { IdValue } from "@datrix/core";
 import { findDuplicates } from "./duplicates";
-import { findRows } from "./rows";
+import {
+	buildCollationClause,
+	getColumnCollation,
+	resolveCollation,
+} from "./collation";
+import { buildComparableColumn, findRows } from "./rows";
+import { TextConversion, buildRecollate } from "./text-conversion";
 import {
 	escapeIdentifier,
 	escapeValue,
@@ -91,6 +98,13 @@ function isIndexRequiredByForeignKey(error: unknown): boolean {
 	return false;
 }
 
+/** Whether the column of a field has a collation that was meant for it */
+function hasTextRules(field: FieldDefinition | undefined): boolean {
+	return (
+		field?.type === "string" || field?.type === "enum" || field?.type === "uuid"
+	);
+}
+
 /**
  * MySQL adapter implementation
  */
@@ -103,6 +117,7 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 	private state: ConnectionState = "disconnected";
 	private _schemas: ISchemaRegistry | undefined;
 	private _translator: MySQLQueryTranslator | undefined;
+	private collation: Promise<string> | undefined;
 
 	constructor(config: MySQLConfig) {
 		if (config.connectionString) {
@@ -117,7 +132,18 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 		if (!this.pool) {
 			throwNotConnected({ adapter: "mysql" });
 		}
-		return new MySQLInspector(this.pool!, this.config.database);
+		const pool = this.pool!;
+		const { database } = this.config;
+		return new MySQLInspector(
+			pool,
+			database,
+			new TextConversion({
+				pool,
+				database,
+				getCollation: () => this.getCollation(),
+				getManagedTables: () => this.getManagedTables(),
+			}),
+		);
 	}
 
 	getTranslator(): MySQLQueryTranslator {
@@ -172,9 +198,16 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 			const connection = await this.pool.getConnection();
 			connection.release();
 
+			// Asked for later otherwise: only changes of the structure need it
+			if (this.config.collation !== undefined) await this.getCollation();
+
 			this.state = "connected";
 		} catch (error) {
 			this.state = "error";
+			this.collation = undefined;
+			// Open connections would keep the process alive
+			await this.pool?.end().catch(() => undefined);
+			this.pool = undefined;
 			const message = error instanceof Error ? error.message : String(error);
 			throwConnectionError({
 				adapter: "mysql",
@@ -182,6 +215,38 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 				cause: error instanceof Error ? error : undefined,
 			});
 		}
+	}
+
+	/** Collation for new tables */
+	private getCollation(): Promise<string> {
+		this.collation ??= resolveCollation(
+			this.pool!,
+			this.config.collation,
+		).catch((error: unknown) => {
+			this.collation = undefined;
+			throw error;
+		});
+		return this.collation;
+	}
+
+	/**
+	 * Collation a foreign key column needs: the one of the column it refers to,
+	 * which may be in a table from before. Undefined for numbers, and for
+	 * tables that do not exist yet.
+	 */
+	private async getReferenceCollation(
+		field: FieldDefinition,
+		runner: Pool | PoolConnection,
+	): Promise<string | undefined> {
+		const references = getFieldReference(field);
+		return references && field.type === "uuid"
+			? getColumnCollation(
+					runner,
+					this.config.database,
+					references.table,
+					references.column ?? "id",
+				)
+			: undefined;
 	}
 
 	/**
@@ -607,7 +672,11 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 
 			for (const [fieldName, field] of Object.entries(schema.fields)) {
 				if (field.type === "relation") continue;
-				const columnDef = this.buildColumnDefinition(fieldName, field);
+				const columnDef = this.buildColumnDefinition(fieldName, field, {
+					collation: options?.isImport
+						? undefined
+						: await this.getReferenceCollation(field, queryRunner!),
+				});
 				columns.push(columnDef);
 
 				const references = getFieldReference(field);
@@ -627,7 +696,7 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 
 			const allDefs = [...columns, ...tableConstraints];
 			const tableName = escapeIdentifier(schema.tableName!);
-			const sql = `CREATE TABLE ${tableName} (\n  ${allDefs.join(",\n  ")}\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`;
+			const sql = `CREATE TABLE ${tableName} (\n  ${allDefs.join(",\n  ")}\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=${await this.getCollation()}`;
 
 			await client.execute(sql);
 
@@ -829,6 +898,12 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 						const columnDef = this.buildColumnDefinition(
 							op.column,
 							op.definition,
+							{
+								collation: await this.getReferenceCollation(
+									op.definition,
+									queryRunner!,
+								),
+							},
 						);
 						statements.push(
 							`ALTER TABLE ${escapedTable} ADD COLUMN ${columnDef}`,
@@ -869,13 +944,30 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 						// UNIQUE is excluded: an inline UNIQUE in MODIFY would add a
 						// brand-new index every time. Dropped before MODIFY and added
 						// after it, because TEXT cannot be indexed.
+						const references = getFieldReference(op.newDefinition);
+						const stored = await this.readSchemaMeta(tableName, queryRunner!);
 						const columnDef = this.buildColumnDefinition(
 							op.column,
 							op.newDefinition,
-							{ includeUnique: false },
+							{
+								includeUnique: false,
+								// MODIFY would also reset the collation to the one of the
+								// table. JSON has one on MariaDB, which text must not keep.
+								collation:
+									(await this.getReferenceCollation(
+										op.newDefinition,
+										queryRunner!,
+									)) ??
+									(hasTextRules(stored.fields[op.column])
+										? await getColumnCollation(
+												queryRunner!,
+												this.config.database,
+												tableName,
+												op.column,
+											)
+										: undefined),
+							},
 						);
-						const references = getFieldReference(op.newDefinition);
-						const stored = await this.readSchemaMeta(tableName, queryRunner!);
 						const referencesChanged = !isSameReference(
 							getFieldReference(stored.fields[op.column]),
 							references,
@@ -932,6 +1024,12 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 					case "setForeignKey": {
 						await this.dropForeignKeys(tableName, op.column, queryRunner!);
 						statements.push(
+							...(await this.buildMatchReference(
+								tableName,
+								op.column,
+								op.references,
+								queryRunner!,
+							)),
 							`ALTER TABLE ${escapedTable} ADD ${buildForeignKeyClause(op.column, op.references)}`,
 						);
 						break;
@@ -954,11 +1052,17 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 						// table in a subquery, which self-relations need
 						const col = escapeIdentifier(op.column);
 						const refCol = escapeIdentifier(op.references.column ?? "id");
+						const value = await buildComparableColumn(
+							queryRunner!,
+							this.config.database,
+							`t.${col}`,
+							op.references,
+						);
 						const onlyFilled = op.includeEmpty
 							? ""
 							: ` AND t.${col} IS NOT NULL`;
 						await client.execute(
-							`UPDATE ${escapedTable} t LEFT JOIN ${escapeIdentifier(op.references.table)} r ON r.${refCol} = t.${col} SET t.${col} = ? WHERE r.${refCol} IS NULL${onlyFilled}`,
+							`UPDATE ${escapedTable} t LEFT JOIN ${escapeIdentifier(op.references.table)} r ON r.${refCol} = ${value} SET t.${col} = ? WHERE r.${refCol} IS NULL${onlyFilled}`,
 							[op.value],
 						);
 						break;
@@ -988,6 +1092,40 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 				cause: error instanceof Error ? error : undefined,
 			});
 		}
+	}
+
+	/**
+	 * Both sides of a foreign key need the same collation, and the new target
+	 * may be a table from another version.
+	 */
+	private async buildMatchReference(
+		tableName: string,
+		column: string,
+		references: ForeignKeyReference,
+		runner: Pool | PoolConnection,
+	): Promise<readonly string[]> {
+		const { database } = this.config;
+		const collation = await getColumnCollation(
+			runner,
+			database,
+			references.table,
+			references.column ?? "id",
+		);
+		const current = await getColumnCollation(
+			runner,
+			database,
+			tableName,
+			column,
+		);
+		if (!collation || !current || collation === current) return [];
+		const changes = await buildRecollate(
+			runner,
+			database,
+			tableName,
+			[column],
+			collation,
+		);
+		return [`ALTER TABLE ${escapeIdentifier(tableName)} ${changes.join(", ")}`];
 	}
 
 	/**
@@ -1099,7 +1237,13 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 		if (!this.pool) {
 			throwNotConnected({ adapter: "mysql" });
 		}
-		return findRows(this.pool!, tableName, filter, sampleSize);
+		return findRows(
+			this.pool!,
+			this.config.database,
+			tableName,
+			filter,
+			sampleSize,
+		);
 	}
 
 	/**
@@ -1638,7 +1782,7 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 	private buildColumnDefinition(
 		fieldName: string,
 		field: FieldDefinition,
-		options?: { includeUnique?: boolean },
+		options?: { includeUnique?: boolean; collation?: string | undefined },
 	): string {
 		const columnName = escapeIdentifier(fieldName);
 
@@ -1692,7 +1836,12 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 		const unique =
 			(options?.includeUnique ?? true) && hasUnique ? " UNIQUE" : "";
 
-		return `${columnName} ${mysqlType}${nullable}${defaultValue}${unique}`;
+		const collation =
+			options?.collation && /CHAR|TEXT/.test(mysqlType)
+				? ` ${buildCollationClause(options.collation)}`
+				: "";
+
+		return `${columnName} ${mysqlType}${collation}${nullable}${defaultValue}${unique}`;
 	}
 
 	/**

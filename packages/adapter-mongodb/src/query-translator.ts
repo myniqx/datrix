@@ -103,6 +103,7 @@ export class MongoDBQueryTranslator {
 		}
 		const order = buildSort(
 			query.orderBy as readonly OrderByItem<DatrixEntry>[] | undefined,
+			this.getSchema(query.table),
 		);
 
 		const grouping = this.translateGrouping(query);
@@ -950,7 +951,7 @@ export class MongoDBQueryTranslator {
 	/**
 	 * Get schema by table name (returns undefined if not found)
 	 */
-	private getSchema(tableName: string): SchemaDefinition | undefined {
+	getSchema(tableName: string): SchemaDefinition | undefined {
 		const modelName = this.schemaRegistry.findModelByTableName(tableName);
 		if (!modelName) return undefined;
 		return this.schemaRegistry.get(modelName);

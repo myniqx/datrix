@@ -28,6 +28,7 @@ const adapter = createMongoDBAdapter({
   authSource: "admin",
   tls: false,
   tlsCAFile: "/path/to/ca.pem",
+  collation: { locale: "tr" }, // order of text, for new collections
 });
 ```
 
