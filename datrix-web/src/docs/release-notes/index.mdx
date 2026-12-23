@@ -52,6 +52,7 @@ With `hasMany` and `manyToMany`, `{ $not: { tags: { name: "x" } } }` found recor
 ### Fixed
 
 - **The CLI did not start in a clean install** unless another package brought `jiti`, which loads `datrix.config.ts`. It is a dependency of `@datrix/cli` now.
+- `@datrix/adapter-postgres`, `@datrix/adapter-mongodb` and `@datrix/api-upload` were published without type declarations.
 - **`unique: true` was not enforced** on MongoDB, and on MySQL / MariaDB not when it was added to an existing field. On PostgreSQL, removing it failed after a rename.
 - **Unique `indexes` on MongoDB** allowed only one document without a value, and for several fields only one per combination of the others. Such documents are no longer compared, as in SQL. `doctor --fix` replaces existing indexes.
 - **Renaming a model** left the foreign key in its junction tables with the old name (`customerId` instead of `clientId`). The next `migrate` failed on SQL databases, and dropping the column would have lost all links. Everything named after the model now follows in the same migration. **Projects left halfway are completed by the next `migrate`**, without a question and with their links. Renaming both models of a `manyToMany` relation, or one that is related to itself, no longer deletes the links.

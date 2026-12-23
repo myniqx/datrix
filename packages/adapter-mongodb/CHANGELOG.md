@@ -4,6 +4,7 @@
 
 ### Patch Changes
 
+- **Fixed:** the package had no type declarations although its `package.json` pointed to them.
 - **Breaking:** `$startsWith` and `$endsWith` are case-sensitive, like on the other databases. Use the new `$istartsWith` and `$iendsWith` to ignore case.
 - **Fixed:** `unique: true` was not enforced. Every unique field now gets a unique index, which any number of documents without a value fit into. Run `datrix doctor --fix` for existing collections.
 - **Fixed:** a unique entry in `indexes` allowed only one document without a value. As in SQL, documents without a value in one of the fields are no longer compared. Run `datrix doctor --fix` for existing collections. Indexes on required fields only do not change.

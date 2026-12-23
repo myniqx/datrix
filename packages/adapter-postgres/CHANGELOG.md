@@ -4,6 +4,7 @@
 
 ### Patch Changes
 
+- **Fixed:** the package had no type declarations although its `package.json` pointed to them.
 - **Breaking:** `$startsWith` and `$endsWith` are case-sensitive, like on the other databases. Use the new `$istartsWith` and `$iendsWith` to ignore case.
 - **Breaking:** `$not` around a filter on a relation also finds records without a related one; see `@datrix/adapter-postgres-core`.
 - **Fixed:** the process ended when the server closed an idle connection, e.g. because it was restarted.
