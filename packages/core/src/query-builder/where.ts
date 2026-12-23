@@ -645,6 +645,12 @@ function normalizeWhereClause<T extends DatrixEntry>(
 	registry: ISchemaRegistry,
 ): WhereClause<T> {
 	const normalized: Record<string, unknown> = {};
+	/** `{ team: 5, teamId: { $ne: 3 } }` sets the same column twice */
+	const sameColumn: Record<string, unknown>[] = [];
+	const setForeignKey = (foreignKey: string, condition: unknown): void => {
+		if (foreignKey in where) sameColumn.push({ [foreignKey]: condition });
+		else normalized[foreignKey] = condition;
+	};
 
 	for (const [key, value] of Object.entries(where)) {
 		// Handle logical operators recursively
@@ -710,7 +716,7 @@ function normalizeWhereClause<T extends DatrixEntry>(
 							type: "number",
 						};
 					const coercedValue = coerceValue(value, fkDef, key);
-					normalized[foreignKey] = { $eq: coercedValue };
+					setForeignKey(foreignKey, { $eq: coercedValue });
 					continue;
 				}
 
@@ -718,7 +724,7 @@ function normalizeWhereClause<T extends DatrixEntry>(
 				// { category: { id: null } } → { categoryId: { $null: … } }
 				const isNull = relationNullCheck(value, key);
 				if (isNull !== undefined) {
-					normalized[foreignKey] = { $null: isNull };
+					setForeignKey(foreignKey, { $null: isNull });
 					continue;
 				}
 			}
@@ -772,6 +778,13 @@ function normalizeWhereClause<T extends DatrixEntry>(
 
 		// Simple equality - coerce based on field type
 		normalized[key] = coerceValue(value, fieldDef, key);
+	}
+
+	if (sameColumn.length > 0) {
+		normalized["$and"] = [
+			...((normalized["$and"] as unknown[] | undefined) ?? []),
+			...sameColumn,
+		];
 	}
 
 	return normalized as WhereClause<T>;

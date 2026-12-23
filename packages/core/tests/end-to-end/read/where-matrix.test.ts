@@ -508,6 +508,30 @@ const RELATIONS: readonly WhereCase[] = [
 		(ids) => ({ team: { $not: { id: ids["red"] } } }),
 		["two"],
 	],
+	[
+		"belongsTo, id and foreign key",
+		(ids) => ({ team: ids["red"], teamId: { $ne: ids["blue"] } }),
+		["empty", "one"],
+	],
+	[
+		"belongsTo, foreign key and another id",
+		(ids) => ({ teamId: { $ne: ids["red"] }, team: ids["red"] }),
+		[],
+	],
+	[
+		"belongsTo, id, foreign key and $and",
+		(ids) => ({
+			$and: [{ name: { $ne: "one" } }],
+			team: ids["red"],
+			teamId: ids["red"],
+		}),
+		["empty"],
+	],
+	[
+		"belongsTo, null check and foreign key",
+		(ids) => ({ teamId: { $ne: ids["red"] }, team: { $notNull: true } }),
+		["two"],
+	],
 	["belongsTo, name $ne", () => ({ team: { name: { $ne: "red" } } }), ["two"]],
 	[
 		"hasOne, id $ne",
