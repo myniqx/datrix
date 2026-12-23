@@ -8,6 +8,7 @@
 export {
 	getAdapter,
 	getMissingId,
+	getRunId,
 	getTestEnv,
 	getTestIdType,
 	type AdapterType,

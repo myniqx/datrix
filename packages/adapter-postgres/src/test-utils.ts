@@ -15,10 +15,10 @@ export interface TestDatabaseConfig {
 }
 
 /**
- * Create a test database (drops existing one first)
+ * Create a test database, or empty it if it exists
  *
- * Connects to 'postgres' admin database, drops the target DB if exists,
- * then creates a fresh one.
+ * An existing database is not dropped: tests may still have a pool open on
+ * it, whose connections the server would have to cut off.
  *
  * @param dbName - Database name to create
  * @param config - Connection config (defaults to localhost/postgres)
@@ -36,37 +36,49 @@ export async function createTestDatabase(
 	dbName: string,
 	config: TestDatabaseConfig = {},
 ): Promise<void> {
-	const client = new Client({
+	const connection = {
 		host: config.host ?? "localhost",
 		port: config.port ?? 5432,
 		user: config.user ?? "postgres",
 		password: config.password ?? "postgres",
-		database: "postgres",
-	});
+	};
 
 	try {
-		await client.connect();
+		const exists = await withClient("postgres", async (client) => {
+			const { rowCount } = await client.query(
+				"SELECT 1 FROM pg_database WHERE datname = $1",
+				[dbName],
+			);
+			if (rowCount) return true;
+			await client.query(
+				`CREATE DATABASE "${dbName}" LC_COLLATE = 'C' LC_CTYPE = 'C' TEMPLATE = template0`,
+			);
+			return false;
+		});
 
-		// Terminate existing connections to the database
-		await client.query(
-			`
-			SELECT pg_terminate_backend(pg_stat_activity.pid)
-			FROM pg_stat_activity
-			WHERE pg_stat_activity.datname = $1
-			AND pid <> pg_backend_pid()
-		`,
-			[dbName],
-		);
-
-		// Drop and create
-		await client.query(`DROP DATABASE IF EXISTS "${dbName}"`);
-		await client.query(
-			`CREATE DATABASE "${dbName}" LC_COLLATE = 'C' LC_CTYPE = 'C' TEMPLATE = template0`,
-		);
+		if (exists) {
+			await withClient(dbName, async (client) => {
+				// Fail instead of waiting for a transaction a test left open
+				await client.query("SET lock_timeout = '10s'");
+				await client.query("DROP SCHEMA public CASCADE");
+				await client.query("CREATE SCHEMA public");
+			});
+		}
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
 		throw new Error(`Failed to create test database: ${message}`);
-	} finally {
-		await client.end();
+	}
+
+	async function withClient<T>(
+		database: string,
+		run: (client: Client) => Promise<T>,
+	): Promise<T> {
+		const client = new Client({ ...connection, database });
+		try {
+			await client.connect();
+			return await run(client);
+		} finally {
+			await client.end();
+		}
 	}
 }

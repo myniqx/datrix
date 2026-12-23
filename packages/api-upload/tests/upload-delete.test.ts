@@ -15,6 +15,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { expectApiSingle, expectApiError } from "../../core/tests/test/helpers";
 import type { MediaEntry, MediaVariant } from "@datrix/core";
+import { getRunId } from "../../api/tests/data/adapter";
 import { createUploadTestConfig, type TestResolutions } from "./data/config";
 import {
 	createCheckerboardPng,
@@ -31,7 +32,7 @@ describe("Upload Delete Tests", () => {
 		"packages",
 		"api-upload",
 		"tests",
-		".tmp-upload-delete",
+		`.tmp-upload-delete-${getRunId()}`,
 	);
 
 	async function handleRequest(request: Request): Promise<Response> {

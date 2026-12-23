@@ -23,6 +23,7 @@ import { Datrix } from "@datrix/core";
 import fs from "node:fs/promises";
 import fsSync from "node:fs";
 import http from "node:http";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { exportCommand } from "../src/commands/export";
 import { importCommand } from "../src/commands/import";
@@ -36,7 +37,7 @@ import AdmZip from "adm-zip";
 import { ApiPlugin } from "@datrix/api";
 import { Upload, LocalStorageProvider } from "@datrix/api-upload";
 import { JsonAdapter } from "../../adapter-json/src/index";
-import { getTestIdType } from "../../api/tests/data/adapter";
+import { getRunId, getTestIdType } from "../../api/tests/data/adapter";
 import type { DatrixConfig } from "@datrix/core";
 import { defineConfig } from "@datrix/core";
 import { IApiPlugin } from "@datrix/core";
@@ -50,11 +51,8 @@ const TEST_ROOT = path.join(
 	"packages",
 	"cli",
 	"tests",
-	".tmp-cli-files-test",
+	`.tmp-cli-files-test-${getRunId()}`,
 );
-
-const HTTP_PORT = 19876;
-const BASE_URL = `http://localhost:${HTTP_PORT}/uploads`;
 
 const EXPORT_STATUSES = ["pending", "done", "missing", "restricted"] as const;
 const IMPORT_STATUSES = ["pending", "done", "skipped"] as const;
@@ -98,7 +96,8 @@ function startFileServer(uploadDir: string): Promise<http.Server> {
 			}
 		});
 
-		server.listen(HTTP_PORT, "localhost", () => resolve(server));
+		// Any free port, so that parallel runs do not collide
+		server.listen(0, "localhost", () => resolve(server));
 		server.on("error", reject);
 	});
 }
@@ -110,7 +109,10 @@ async function stopServer(server: http.Server): Promise<void> {
 /**
  * Build a Datrix instance with ApiPlugin + Upload configured.
  */
-async function createDatrixWithUpload(tmpDir: string): Promise<Datrix> {
+async function createDatrixWithUpload(
+	tmpDir: string,
+	port: number,
+): Promise<Datrix> {
 	const uploadDir = path.join(tmpDir, "uploads");
 	const dbDir = path.join(tmpDir, "db");
 
@@ -119,7 +121,7 @@ async function createDatrixWithUpload(tmpDir: string): Promise<Datrix> {
 
 	const provider = new LocalStorageProvider({
 		basePath: uploadDir,
-		baseUrl: BASE_URL,
+		baseUrl: `http://localhost:${port}/uploads`,
 		ensureDirectory: true,
 	});
 
@@ -215,8 +217,11 @@ beforeEach(async () => {
 	uploadDir = path.join(tmpDir, "uploads");
 	await fs.rm(tmpDir, { recursive: true, force: true });
 
-	datrix = await createDatrixWithUpload(tmpDir);
 	server = await startFileServer(uploadDir);
+	datrix = await createDatrixWithUpload(
+		tmpDir,
+		(server.address() as AddressInfo).port,
+	);
 });
 
 afterEach(async () => {

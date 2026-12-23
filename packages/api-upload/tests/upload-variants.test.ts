@@ -14,6 +14,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { expectApiSingle } from "../../core/tests/test/helpers";
 import type { MediaEntry, MediaVariant } from "@datrix/core";
+import { getRunId } from "../../api/tests/data/adapter";
 import { createUploadTestConfig, type TestResolutions } from "./data/config";
 import {
 	createCheckerboardPng,
@@ -28,7 +29,7 @@ describe("Upload Variants Tests", () => {
 		"packages",
 		"api-upload",
 		"tests",
-		".tmp-upload-variants",
+		`.tmp-upload-variants-${getRunId()}`,
 	);
 
 	async function handleRequest(request: Request): Promise<Response> {

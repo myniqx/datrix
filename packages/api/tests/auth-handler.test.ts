@@ -11,6 +11,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { Datrix } from "@datrix/core";
 import { createTestConfigWithAuth } from "./data/config-auth";
+import { getRunId } from "./data/adapter";
 import { createRequest } from "./data/helper";
 import { expectApiSingle, expectApiError } from "../../core/tests/test/helpers";
 import fs from "node:fs/promises";
@@ -35,7 +36,7 @@ describe("Auth Handler Tests", () => {
 		"packages",
 		"api",
 		"tests",
-		".tmp-auth-handler",
+		`.tmp-auth-handler-${getRunId()}`,
 	);
 
 	/**
