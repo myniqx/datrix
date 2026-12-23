@@ -8,6 +8,15 @@ order: 7
 
 All `@datrix/*` packages are released together and, since 0.3.0, share one version number. Install matching versions; each package requires `@datrix/core` of the same minor version or newer.
 
+## 0.3.3
+
+_2026-12-23_
+
+Security release of `@datrix/api`. The other packages stay at 0.3.2. **Update as soon as possible if you use `@datrix/api`**, in particular with `auth`.
+
+- **No CRUD routes for the authentication schema.** `/api/authentications` answers 404. Accounts are managed by the [auth endpoints](/docs/api/auth#endpoints); to change a role, use `datrix.update("authentication", ...)` in your own code. If your API was public with `auth` enabled, consider asking your users to choose a new password.
+- **Relation names in `populate` query parameters are validated** before they are used; invalid ones answer 400.
+
 ## 0.3.2
 
 _2026-12-22_

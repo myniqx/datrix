@@ -146,6 +146,18 @@ interface RelationParams {
 }
 
 /**
+ * Names are used as object keys while parsing, so they are checked before.
+ */
+function assertRelationName(relation: string): void {
+	const validation = validateFieldName(relation);
+	if (!validation.valid) {
+		populateError.invalidRelation(relation, [relation], {
+			fieldValidationReason: validation.reason,
+		});
+	}
+}
+
+/**
  * Extract populate parameters grouped by relation
  */
 function extractPopulateParams(
@@ -169,6 +181,11 @@ function extractPopulateParams(
 
 		if (!relation) {
 			continue;
+		}
+
+		// populate[0]=author is read by parsePopulate
+		if (!/^\d+$/.test(relation)) {
+			assertRelationName(relation);
 		}
 
 		// Initialize relation if not exists
@@ -285,7 +302,10 @@ function parseRelationPath(
 				for (const rel of relations) {
 					if (rel === "*") {
 						relationData["isWildcard"] = true;
-					} else if (populateObj[rel] === undefined) {
+						continue;
+					}
+					assertRelationName(rel);
+					if (populateObj[rel] === undefined) {
 						populateObj[rel] = { isWildcard: true };
 					}
 				}
@@ -298,6 +318,7 @@ function parseRelationPath(
 				const nestedRest = nestedMatch[2];
 
 				if (nestedRelation) {
+					assertRelationName(nestedRelation);
 					if (populateObj[nestedRelation] === undefined) {
 						populateObj[nestedRelation] = {};
 					}

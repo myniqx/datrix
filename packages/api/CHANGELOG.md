@@ -1,5 +1,12 @@
 # @datrix/api
 
+## 0.3.3
+
+### Patch Changes
+
+- **Security:** the authentication schema has no CRUD routes anymore; `/api/authentications` answers 404. Accounts are managed by the auth endpoints. To change a role, use `datrix.update("authentication", ...)` in your own code.
+- **Security:** relation names in `populate` query parameters are validated before they are used; invalid ones answer 400.
+
 ## 0.3.2
 
 ### Patch Changes

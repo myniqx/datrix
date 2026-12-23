@@ -106,6 +106,8 @@ export class ApiPlugin<TRole extends string = string>
 			...(this.apiConfig.excludeSchemas ?? []),
 			"_datrix",
 			"_datrix_migrations",
+			// Managed by the auth endpoints only: it holds password hashes and roles
+			...(this.authConfig ? [this.authSchemaName] : []),
 		];
 	}
 
