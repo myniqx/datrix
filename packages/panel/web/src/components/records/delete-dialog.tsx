@@ -14,10 +14,10 @@ import {
 	effectCountQuery,
 } from "../../lib/delete";
 import { formatCount } from "../../lib/format";
-import { toFormErrors } from "../../lib/form-errors";
 import { infoQuery } from "../../lib/queries";
 import { refreshRecords } from "../../lib/records";
 import { recordId, recordLabel, type Row } from "../../lib/schema";
+import { explainWriteError } from "../../lib/structure";
 import { fileName } from "../fields/parts";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import {
@@ -104,7 +104,8 @@ function DeleteQuestion({
 				} as WhereClause);
 			}
 		} catch (reason) {
-			setError(toFormErrors(reason, schema, []).form.join("\n"));
+			const { form } = await explainWriteError(client, reason, schema, []);
+			setError(form.join("\n"));
 			setDeleting(false);
 			return;
 		}

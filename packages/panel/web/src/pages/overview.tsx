@@ -1,8 +1,9 @@
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Table2 } from "lucide-react";
+import { Table2, TriangleAlert } from "lucide-react";
 import type { PanelSchema } from "../../../src/shared/protocol";
 import { PageHeader } from "../components/page-header";
+import { Alert, AlertDescription, AlertTitle } from "../components/ui/alert";
 import {
 	Card,
 	CardContent,
@@ -20,6 +21,7 @@ import {
 	TableRow,
 } from "../components/ui/table";
 import { groupSchemas, infoQuery, schemasQuery } from "../lib/queries";
+import { statusQuery } from "../lib/structure";
 
 function SchemaTable({ schemas }: { schemas: readonly PanelSchema[] }) {
 	return (
@@ -59,6 +61,7 @@ function SchemaTable({ schemas }: { schemas: readonly PanelSchema[] }) {
 export function OverviewPage() {
 	const { data: info } = useSuspenseQuery(infoQuery);
 	const { data: schemas } = useSuspenseQuery(schemasQuery);
+	const status = useQuery(statusQuery);
 	const groups = groupSchemas(schemas);
 	const connection = [
 		["Adapter", info.adapter],
@@ -70,6 +73,18 @@ export function OverviewPage() {
 		<>
 			<PageHeader title="Overview" />
 			<div className="grid gap-6">
+				{status.data?.pending && (
+					<Alert variant="warning">
+						<TriangleAlert />
+						<AlertTitle>The database does not match the config</AlertTitle>
+						<AlertDescription>
+							There are changes to apply.{" "}
+							<Link to="/migrate" className="font-medium underline">
+								Open Migrate
+							</Link>
+						</AlertDescription>
+					</Alert>
+				)}
 				<Card>
 					<CardHeader>
 						<CardTitle>Connection</CardTitle>

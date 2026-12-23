@@ -10,6 +10,7 @@ import { truncate } from "../../lib/format";
 import { detailField, PICKER_SIZE, pickerQuery } from "../../lib/picker";
 import { recordLabel, type Row } from "../../lib/schema";
 import { fileName, Thumbnail } from "../fields/parts";
+import { DataErrorText } from "../mismatch";
 import { Input } from "../ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Spinner } from "../ui/spinner";
@@ -154,13 +155,13 @@ function PickerList({
 				role="status"
 				className="px-3 pb-2 text-muted-foreground text-xs empty:hidden"
 			>
-				{query.isError
-					? query.error.message
-					: query.isSuccess && rows.length === 0
-						? "No records found"
-						: (query.data?.length ?? 0) > PICKER_SIZE
-							? "There are more records, search to find them"
-							: null}
+				{query.isError ? (
+					<DataErrorText error={query.error} />
+				) : query.isSuccess && rows.length === 0 ? (
+					"No records found"
+				) : (query.data?.length ?? 0) > PICKER_SIZE ? (
+					"There are more records, search to find them"
+				) : null}
 			</div>
 			{note && (
 				<p className="border-t px-3 py-2 text-muted-foreground text-xs">

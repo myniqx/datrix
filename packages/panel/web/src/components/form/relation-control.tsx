@@ -14,6 +14,7 @@ import { formatCount } from "../../lib/format";
 import { type Draft, NULL } from "../../lib/form";
 import { relatedQuery } from "../../lib/records";
 import { type RecordId, recordId, type Row } from "../../lib/schema";
+import { DataErrorText } from "../mismatch";
 import { PageButton } from "../records/pagination";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
@@ -167,7 +168,7 @@ function ExistingLinks({
 	if (query.isError) {
 		return (
 			<p role="alert" className="px-3 py-2.5 text-destructive text-sm">
-				{query.error.message}
+				<DataErrorText error={query.error} />
 			</p>
 		);
 	}

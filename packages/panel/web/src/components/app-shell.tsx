@@ -1,9 +1,12 @@
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
 	ChevronRight,
+	DatabaseZap,
 	LayoutDashboard,
 	type LucideIcon,
 	Menu,
+	Stethoscope,
 	Table2,
 } from "lucide-react";
 import * as React from "react";
@@ -11,9 +14,11 @@ import type { PanelInfo, PanelSchema } from "../../../src/shared/protocol";
 import { cn } from "../lib/cn";
 import { groupSchemas } from "../lib/queries";
 import { readStorage, writeStorage } from "../lib/storage";
+import { statusQuery } from "../lib/structure";
 import { ConnectionBadge } from "./connection-badge";
 import { HeaderSlotProvider } from "./page-header";
 import { ThemeMenu } from "./theme-menu";
+import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Sheet, SheetContent, SheetTitle } from "./ui/sheet";
 
@@ -80,6 +85,21 @@ function NavContent({
 	);
 }
 
+/** The status arrives later, nothing waits for it */
+function MigrateLink({ onNavigate }: { onNavigate: (() => void) | undefined }) {
+	const { data } = useQuery(statusQuery);
+	return (
+		<Link to="/migrate" onClick={onNavigate} className={linkClass}>
+			<NavContent icon={DatabaseZap} label="Migrate" />
+			{data?.pending && (
+				<Badge variant="warning" dot className="ml-auto" data-testid="pending">
+					Pending
+				</Badge>
+			)}
+		</Link>
+	);
+}
+
 function SchemaLinks({
 	schemas,
 	onNavigate,
@@ -126,6 +146,10 @@ function SidebarBody({
 				<div className="grid gap-0.5">
 					<Link to="/" onClick={onNavigate} className={linkClass}>
 						<NavContent icon={LayoutDashboard} label="Overview" />
+					</Link>
+					<MigrateLink onNavigate={onNavigate} />
+					<Link to="/doctor" onClick={onNavigate} className={linkClass}>
+						<NavContent icon={Stethoscope} label="Doctor" />
 					</Link>
 				</div>
 				{groups.user.length > 0 && (

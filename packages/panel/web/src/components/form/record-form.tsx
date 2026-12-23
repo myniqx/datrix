@@ -14,13 +14,10 @@ import {
 	formFields,
 	initialDrafts,
 } from "../../lib/form";
-import {
-	type FormErrors,
-	NO_ERRORS,
-	toFormErrors,
-} from "../../lib/form-errors";
+import { type FormErrors, NO_ERRORS } from "../../lib/form-errors";
 import { refreshRecords } from "../../lib/records";
 import { type RecordId, recordId, type Row } from "../../lib/schema";
+import { explainWriteError } from "../../lib/structure";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import {
 	AlertDialog,
@@ -183,7 +180,7 @@ export function RecordForm({
 			await refreshRecords(client);
 			onSaved(id ?? recordId(record));
 		} catch (error) {
-			fail(toFormErrors(error, schema, fields));
+			fail(await explainWriteError(client, error, schema, fields));
 		}
 	};
 

@@ -16,11 +16,11 @@ import {
 import * as React from "react";
 import type { PanelSchema } from "../../../src/shared/protocol";
 import { DeleteDialog } from "../components/records/delete-dialog";
-import { ErrorState } from "../components/error-state";
 import { ColumnMenu } from "../components/records/column-menu";
 import { FilterBar } from "../components/records/filter-bar";
 import { Pagination, type Total } from "../components/records/pagination";
 import { RecordTable } from "../components/records/record-table";
+import { DataError, PendingNotice } from "../components/mismatch";
 import { SchemaHeader } from "../components/schema-header";
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
@@ -178,7 +178,7 @@ function Records({
 	let content: React.ReactNode;
 	if (list.isError) {
 		content = (
-			<ErrorState error={list.error} onRetry={() => void list.refetch()} />
+			<DataError error={list.error} onRetry={() => void list.refetch()} />
 		);
 	} else if (rows?.length === 0) {
 		content =
@@ -285,6 +285,7 @@ function Records({
 				onOpenChange={setDeleting}
 				onDeleted={() => setSelection(new Set())}
 			/>
+			{!list.isError && <PendingNotice schema={schema} />}
 			{view.ignoredFilters > 0 && (
 				<Alert variant="warning">
 					<TriangleAlert />

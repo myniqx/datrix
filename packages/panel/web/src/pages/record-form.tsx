@@ -1,8 +1,8 @@
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { PanelSchema } from "../../../src/shared/protocol";
-import { ErrorState } from "../components/error-state";
 import { RecordForm } from "../components/form/record-form";
+import { DataError, RequireStructure } from "../components/mismatch";
 import { PageHeader } from "../components/page-header";
 import { Button } from "../components/ui/button";
 import { Skeleton } from "../components/ui/skeleton";
@@ -48,22 +48,24 @@ export function NewRecordPage({ model }: { model: string }) {
 	return (
 		<>
 			<PageHeader title="New record" description={schema.name} />
-			<RecordForm
-				schema={schema}
-				schemas={schemas}
-				onSaved={openRecord}
-				cancel={
-					<Button variant="outline" size="sm" asChild>
-						<Link
-							to="/data/$model"
-							params={{ model }}
-							search={lastSearch(model)}
-						>
-							Cancel
-						</Link>
-					</Button>
-				}
-			/>
+			<RequireStructure schema={schema}>
+				<RecordForm
+					schema={schema}
+					schemas={schemas}
+					onSaved={openRecord}
+					cancel={
+						<Button variant="outline" size="sm" asChild>
+							<Link
+								to="/data/$model"
+								params={{ model }}
+								search={lastSearch(model)}
+							>
+								Cancel
+							</Link>
+						</Button>
+					}
+				/>
+			</RequireStructure>
 		</>
 	);
 }
@@ -85,7 +87,7 @@ function EditRecord({
 	const openRecord = useOpenRecord(schema.name);
 	if (query.isError) {
 		return (
-			<ErrorState error={query.error} onRetry={() => void query.refetch()} />
+			<DataError error={query.error} onRetry={() => void query.refetch()} />
 		);
 	}
 	const row = query.isFetchedAfterMount ? query.data : undefined;

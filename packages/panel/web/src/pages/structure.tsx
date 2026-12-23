@@ -1,6 +1,7 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { PanelField, PanelSchema } from "../../../src/shared/protocol";
+import { PendingNotice } from "../components/mismatch";
 import { SchemaHeader } from "../components/schema-header";
 import { Badge } from "../components/ui/badge";
 import { Card } from "../components/ui/card";
@@ -78,7 +79,10 @@ export function StructurePage({ model }: { model: string }) {
 	return (
 		<>
 			<SchemaHeader schema={schema} />
-			<FieldTable schema={schema} />
+			<div className="grid grid-cols-[minmax(0,1fr)] gap-4">
+				<PendingNotice schema={schema} />
+				<FieldTable schema={schema} />
+			</div>
 		</>
 	);
 }

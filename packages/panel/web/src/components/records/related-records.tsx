@@ -7,7 +7,7 @@ import { formatCount } from "../../lib/format";
 import { relatedQuery } from "../../lib/records";
 import type { RecordId } from "../../lib/schema";
 import { defaultColumns } from "../../lib/view";
-import { ErrorState } from "../error-state";
+import { DataError } from "../mismatch";
 import { FileLink, MaskedValue } from "../fields/parts";
 import { Card, CardDescription, CardHeader, CardTitle } from "../ui/card";
 import { Skeleton } from "../ui/skeleton";
@@ -52,7 +52,7 @@ export function RelatedRecords({
 	let content: React.ReactNode;
 	if (query.isError) {
 		content = (
-			<ErrorState error={query.error} onRetry={() => void query.refetch()} />
+			<DataError error={query.error} onRetry={() => void query.refetch()} />
 		);
 	} else if (field.sensitive) {
 		content = (

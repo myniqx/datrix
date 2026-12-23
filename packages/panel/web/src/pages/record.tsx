@@ -3,9 +3,9 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, Lock, Pencil, Trash2 } from "lucide-react";
 import * as React from "react";
 import type { PanelField, PanelSchema } from "../../../src/shared/protocol";
-import { ErrorState } from "../components/error-state";
 import { FieldValue } from "../components/fields/field-value";
 import { fileUrl, Thumbnail } from "../components/fields/parts";
+import { DataError, PendingNotice } from "../components/mismatch";
 import { PageHeader } from "../components/page-header";
 import { DeleteDialog } from "../components/records/delete-dialog";
 import { RelatedRecords } from "../components/records/related-records";
@@ -178,9 +178,10 @@ function RecordDetail({
 				}
 			/>
 			{query.isError ? (
-				<ErrorState error={query.error} onRetry={() => void query.refetch()} />
+				<DataError error={query.error} onRetry={() => void query.refetch()} />
 			) : (
 				<div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+					<PendingNotice schema={schema} />
 					{schema.media && row && <FilePreview row={row} />}
 					<FieldList
 						fields={fields.filter((field) => !isToMany(field))}

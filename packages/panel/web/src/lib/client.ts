@@ -6,6 +6,7 @@
 import type { IRawCrud } from "@datrix/core";
 import { decode, encode } from "../../../src/shared/codec";
 import {
+	type ActionMethods,
 	DATA_METHODS,
 	type DataMethod,
 	type MetaResults,
@@ -82,4 +83,12 @@ export function callMeta<K extends keyof MetaResults>(
 	method: K,
 ): Promise<MetaResults[K]> {
 	return call(method, []) as Promise<MetaResults[K]>;
+}
+
+/** Methods of the migrate and doctor pages */
+export function callAction<K extends keyof ActionMethods>(
+	method: K,
+	...args: Parameters<ActionMethods[K]>
+): Promise<ReturnType<ActionMethods[K]>> {
+	return call(method, args) as Promise<ReturnType<ActionMethods[K]>>;
 }

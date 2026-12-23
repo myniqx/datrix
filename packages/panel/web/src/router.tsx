@@ -12,6 +12,8 @@ import { ErrorState } from "./components/error-state";
 import { Spinner } from "./components/ui/spinner";
 import { infoQuery, schemasQuery } from "./lib/queries";
 import { parseSearch } from "./lib/view";
+import { DoctorPage } from "./pages/doctor";
+import { MigratePage } from "./pages/migrate";
 import { NotFound } from "./pages/not-found";
 import { OverviewPage } from "./pages/overview";
 import { EditRecordPage, NewRecordPage } from "./pages/record-form";
@@ -59,6 +61,18 @@ const overviewRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/",
 	component: OverviewPage,
+});
+
+const migrateRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/migrate",
+	component: MigratePage,
+});
+
+const doctorRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/doctor",
+	component: DoctorPage,
 });
 
 const recordsRoute = createRoute({
@@ -120,6 +134,8 @@ export function createAppRouter(queryClient: QueryClient) {
 	return createRouter({
 		routeTree: rootRoute.addChildren([
 			overviewRoute,
+			migrateRoute,
+			doctorRoute,
 			recordsRoute,
 			structureRoute,
 			newRecordRoute,
