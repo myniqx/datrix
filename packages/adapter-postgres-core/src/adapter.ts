@@ -1023,6 +1023,9 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 
 		const queryRunner: PgRunner = connection ?? this.config.runner;
 
+		// An empty database: a failed SELECT would abort the transaction of an import
+		if (!(await this.tableExists(DATRIX_META_MODEL, queryRunner))) return [];
+
 		try {
 			const escapedMetaTable =
 				this.getTranslator().escapeIdentifier(DATRIX_META_MODEL);

@@ -11,10 +11,9 @@
  * 5. importCommand --agree — restore from zip
  * 6. Assert all data is identical to original
  *
- * Change these two constants to test cross-adapter scenarios:
+ * Runs on the database under test, and from and to the json adapter: an
+ * archive must give the same data on every database.
  */
-const FROM_ADAPTER: AdapterType = "json";
-const TO_ADAPTER: AdapterType = "json";
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { defineConfig, Datrix } from "@datrix/core";
@@ -25,6 +24,7 @@ import path from "node:path";
 import {
 	getAdapter,
 	getRunId,
+	getTestAdapterType,
 	getTestIdType,
 	type AdapterType,
 } from "../../api/tests/data/adapter";
@@ -203,6 +203,30 @@ async function initDatrix(
 	return getDatrix();
 }
 
+/** Rows by model; relations as the ids they point to */
+async function readAllRows(datrix: Datrix): Promise<Record<string, unknown[]>> {
+	const relations: Record<string, readonly string[]> = {
+		post: ["author", "relatedPost", "tags"],
+		comment: ["post", "author", "parent"],
+	};
+	const result: Record<string, unknown[]> = {};
+	for (const { name } of exportImportSchemas) {
+		const rows = await datrix.findMany(name, {
+			orderBy: { id: "asc" },
+			populate: Object.fromEntries(
+				(relations[name] ?? []).map((relation) => [
+					relation,
+					relation === "tags"
+						? { select: ["id"], orderBy: { id: "asc" } }
+						: { select: ["id"] },
+				]),
+			),
+		});
+		result[name] = rows;
+	}
+	return result;
+}
+
 async function setupTables(datrix: Datrix): Promise<void> {
 	const adapter = datrix.getAdapter();
 	for (const schema of datrix.getSchemas().getAll()) {
@@ -260,7 +284,17 @@ function makeTagRows(count: number) {
 // Test suite
 // ============================================================================
 
-describe(`Export/Import (${FROM_ADAPTER} → ${TO_ADAPTER})`, () => {
+const current = getTestAdapterType();
+const directions: readonly (readonly [from: AdapterType, to: AdapterType])[] =
+	current === "json"
+		? [["json", "json"]]
+		: [
+				[current, current],
+				["json", current],
+				[current, "json"],
+			];
+
+describe.each(directions)("Export/Import (%s → %s)", (from, to) => {
 	let datrix1: Datrix;
 	let datrix2: Datrix;
 	let zipPath: string;
@@ -270,6 +304,8 @@ describe(`Export/Import (${FROM_ADAPTER} → ${TO_ADAPTER})`, () => {
 	let tagIds: number[];
 	let postIds: number[];
 	let expectedCommentCount: number;
+	/** Every row of every model before the export, foreign keys included */
+	let exportedRows: Record<string, unknown[]>;
 
 	// IDs that were deleted before export — must not exist after import
 	let deletedAuthorId: number;
@@ -291,7 +327,7 @@ describe(`Export/Import (${FROM_ADAPTER} → ${TO_ADAPTER})`, () => {
 		zipPath = path.join(TEST_ROOT, "export.zip");
 
 		// ---- Phase 1: Seed data with datrix1 ----
-		datrix1 = await initDatrix(FROM_ADAPTER, "source");
+		datrix1 = await initDatrix(from, "source");
 		await setupTables(datrix1);
 
 		// allFields — 1501 rows, 1 will be deleted before export → net 1500
@@ -413,12 +449,14 @@ describe(`Export/Import (${FROM_ADAPTER} → ${TO_ADAPTER})`, () => {
 		// Snapshot actual comment count after cascaded deletes — used in count assertion
 		expectedCommentCount = (await datrix1.findMany("comment", {})).length;
 
+		exportedRows = await readAllRows(datrix1);
+
 		// ---- Phase 2: Export ----
 		await exportCommand(datrix1.getAdapter(), { output: zipPath });
 		await datrix1.shutdown();
 
 		// ---- Phase 3: Import into datrix2 ----
-		datrix2 = await initDatrix(TO_ADAPTER, "destination");
+		datrix2 = await initDatrix(to, "destination");
 		// importCommand creates tables itself — no setupTables needed
 		await importCommand(datrix2.getAdapter(), zipPath, { agree: true });
 	}, 120_000);
@@ -460,6 +498,17 @@ describe(`Export/Import (${FROM_ADAPTER} → ${TO_ADAPTER})`, () => {
 	// ==========================================================================
 	// Field fidelity — allFields schema
 	// ==========================================================================
+
+	it("gives back every row unchanged", async () => {
+		const imported = await readAllRows(datrix2);
+		for (const { name } of exportImportSchemas) {
+			expect(imported[name], name).toEqual(exportedRows[name]);
+		}
+	});
+
+	it("leaves nothing to migrate", async () => {
+		expect((await datrix2.beginMigrate()).hasChanges()).toBe(false);
+	});
 
 	it("should preserve all field types in allFields schema", async () => {
 		const result = await datrix2.findMany<
