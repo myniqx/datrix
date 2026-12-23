@@ -5,6 +5,8 @@
 ### Patch Changes
 
 - **Breaking:** `$startsWith` and `$endsWith` are case-sensitive on every database. PostgreSQL and MongoDB ignored case. Use the new `$istartsWith` and `$iendsWith` for that.
+- **Breaking:** on SQL databases, `$ne`, `$nin`, `$notContains` and `$not` on a field also find records without a value, as on MongoDB and json. See the release notes.
+- **Breaking:** a null check on only the id of a `hasOne` relation (`{ profile: { id: null } }`) means "without a related record", as on `belongsTo`. It found nothing.
 - **Fixed:** the foreign key column of a relation depended on the order of the schemas. A `hasMany` defined before a required `belongsTo` made the column optional with `onDelete: "setNull"` instead of required with `"cascade"`, and a `hasOne` could lack its unique constraint. Existing projects can get a migration from this.
 - **Fixed:** schemas whose foreign keys form a circle could not be created or dropped on SQL databases, e.g. a schema with both a single and a multiple file field.
 - **Fixed:** renaming a model left the foreign key of its junction tables with the old name, and the next migration failed or offered to drop it. Junction tables, their columns and foreign keys named after a model for `hasMany` / `hasOne` are now renamed with it, and projects left halfway are completed. An `AmbiguousChange` that follows from another one names the tables in `follows` and is answered with it.
@@ -30,7 +32,7 @@
 - Added the field option `sensitive`, which tools that show data use to mask a value. It never causes a migration.
 - Added `ambiguousQuestion`, `conflictQuestion`, `answerAmbiguous`, `answerConflict`, `describeOperation` and `suggestsStructureMismatch` for tools that run migrations.
 - Added the optional `checkLinks` to `IUpload`.
-- Added `buildRelationExists` and `requireRelated` for SQL adapters: the condition of a filter on a relation, and its negation by a foreign key.
+- Added `buildRelationExists` and `buildFieldCondition` for SQL adapters: the condition of a filter on a relation, and of an operator on a column including records without a value.
 - Adapter contract: `migrationLevel` 3. Adapters enforce `unique` in every operation that creates or changes a column, handle `setUnique` and `fillForeignKey`, and implement `findDuplicates` and `findRows` (moved from `inspector.foreignKeys`). `beginMigrate()` and `diagnose()` refuse older adapters; queries still work.
 
 ## 0.3.2

@@ -446,16 +446,25 @@ export class MongoDBQueryTranslator {
 		}
 
 		const filter: Record<string, unknown> = {};
+		/** Next to conditions that are already in `$and` */
+		const addAnd = (conditions: readonly Document[]): void => {
+			const existing = filter["$and"] as readonly Document[] | undefined;
+			if (existing || conditions.length > 0) {
+				filter["$and"] = [...(existing ?? []), ...conditions];
+			}
+		};
 
 		for (const [key, value] of Object.entries(where)) {
 			// Logical operators
 			if (key === "$and") {
-				filter["$and"] = (value as readonly WhereClause<T>[]).map((condition) =>
-					this.translateWhereConditions(
-						condition,
-						depth + 1,
-						currentSchema,
-						rejectNestedRelationFiltersIn,
+				addAnd(
+					(value as readonly WhereClause<T>[]).map((condition) =>
+						this.translateWhereConditions(
+							condition,
+							depth + 1,
+							currentSchema,
+							rejectNestedRelationFiltersIn,
+						),
 					),
 				);
 				continue;
@@ -567,20 +576,16 @@ export class MongoDBQueryTranslator {
 									);
 								filter[relationField.foreignKey] = fieldFilter;
 								// Nothing related is not a related record with another id
-								if ("$ne" in fieldFilter || "$nin" in fieldFilter) {
+								const { $in: list } = fieldFilter;
+								if (
+									"$ne" in fieldFilter ||
+									"$nin" in fieldFilter ||
+									(Array.isArray(list) && list.includes(null))
+								) {
 									extraFilters.push({ $ne: null });
 								}
-								if (extraFilters.length > 0) {
-									const fk = relationField.foreignKey;
-									const andConditions = extraFilters.map((extra) => ({
-										[fk]: extra,
-									}));
-									const existingAnd = filter["$and"] as
-										Record<string, unknown>[] | undefined;
-									filter["$and"] = existingAnd
-										? [...existingAnd, ...andConditions]
-										: andConditions;
-								}
+								const fk = relationField.foreignKey;
+								addAnd(extraFilters.map((extra) => ({ [fk]: extra })));
 							} else {
 								filter[relationField.foreignKey] =
 									idValue === null ? null : idValue;
@@ -628,16 +633,7 @@ export class MongoDBQueryTranslator {
 					key,
 				);
 				filter[key] = fieldFilter;
-				if (extraFilters.length > 0) {
-					const andConditions = extraFilters.map((extra) => ({
-						[key]: extra,
-					}));
-					const existingAnd = filter["$and"] as
-						Record<string, unknown>[] | undefined;
-					filter["$and"] = existingAnd
-						? [...existingAnd, ...andConditions]
-						: andConditions;
-				}
+				addAnd(extraFilters.map((extra) => ({ [key]: extra })));
 			} else {
 				// Simple equality
 				filter[key] =
@@ -655,10 +651,10 @@ export class MongoDBQueryTranslator {
 	/**
 	 * Translate comparison operators for a single field.
 	 *
-	 * Returns the primary field filter plus any "extra" pattern filters that
-	 * could not be merged into the same object (multiple pattern operators
-	 * on one field would otherwise silently overwrite each other's `$regex`
-	 * key). Callers must AND the extras in via `$and` at the field level.
+	 * Returns the primary field filter plus any "extra" filters that could not
+	 * be merged into the same object (multiple pattern operators on one field
+	 * would otherwise silently overwrite each other's `$regex` key, and
+	 * `$notNull` the value of `$ne`). Callers must AND the extras in via `$and` at the field level.
 	 */
 	private translateComparisonOperators(
 		ops: ComparisonOperators,
@@ -675,11 +671,10 @@ export class MongoDBQueryTranslator {
 		const arrayOps = ["$in", "$nin"] as const;
 
 		/**
-		 * Write a pattern-match condition (`$regex`/`$options` or `$not`) into
-		 * `result`, or push it to `extraFilters` if the key is already taken by
-		 * a previous pattern operator on this same field.
+		 * Write a condition into `result`, or push it to `extraFilters` if the key
+		 * is already taken by a previous operator on this same field.
 		 */
-		const writePattern = (condition: Record<string, unknown>): void => {
+		const writeCondition = (condition: Record<string, unknown>): void => {
 			const keys = Object.keys(condition);
 			const collides = keys.some((k) => k in result);
 			if (collides) {
@@ -691,9 +686,9 @@ export class MongoDBQueryTranslator {
 
 		const writeNullCheck = (isNull: boolean): void => {
 			if (this.canHoldNulls(currentSchema, fieldPath)) {
-				writePattern(isNull ? IS_NULL : IS_NOT_NULL);
+				writeCondition(isNull ? IS_NULL : IS_NOT_NULL);
 			} else {
-				result[isNull ? "$eq" : "$ne"] = null;
+				writeCondition({ [isNull ? "$eq" : "$ne"]: null });
 			}
 		};
 
@@ -703,11 +698,13 @@ export class MongoDBQueryTranslator {
 				continue;
 			}
 			if (simpleOps.includes(operator as any)) {
-				result[operator] = this.convertValueForField(
-					opValue,
-					currentSchema,
-					fieldPath,
-				);
+				writeCondition({
+					[operator]: this.convertValueForField(
+						opValue,
+						currentSchema,
+						fieldPath,
+					),
+				});
 				continue;
 			}
 
@@ -718,67 +715,69 @@ export class MongoDBQueryTranslator {
 						message: `${operator} operator requires array value`,
 					});
 				}
-				result[operator] = opValue.map((v) =>
-					this.convertValueForField(v, currentSchema, fieldPath),
-				);
+				writeCondition({
+					[operator]: opValue.map((v) =>
+						this.convertValueForField(v, currentSchema, fieldPath),
+					),
+				});
 				continue;
 			}
 
 			switch (operator) {
 				case "$like":
-					writePattern({ $regex: this.likeToRegex(String(opValue)) });
+					writeCondition({ $regex: this.likeToRegex(String(opValue)) });
 					break;
 				case "$ilike":
-					writePattern({
+					writeCondition({
 						$regex: this.likeToRegex(String(opValue)),
 						$options: "i",
 					});
 					break;
 				case "$contains":
 					// Case-sensitive LIKE %value% (contract §4)
-					writePattern({ $regex: this.escapeRegex(String(opValue)) });
+					writeCondition({ $regex: this.escapeRegex(String(opValue)) });
 					break;
 				case "$icontains":
 					// Case-insensitive LIKE %value%
-					writePattern({
+					writeCondition({
 						$regex: this.escapeRegex(String(opValue)),
 						$options: "i",
 					});
 					break;
 				case "$notContains":
 					// Case-sensitive NOT LIKE %value%
-					writePattern({
+					writeCondition({
 						$not: { $regex: this.escapeRegex(String(opValue)) },
 					});
 					break;
 				case "$startsWith":
-					writePattern({ $regex: `^${this.escapeRegex(String(opValue))}` });
+					writeCondition({ $regex: `^${this.escapeRegex(String(opValue))}` });
 					break;
 				case "$endsWith":
 					// `\z` and not `$`, which also matches before a final line break
-					writePattern({ $regex: `${this.escapeRegex(String(opValue))}\\z` });
+					writeCondition({ $regex: `${this.escapeRegex(String(opValue))}\\z` });
 					break;
 				case "$istartsWith":
-					writePattern({
+					writeCondition({
 						$regex: `^${this.escapeRegex(String(opValue))}`,
 						$options: "i",
 					});
 					break;
 				case "$iendsWith":
-					writePattern({
+					writeCondition({
 						$regex: `${this.escapeRegex(String(opValue))}\\z`,
 						$options: "i",
 					});
 					break;
 				case "$regex":
 					if (opValue instanceof RegExp) {
-						writePattern(
+						writeCondition(
 							opValue.flags
 								? { $regex: opValue.source, $options: opValue.flags }
 								: { $regex: opValue.source },
 						);
 					} else {
-						writePattern({ $regex: String(opValue) });
+						writeCondition({ $regex: String(opValue) });
 					}
 					break;
 				case "$exists":

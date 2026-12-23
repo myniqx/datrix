@@ -1,7 +1,8 @@
 /**
  * Where Operators Tests
  *
- * Tests for all query operators in where clauses
+ * Tests for all query operators in where clauses. Each states every record it
+ * finds; where-matrix.test.ts has all operators on all field types.
  *
  * Covers:
  * - Comparison: $eq, $ne, $gt, $gte, $lt, $lte
@@ -60,6 +61,12 @@ describe("Where Operators", () => {
 		await fs.rm(tmpDir, { recursive: true, force: true });
 	});
 
+	/** First word of every name found, so that a missing record fails too */
+	const firstNames = (results: readonly object[]) =>
+		results
+			.map((record) => (record as { name: string }).name.split(" ")[0])
+			.sort();
+
 	// ==========================================================================
 	// Comparison Operators
 	// ==========================================================================
@@ -70,8 +77,7 @@ describe("Where Operators", () => {
 				where: { name: { $eq: "Alice Smith" } },
 			});
 
-			expect(results).toHaveLength(1);
-			expect(results[0].name).toBe("Alice Smith");
+			expect(firstNames(results)).toEqual(["Alice"]);
 		});
 
 		it("should find exact number match", async () => {
@@ -79,8 +85,7 @@ describe("Where Operators", () => {
 				where: { age: { $eq: 30 } },
 			});
 
-			expect(results).toHaveLength(1);
-			expect(results[0].name).toBe("Bob Johnson");
+			expect(firstNames(results)).toEqual(["Bob"]);
 		});
 
 		it("should find exact boolean match", async () => {
@@ -88,10 +93,7 @@ describe("Where Operators", () => {
 				where: { isActive: { $eq: false } },
 			});
 
-			expect(results).toHaveLength(2);
-			for (const user of results) {
-				expect(user.isActive).toBe(false);
-			}
+			expect(firstNames(results)).toEqual(["Charlie", "Eve"]);
 		});
 
 		it("should support shorthand (implicit $eq)", async () => {
@@ -99,8 +101,7 @@ describe("Where Operators", () => {
 				where: { name: "Alice Smith" },
 			});
 
-			expect(results).toHaveLength(1);
-			expect(results[0].name).toBe("Alice Smith");
+			expect(firstNames(results)).toEqual(["Alice"]);
 		});
 	});
 
@@ -110,10 +111,7 @@ describe("Where Operators", () => {
 				where: { name: { $ne: "Alice Smith" } },
 			});
 
-			expect(results.length).toBeGreaterThanOrEqual(4);
-			for (const user of results) {
-				expect(user.name).not.toBe("Alice Smith");
-			}
+			expect(firstNames(results)).toEqual(["Bob", "Charlie", "Diana", "Eve"]);
 		});
 
 		it("should work with boolean", async () => {
@@ -121,9 +119,7 @@ describe("Where Operators", () => {
 				where: { isActive: { $ne: true } },
 			});
 
-			for (const user of results) {
-				expect(user.isActive).not.toBe(true);
-			}
+			expect(firstNames(results)).toEqual(["Charlie", "Eve"]);
 		});
 	});
 
@@ -133,9 +129,7 @@ describe("Where Operators", () => {
 				where: { age: { $gt: 28 } },
 			});
 
-			for (const user of results) {
-				expect(user.age as number).toBeGreaterThan(28);
-			}
+			expect(firstNames(results)).toEqual(["Bob", "Charlie"]);
 		});
 	});
 
@@ -145,9 +139,7 @@ describe("Where Operators", () => {
 				where: { age: { $gte: 30 } },
 			});
 
-			for (const user of results) {
-				expect(user.age as number).toBeGreaterThanOrEqual(30);
-			}
+			expect(firstNames(results)).toEqual(["Bob", "Charlie"]);
 		});
 	});
 
@@ -157,9 +149,7 @@ describe("Where Operators", () => {
 				where: { age: { $lt: 30 } },
 			});
 
-			for (const user of results) {
-				expect(user.age as number).toBeLessThan(30);
-			}
+			expect(firstNames(results)).toEqual(["Alice", "Diana"]);
 		});
 	});
 
@@ -169,9 +159,7 @@ describe("Where Operators", () => {
 				where: { age: { $lte: 28 } },
 			});
 
-			for (const user of results) {
-				expect(user.age as number).toBeLessThanOrEqual(28);
-			}
+			expect(firstNames(results)).toEqual(["Alice", "Diana"]);
 		});
 	});
 
@@ -185,10 +173,7 @@ describe("Where Operators", () => {
 				where: { age: { $in: [25, 30, 35] } },
 			});
 
-			expect(results).toHaveLength(3);
-			for (const user of results) {
-				expect([25, 30, 35]).toContain(user.age);
-			}
+			expect(firstNames(results)).toEqual(["Alice", "Bob", "Charlie"]);
 		});
 
 		it("should work with strings", async () => {
@@ -196,10 +181,7 @@ describe("Where Operators", () => {
 				where: { slug: { $in: ["technology", "science"] } },
 			});
 
-			expect(results).toHaveLength(2);
-			for (const cat of results) {
-				expect(["technology", "science"]).toContain(cat.slug);
-			}
+			expect(firstNames(results)).toEqual(["Science", "Technology"]);
 		});
 
 		it("should return empty for non-matching values", async () => {
@@ -207,7 +189,7 @@ describe("Where Operators", () => {
 				where: { age: { $in: [100, 200] } },
 			});
 
-			expect(results).toHaveLength(0);
+			expect(firstNames(results)).toEqual([]);
 		});
 	});
 
@@ -217,11 +199,7 @@ describe("Where Operators", () => {
 				where: { age: { $nin: [25, 30] } },
 			});
 
-			for (const user of results) {
-				if (user.age !== null) {
-					expect([25, 30]).not.toContain(user.age);
-				}
-			}
+			expect(firstNames(results)).toEqual(["Charlie", "Diana", "Eve"]);
 		});
 	});
 
@@ -235,8 +213,7 @@ describe("Where Operators", () => {
 				where: { name: { $contains: "Smith" } },
 			});
 
-			expect(results).toHaveLength(1);
-			expect(results[0].name).toBe("Alice Smith");
+			expect(firstNames(results)).toEqual(["Alice"]);
 		});
 
 		it("should be case-sensitive", async () => {
@@ -244,8 +221,7 @@ describe("Where Operators", () => {
 				where: { name: { $contains: "smith" } },
 			});
 
-			// Depending on implementation, this might be 0 or 1
-			// Most DBs are case-sensitive by default
+			expect(firstNames(results)).toEqual([]);
 		});
 	});
 
@@ -255,9 +231,7 @@ describe("Where Operators", () => {
 				where: { name: { $notContains: "Smith" } },
 			});
 
-			for (const user of results) {
-				expect(user.name).not.toContain("Smith");
-			}
+			expect(firstNames(results)).toEqual(["Bob", "Charlie", "Diana", "Eve"]);
 		});
 	});
 
@@ -267,8 +241,7 @@ describe("Where Operators", () => {
 				where: { name: { $startsWith: "Alice" } },
 			});
 
-			expect(results).toHaveLength(1);
-			expect(results[0].name).toBe("Alice Smith");
+			expect(firstNames(results)).toEqual(["Alice"]);
 		});
 	});
 
@@ -278,8 +251,7 @@ describe("Where Operators", () => {
 				where: { name: { $endsWith: "Johnson" } },
 			});
 
-			expect(results).toHaveLength(1);
-			expect(results[0].name).toBe("Bob Johnson");
+			expect(firstNames(results)).toEqual(["Bob"]);
 		});
 	});
 
@@ -301,17 +273,16 @@ describe("Where Operators", () => {
 		});
 
 		it("takes wildcards literally and combines with other operators", async () => {
-			const count = (name: object) =>
-				datrix.count("user", { name } as never);
+			const count = (name: object) => datrix.count("user", { name } as never);
 			expect(await count({ $istartsWith: "%" })).toBe(0);
 			expect(await count({ $iendsWith: "_rown" })).toBe(0);
 			expect(await count({ $iendsWith: ".*" })).toBe(0);
 			expect(
 				await count({ $istartsWith: "CHARLIE", $iendsWith: "BROWN" }),
 			).toBe(1);
-			expect(
-				await count({ $startsWith: "Charlie", $iendsWith: "BROWN" }),
-			).toBe(1);
+			expect(await count({ $startsWith: "Charlie", $iendsWith: "BROWN" })).toBe(
+				1,
+			);
 			expect(await count({ $istartsWith: "alice", $endsWith: "Brown" })).toBe(
 				0,
 			);
@@ -347,8 +318,7 @@ describe("Where Operators", () => {
 				where: { name: { $like: "%Brown" } },
 			});
 
-			expect(results).toHaveLength(1);
-			expect(results[0].name).toBe("Charlie Brown");
+			expect(firstNames(results)).toEqual(["Charlie"]);
 		});
 
 		it("should support _ single char wildcard", async () => {
@@ -356,8 +326,7 @@ describe("Where Operators", () => {
 				where: { email: { $like: "e__@test.com" } },
 			});
 
-			expect(results).toHaveLength(1);
-			expect(results[0].email).toBe("eve@test.com");
+			expect(firstNames(results)).toEqual(["Eve"]);
 		});
 	});
 
@@ -367,8 +336,7 @@ describe("Where Operators", () => {
 				where: { name: { $ilike: "%SMITH%" } },
 			});
 
-			expect(results).toHaveLength(1);
-			expect(results[0].name).toBe("Alice Smith");
+			expect(firstNames(results)).toEqual(["Alice"]);
 		});
 	});
 
@@ -382,9 +350,7 @@ describe("Where Operators", () => {
 				where: { age: { $null: true } },
 			});
 
-			expect(results).toHaveLength(1);
-			expect(results[0].name).toBe("Eve Wilson");
-			expect(results[0].age).toBeNull();
+			expect(firstNames(results)).toEqual(["Eve"]);
 		});
 
 		it("should find non-null values with $null: false", async () => {
@@ -392,9 +358,7 @@ describe("Where Operators", () => {
 				where: { age: { $null: false } },
 			});
 
-			for (const user of results) {
-				expect(user.age).not.toBeNull();
-			}
+			expect(firstNames(results)).toEqual(["Alice", "Bob", "Charlie", "Diana"]);
 		});
 	});
 
@@ -404,9 +368,7 @@ describe("Where Operators", () => {
 				where: { description: { $notNull: true } },
 			});
 
-			for (const cat of results) {
-				expect(cat.description).not.toBeNull();
-			}
+			expect(firstNames(results)).toEqual(["Music", "Science", "Technology"]);
 		});
 	});
 
@@ -422,10 +384,7 @@ describe("Where Operators", () => {
 				},
 			});
 
-			for (const user of results) {
-				expect(user.age as number).toBeGreaterThanOrEqual(25);
-				expect(user.age as number).toBeLessThanOrEqual(30);
-			}
+			expect(firstNames(results)).toEqual(["Alice", "Bob", "Diana"]);
 		});
 
 		it("should work with multiple field conditions", async () => {
@@ -435,10 +394,7 @@ describe("Where Operators", () => {
 				},
 			});
 
-			for (const user of results) {
-				expect(user.isActive).toBe(true);
-				expect(user.age as number).toBeLessThan(30);
-			}
+			expect(firstNames(results)).toEqual(["Alice", "Diana"]);
 		});
 
 		it("should support implicit $and (multiple fields)", async () => {
@@ -449,10 +405,7 @@ describe("Where Operators", () => {
 				},
 			});
 
-			for (const user of results) {
-				expect(user.isActive).toBe(true);
-				expect(user.age as number).toBeGreaterThanOrEqual(28);
-			}
+			expect(firstNames(results)).toEqual(["Bob", "Diana"]);
 		});
 	});
 
@@ -464,10 +417,7 @@ describe("Where Operators", () => {
 				},
 			});
 
-			expect(results).toHaveLength(2);
-			for (const user of results) {
-				expect([25, 35]).toContain(user.age);
-			}
+			expect(firstNames(results)).toEqual(["Alice", "Charlie"]);
 		});
 
 		it("should work with different fields", async () => {
@@ -480,7 +430,7 @@ describe("Where Operators", () => {
 				},
 			});
 
-			expect(results).toHaveLength(2);
+			expect(firstNames(results)).toEqual(["Alice", "Bob"]);
 		});
 	});
 
@@ -492,9 +442,7 @@ describe("Where Operators", () => {
 				},
 			});
 
-			for (const user of results) {
-				expect(user.isActive).not.toBe(true);
-			}
+			expect(firstNames(results)).toEqual(["Charlie", "Eve"]);
 		});
 
 		it("should negate complex condition", async () => {
@@ -504,11 +452,7 @@ describe("Where Operators", () => {
 				},
 			});
 
-			for (const user of results) {
-				if (user.age !== null) {
-					expect([25, 30]).not.toContain(user.age);
-				}
-			}
+			expect(firstNames(results)).toEqual(["Charlie", "Diana", "Eve"]);
 		});
 	});
 
@@ -531,13 +475,7 @@ describe("Where Operators", () => {
 				},
 			});
 
-			for (const user of results) {
-				const isOldAndActive =
-					(user.age as number) >= 30 && user.isActive === true;
-				const isYoungAndActive =
-					(user.age as number) < 26 && user.isActive === true;
-				expect(isOldAndActive || isYoungAndActive).toBe(true);
-			}
+			expect(firstNames(results)).toEqual(["Alice", "Bob"]);
 		});
 
 		it("should combine operators on same field", async () => {
@@ -547,10 +485,7 @@ describe("Where Operators", () => {
 				},
 			});
 
-			for (const user of results) {
-				expect(user.age as number).toBeGreaterThanOrEqual(25);
-				expect(user.age as number).toBeLessThanOrEqual(30);
-			}
+			expect(firstNames(results)).toEqual(["Alice", "Bob", "Diana"]);
 		});
 	});
 

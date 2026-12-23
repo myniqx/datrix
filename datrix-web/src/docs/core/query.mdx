@@ -49,7 +49,7 @@ await datrix.findMany("user", { where: { role: { $eq: "admin" } } });
 | `$istartsWith` | `string`         | Case-insensitive starts with (New in Unreleased) |
 | `$iendsWith`   | `string`         | Case-insensitive ends with (New in Unreleased) |
 | `$regex`       | `string`         | Regular expression match        |
-| `$exists`      | all              | Field exists (not undefined)    |
+| `$exists`      | all              | Same as `$notNull`              |
 | `$null`        | all              | Field is null                   |
 | `$notNull`     | all              | Field is not null               |
 
@@ -67,6 +67,25 @@ await datrix.findMany("user", {
 Text operators respect case on every database, except those that start with `$i`.
 
 > **Changed (Unreleased):** `$startsWith` and `$endsWith` ignored case on PostgreSQL and MongoDB. Use `$istartsWith` and `$iendsWith` to keep that.
+
+### Records without a value
+
+A record where the field is null matches a filter only if the filter asks for null. "Not" filters (`$ne`, `$nin`, `$notContains` and `$not`) match everything else, so they include it:
+
+```typescript
+// Users with another role, and users without a role
+await datrix.findMany("user", { where: { role: { $ne: "admin" } } });
+
+// Only users with another role
+await datrix.findMany("user", {
+	where: { role: { $ne: "admin", $notNull: true } },
+});
+
+// Admins, and users without a role; $nin with this list finds all others
+await datrix.findMany("user", { where: { role: { $in: ["admin", null] } } });
+```
+
+> **Changed (Unreleased):** PostgreSQL, MySQL and MariaDB left out records without a value in "not" filters.
 
 ### Logical operators
 
@@ -147,6 +166,7 @@ await datrix.findMany("user", { where: { profile: 5 } });
 // Users without a profile
 await datrix.findMany("user", { where: { profile: null } });
 await datrix.findMany("user", { where: { profile: { $null: true } } });
+await datrix.findMany("user", { where: { profile: { id: null } } });
 
 // Users with a profile
 await datrix.findMany("user", { where: { profile: { $notNull: true } } });

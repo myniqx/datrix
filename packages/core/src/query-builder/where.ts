@@ -591,22 +591,35 @@ export function normalizeWhere<T extends DatrixEntry>(
 }
 
 /**
- * `null`, `{ $null }` or `{ $notNull }` on a relation: whether it asks for
- * records without a related one. undefined for any other value.
+ * `null`, `{ $null }` or `{ $notNull }` on a relation to a single record, or a
+ * null check on only its id: whether it asks for records without a related one.
+ * undefined for any other value.
  */
 function relationNullCheck(value: unknown, key: string): boolean | undefined {
 	if (value === null) return true;
 	if (typeof value !== "object") return undefined;
 	const entries = Object.entries(value);
 	const [operator, operand] = entries[0] ?? [];
-	if (
-		entries.length !== 1 ||
-		(operator !== "$null" && operator !== "$notNull")
-	) {
-		return undefined;
-	}
+	if (entries.length !== 1) return undefined;
+	if (operator === "id") return idNullCheck(operand, key);
+	if (operator !== "$null" && operator !== "$notNull") return undefined;
 	const wanted = coerceValue(operand, { type: "boolean" }, key) as boolean;
 	return operator === "$null" ? wanted : !wanted;
+}
+
+function idNullCheck(value: unknown, key: string): boolean | undefined {
+	if (value === null) return true;
+	if (typeof value !== "object") return undefined;
+	const entries = Object.entries(value as object);
+	const [operator, operand] = entries[0] ?? [];
+	if (entries.length !== 1) return undefined;
+	if (operator === "$eq" || operator === "$ne") {
+		return operand === null ? operator === "$eq" : undefined;
+	}
+	return relationNullCheck(
+		operator === "$exists" ? { $notNull: operand } : value,
+		key,
+	);
 }
 
 /**
@@ -701,33 +714,12 @@ function normalizeWhereClause<T extends DatrixEntry>(
 					continue;
 				}
 
-				// null shortcut: { category: null } → { categoryId: { $null: true } }
-				if (value === null) {
-					normalized[foreignKey] = { $null: true };
+				// { category: null }, { category: { $notNull: true } } or
+				// { category: { id: null } } → { categoryId: { $null: … } }
+				const isNull = relationNullCheck(value, key);
+				if (isNull !== undefined) {
+					normalized[foreignKey] = { $null: isNull };
 					continue;
-				}
-
-				// Object value - check if it's $null/$notNull operator for FK
-				if (typeof value === "object" && !(value instanceof Date)) {
-					const valueObj = value as Record<string, unknown>;
-					const keys = Object.keys(valueObj);
-
-					// Check for $null or $notNull operators on relation
-					// { organization: { $null: true } } → { organizationId: { $null: true } }
-					if (
-						keys.length === 1 &&
-						(keys[0] === "$null" || keys[0] === "$notNull")
-					) {
-						const operator = keys[0];
-						const operatorValue = valueObj[operator];
-						const coercedValue = coerceValue(
-							operatorValue,
-							{ type: "boolean" },
-							key,
-						);
-						normalized[foreignKey] = { [operator]: coercedValue };
-						continue;
-					}
 				}
 			}
 

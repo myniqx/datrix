@@ -36,6 +36,28 @@ await datrix.findMany("post", { where: { author: { bio: null } } });
 
 With `hasMany` and `manyToMany`, `{ $not: { tags: { name: "x" } } }` found records that have any other tag; now it finds records that do not have the tag `x`. This also applies to `update` and `delete`, so check such filters there. To leave out records without a related one, add it: `{ author: { $notNull: true }, $not: { author: annId } }`. On MongoDB, `{ author: { id: { $ne: annId } } }` no longer finds records without an author, as everywhere else.
 
+**Breaking on PostgreSQL and MySQL / MariaDB: "not" filters include records without a value.** `$ne`, `$nin`, `$notContains` and `$not` on a plain field left out records where the field is null. MongoDB and JSON include them, and now all databases do. The same goes for a foreign key by its column name (`{ authorId: { $ne: 5 } }`).
+
+```typescript
+// Users: 1 is an admin, 2 is a guest, 3 has no role
+
+await datrix.findMany("user", { where: { role: { $ne: "admin" } } });
+await datrix.findMany("user", { where: { $not: { role: "admin" } } });
+// before: 2        now: 2, 3
+
+// Only users with another role
+await datrix.findMany("user", {
+	where: { role: { $ne: "admin", $notNull: true } },
+});
+// 2
+```
+
+This also applies to `update`, `delete`, `count` and API requests, so check such filters there. A null in the list of `$in` or `$nin` now stands for "no value" on every database: `{ role: { $in: ["admin", null] } }` finds 1 and 3, and `$nin` with the same list finds 2. In SQL, `$nin` with a null found nothing.
+
+**Breaking on JSON: a record without a value matches no positive filter.** `{ active: false }` found records where `active` is null, `{ stock: 0 }` those where `stock` is null, and `{ name: { $like: "%" } }` those without a name.
+
+**Breaking: `{ profile: { id: null } }` on a `hasOne` relation finds records without a related one**, like on `belongsTo`. It found nothing. On JSON, this also changes `belongsTo`.
+
 **Breaking with file uploads: limits of `file` fields are enforced.** `allowedTypes` and `maxSize` on a field were accepted but never checked. Linking a file that does not fit now fails with an error that names the field. Files that are linked already stay. See [Limits of a field](/docs/api/upload#limits-of-a-field).
 
 **MongoDB and JSON: `migrate` can ask about existing rows.** A relation that is new, required or points to another model is now checked there as on SQL databases. In CI, or with `migration.auto`, such a migration stops until it has an answer; see [Existing data that does not fit](/docs/cli#existing-data-that-does-not-fit).

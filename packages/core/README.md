@@ -259,6 +259,8 @@ await datrix.findMany("user", { where: { profile: { $notNull: true } } })
 
 All comparison operators: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$like`, `$ilike`, `$startsWith`, `$endsWith`, `$contains`, `$notContains`, their variants that ignore case `$istartsWith`, `$iendsWith`, `$icontains`, `$regex`, `$null`, `$notNull`, `$exists`.
 
+`$ne`, `$nin`, `$notContains` and `$not` also find records without a value. Add `$notNull: true` to leave them out.
+
 ### Populate
 
 ```typescript
