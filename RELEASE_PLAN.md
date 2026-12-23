@@ -21,10 +21,8 @@ bug list are in `PANEL_PLAN.md`. Update this file when a job is finished.
 In this order:
 
 1. [ ] Code review of local `main` by the maintainer, before anything is pushed
-2. [ ] Publish 0.3.3 (`@datrix/api` only): push `release/0.3.3` to `main`, check
-       the workflow and npm, open the security advisory, merge the branch into
-       local `main`. Must come before the code of the next release is public,
-       because that code contains the same security fixes
+2. [ ] Open the security advisory for 0.3.3 on GitHub (draft is ready). 0.3.3 was
+       published on 2026-12-23 and is merged into local `main`
 3. [ ] Decide the two points under "Found by the shared tests"
 4. [ ] Decide: remove `examples/express-app`
 5. [ ] Panel tested by hand, including the form for a new schema. Not tried in a
@@ -93,15 +91,14 @@ In this order:
 - The Fastify and Koa setup from the docs is not tested.
 - `examples/express-app` is outdated (imports from `datrix/api`): rewrite or
   remove.
+- `publish.yml` fails when a second push arrives before npm shows a version that
+  was just published (409). Harmless, run it again.
 - The eslint packages in the root are unused, there is no eslint config.
 
 ## Decided
 
 - Empty values count as the lowest value in `orderBy`: first with `asc`, last
   with `desc`. `id` is always the last sort key.
-- Security: 0.3.3 with two fixes for `@datrix/api` only is ready on the local
-  branch `release/0.3.3`, made from 0.3.2. After its push, merge it into local
-  `main`.
 - The API stores login emails in lower case. Old accounts with capitals open with
   the spelling they were registered with; the docs have a script to lower them.
 - json adapter: the `standalone` option stays. The old json-only tests in
