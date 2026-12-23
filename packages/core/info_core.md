@@ -167,7 +167,8 @@ Comparison operators the adapter MUST support:
 | `$gt` `$gte` `$lt` `$lte` | number/Date | comparison |
 | `$in` / `$nin` | array | `IN` / `NOT IN` (define behavior for empty arrays: `$in: []` → no rows) |
 | `$like` / `$ilike` | string | `LIKE` / case-insensitive LIKE (pattern passed as-is, user provides `%`) |
-| `$startsWith` / `$endsWith` | string | LIKE with adapter-added `%` — adapter must escape `%`/`_` in the value |
+| `$startsWith` / `$endsWith` | string | case-sensitive LIKE with adapter-added `%` — adapter must escape `%`/`_` in the value |
+| `$istartsWith` / `$iendsWith` | string | the same, case-insensitive |
 | `$contains` / `$icontains` / `$notContains` | string | LIKE `%value%` variants — same escaping duty |
 | `$regex` | string or RegExp | regex match (dialect-specific) |
 | `$exists` / `$null` / `$notNull` | boolean | `IS [NOT] NULL` checks (`$exists: true` ≡ `$notNull: true`) |

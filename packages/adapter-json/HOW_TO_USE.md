@@ -438,6 +438,8 @@ where: {
 | `$notContains` | Does not contain         | `{ name: { $notContains: "test" } }`  |
 | `$startsWith`  | Starts with              | `{ name: { $startsWith: "A" } }`      |
 | `$endsWith`    | Ends with                | `{ name: { $endsWith: "ce" } }`       |
+| `$istartsWith` | Case-insensitive starts with | `{ name: { $istartsWith: "a" } }` |
+| `$iendsWith`   | Case-insensitive ends with | `{ name: { $iendsWith: "CE" } }`    |
 | `$regex`       | Regular expression       | `{ name: { $regex: "^[A-Z]" } }`      |
 | `$exists`      | Field exists             | `{ phone: { $exists: true } }`        |
 | `$null`        | Is null                  | `{ deletedAt: { $null: true } }`      |

@@ -36,7 +36,7 @@ export const whereError = {
 			}),
 			received: operator,
 			expected:
-				"One of: $eq, $ne, $gt, $gte, $lt, $lte, $in, $nin, $contains, $startsWith, $endsWith, $like, $ilike, $null, $notNull, $and, $or, $not",
+				"One of: $eq, $ne, $gt, $gte, $lt, $lte, $in, $nin, $contains, $notContains, $icontains, $startsWith, $endsWith, $istartsWith, $iendsWith, $like, $ilike, $null, $notNull, $and, $or, $not",
 			suggestion:
 				"Use a valid WHERE operator. See documentation for full list.",
 			context: {

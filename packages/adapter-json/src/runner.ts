@@ -697,6 +697,22 @@ export class JsonQueryRunner {
 				case "$endsWith":
 					if (!String(value ?? "").endsWith(String(opValue))) return false;
 					break;
+				case "$istartsWith":
+					if (
+						!String(value ?? "")
+							.toLowerCase()
+							.startsWith(String(opValue).toLowerCase())
+					)
+						return false;
+					break;
+				case "$iendsWith":
+					if (
+						!String(value ?? "")
+							.toLowerCase()
+							.endsWith(String(opValue).toLowerCase())
+					)
+						return false;
+					break;
 				case "$notNull":
 					// Checks if value is NOT null/undefined (has value)
 					if (opValue && (value === null || value === undefined)) return false;

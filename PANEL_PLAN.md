@@ -247,8 +247,6 @@ Known and not fixed:
 
 - MongoDB: "is null" on a `json` or `array` field also finds arrays that
   contain null.
-- "starts with" and "ends with" ignore case on PostgreSQL and MongoDB, but not on
-  MySQL and json.
 - SQL adapters: the same relation twice in a row, as in
   `{ parent: { parent: { name: "x" } } }`, fails because both joins get the same
   alias.

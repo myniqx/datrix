@@ -4,6 +4,7 @@
 
 ### Patch Changes
 
+- **Breaking:** `$startsWith` and `$endsWith` are case-sensitive on every database. PostgreSQL and MongoDB ignored case. Use the new `$istartsWith` and `$iendsWith` for that.
 - **Fixed:** the foreign key column of a relation depended on the order of the schemas. A `hasMany` defined before a required `belongsTo` made the column optional with `onDelete: "setNull"` instead of required with `"cascade"`, and a `hasOne` could lack its unique constraint. Existing projects can get a migration from this.
 - **Fixed:** schemas whose foreign keys form a circle could not be created or dropped on SQL databases, e.g. a schema with both a single and a multiple file field.
 - **Fixed:** renaming a model left the foreign key of its junction tables with the old name, and the next migration failed or offered to drop it. Junction tables, their columns and foreign keys named after a model for `hasMany` / `hasOne` are now renamed with it, and projects left halfway are completed. An `AmbiguousChange` that follows from another one names the tables in `follows` and is answered with it.

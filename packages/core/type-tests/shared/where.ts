@@ -104,6 +104,8 @@ void datrix.updateMany<Post>("post", { views: { $lt: 1 } }, { published: false }
 void datrix.updateMany("post", { views: { $lt: 1 } }, { published: false });
 void datrix.deleteMany<Post>("post", { slug: { $startsWith: "tmp-" } });
 void datrix.deleteMany("post", { slug: { $startsWith: "tmp-" } });
+void datrix.count<Post>("post", { slug: { $istartsWith: "T", $iendsWith: "X" } });
+void datrix.count("post", { slug: { $istartsWith: "T", $iendsWith: "X" } });
 void datrix.countMany<Post>("post", { groupBy: ["published"], having: { published: true } });
 void datrix.countMany("post", { groupBy: ["published"], having: { published: true } });
 
@@ -117,6 +119,9 @@ void datrix.findOne("author", { age: "36" });
 // @ts-expect-error — enum value outside the union
 void datrix.findOne<Author>("author", { role: "owner" });
 void datrix.findOne("author", { role: "owner" });
+// @ts-expect-error — text operator on a number
+void datrix.findOne<Author>("author", { age: { $istartsWith: "3" } });
+void datrix.findOne("author", { age: { $istartsWith: "3" } });
 // @ts-expect-error — unknown field
 void datrix.findOne<Author>("author", { missing: 1 });
 void datrix.findOne("author", { missing: 1 });

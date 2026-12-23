@@ -47,8 +47,11 @@ export const COMPARISON_OPERATORS = [
 export const STRING_OPERATORS = [
 	"$contains", // String contains
 	"$notContains", // String does not contain
+	"$icontains", // Case-insensitive contains
 	"$startsWith", // String starts with
 	"$endsWith", // String ends with
+	"$istartsWith", // Case-insensitive starts with
+	"$iendsWith", // Case-insensitive ends with
 	"$like", // SQL LIKE pattern
 	"$ilike", // Case-insensitive LIKE
 ] as const;
@@ -116,8 +119,11 @@ export const OPERATOR_VALUE_TYPES: Record<string, OperatorValueType> = {
 	// String operators - must be string
 	$contains: "string",
 	$notContains: "string",
+	$icontains: "string",
 	$startsWith: "string",
 	$endsWith: "string",
+	$istartsWith: "string",
+	$iendsWith: "string",
 	$like: "string",
 	$ilike: "string",
 

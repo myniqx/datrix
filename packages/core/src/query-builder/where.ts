@@ -43,6 +43,8 @@ export const COMPARISON_OPERATORS = [
 	"$ilike",
 	"$startsWith",
 	"$endsWith",
+	"$istartsWith",
+	"$iendsWith",
 	"$contains",
 	"$notContains",
 	"$icontains",
@@ -65,6 +67,8 @@ const STRING_OPERATORS = [
 	"$ilike",
 	"$startsWith",
 	"$endsWith",
+	"$istartsWith",
+	"$iendsWith",
 	"$contains",
 	"$notContains",
 	"$icontains",
@@ -323,6 +327,8 @@ export function validateComparisonOperator(
 		case "$notContains":
 		case "$startsWith":
 		case "$endsWith":
+		case "$istartsWith":
+		case "$iendsWith":
 			// String only
 			if (typeof value !== "string") {
 				throwInvalidValue("where", field, value, "string");

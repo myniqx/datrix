@@ -495,6 +495,26 @@ describe("Query Operators Integration Tests", () => {
 			});
 		});
 
+		describe("$istartsWith / $iendsWith / $icontains - ignoring case", () => {
+			it("should find what the case-sensitive operators do not", async () => {
+				expect(await queryProducts({ sku: { $startsWith: "book-" } })).toEqual(
+					[],
+				);
+				expect(
+					await queryProducts({ sku: { $istartsWith: "book-" } }),
+				).toHaveLength(2);
+				expect(await queryProducts({ name: { $endsWith: "MOUSE" } })).toEqual(
+					[],
+				);
+				expect(
+					await queryProducts({ name: { $iendsWith: "MOUSE" } }),
+				).toHaveLength(1);
+				expect(
+					await queryProducts({ name: { $icontains: "LESS mou" } }),
+				).toHaveLength(1);
+			});
+		});
+
 		describe("$like - SQL LIKE Pattern", () => {
 			it('should find products matching pattern "%book%"', async () => {
 				const results = await queryProducts({ name: { $like: "%book%" } });

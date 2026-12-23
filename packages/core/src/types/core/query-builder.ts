@@ -64,6 +64,10 @@ export type ComparisonOperators<T = QueryPrimitive> = {
 	readonly $ilike?: T extends string ? string : never;
 	readonly $startsWith?: T extends string ? string : never;
 	readonly $endsWith?: T extends string ? string : never;
+	/** `$startsWith` that ignores case */
+	readonly $istartsWith?: T extends string ? string : never;
+	/** `$endsWith` that ignores case */
+	readonly $iendsWith?: T extends string ? string : never;
 	readonly $contains?: T extends string ? string : never;
 	readonly $notContains?: T extends string ? string : never;
 	readonly $icontains?: T extends string ? string : never;

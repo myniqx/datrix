@@ -728,14 +728,21 @@ export class MongoDBQueryTranslator {
 					});
 					break;
 				case "$startsWith":
+					writePattern({ $regex: `^${this.escapeRegex(String(opValue))}` });
+					break;
+				case "$endsWith":
+					// `\z` and not `$`, which also matches before a final line break
+					writePattern({ $regex: `${this.escapeRegex(String(opValue))}\\z` });
+					break;
+				case "$istartsWith":
 					writePattern({
 						$regex: `^${this.escapeRegex(String(opValue))}`,
 						$options: "i",
 					});
 					break;
-				case "$endsWith":
+				case "$iendsWith":
 					writePattern({
-						$regex: `${this.escapeRegex(String(opValue))}$`,
+						$regex: `${this.escapeRegex(String(opValue))}\\z`,
 						$options: "i",
 					});
 					break;

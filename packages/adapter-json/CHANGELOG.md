@@ -8,6 +8,7 @@
 - **Fixed:** after a model was renamed, populating a relation to it failed with "Target model not found", filters on the relation matched nothing and links to missing records were accepted.
 - **Fixed:** a unique index on a relation was not enforced.
 - Keeps the name of an index when its table is renamed, like the other adapters.
+- New operators `$istartsWith` and `$iendsWith`, which ignore case.
 - Filters for records with or without a related `hasOne` record: `{ profile: { $null: true } }`, also in `update`, `delete`, `count` and the `where` of `populate`.
 - Added `findDuplicates`, `findRows` and the `fillForeignKey` operation for the data checks of `datrix migrate` and `datrix doctor`.
 - Declares `migrationLevel: 3`; the new `@datrix/core` refuses to migrate with older versions of this package.

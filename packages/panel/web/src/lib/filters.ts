@@ -161,8 +161,8 @@ function dayCondition(text: string): unknown {
 
 const COMPARISONS: Partial<Record<Operator, string>> = {
 	contains: "$icontains",
-	starts: "$startsWith",
-	ends: "$endsWith",
+	starts: "$istartsWith",
+	ends: "$iendsWith",
 	is: "$eq",
 	gt: "$gt",
 	gte: "$gte",

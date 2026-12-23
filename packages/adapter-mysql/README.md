@@ -83,7 +83,7 @@ Two strategies are employed dynamically based on query depth and complexity:
 
 - **Implicit Commits:** As mentioned above, DDL operations cannot be transactionally undone if a migration crashes. Applies to both MySQL and MariaDB.
 - **Strict Mode Requirement:** It is highly recommended to run the server with `sql_mode` set to strict (`STRICT_ALL_TABLES` or `STRICT_TRANS_TABLES`). Without strict mode, MySQL/MariaDB silently truncates data or converts types instead of raising errors.
-- **Case sensitivity:** Tables are created with the case-insensitive `utf8mb4_unicode_ci` collation. The adapter forces case-sensitive semantics for `$like`/`$contains`/`$startsWith`/`$endsWith`/`$regex` via `COLLATE utf8mb4_bin` (which may bypass indexes on those comparisons); `$ilike`/`$icontains` use `LOWER()`. A `RegExp` value with the `i` flag stays case-insensitive.
+- **Case sensitivity:** Tables are created with the case-insensitive `utf8mb4_unicode_ci` collation. The adapter forces case-sensitive semantics for `$like`/`$contains`/`$startsWith`/`$endsWith`/`$regex` via `COLLATE utf8mb4_bin` (which may bypass indexes on those comparisons); `$ilike`/`$icontains`/`$istartsWith`/`$iendsWith` use `LOWER()`. A `RegExp` value with the `i` flag stays case-insensitive.
 - **TEXT columns:** `string` fields without `maxLength` map to `TEXT`, which cannot carry `DEFAULT` or `UNIQUE` in MySQL — the adapter throws and asks for an explicit `maxLength` (VARCHAR) instead of silently changing storage semantics.
 - **`timezone` default is `"local"`:** Date round-trips are consistent only if every connecting process shares the server's notion of local time. Set `timezone: "Z"` for UTC storage.
 

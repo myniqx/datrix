@@ -257,7 +257,7 @@ await datrix.findMany("user", { where: { profile: null } })
 await datrix.findMany("user", { where: { profile: { $notNull: true } } })
 ```
 
-All comparison operators: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$like`, `$ilike`, `$startsWith`, `$endsWith`, `$contains`, `$null`, `$notNull`, `$exists`.
+All comparison operators: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$like`, `$ilike`, `$startsWith`, `$endsWith`, `$contains`, `$notContains`, their variants that ignore case `$istartsWith`, `$iendsWith`, `$icontains`, `$regex`, `$null`, `$notNull`, `$exists`.
 
 ### Populate
 

@@ -1117,7 +1117,7 @@ export class MySQLQueryTranslator implements QueryTranslator {
 			// Case-sensitivity note: tables use the case-insensitive
 			// utf8mb4_unicode_ci collation, so the non-`i` variants force a
 			// binary collation to honor the contract ($like/$contains/... are
-			// case-SENSITIVE; $ilike/$icontains are not). Adapter-added `%`
+			// case-SENSITIVE; $ilike/$icontains/... are not). Adapter-added `%`
 			// wrappers escape LIKE metacharacters with an explicit ESCAPE.
 			case "$like":
 				return `${fieldName} COLLATE utf8mb4_bin LIKE ${this.addParam(value, currentSchema, fieldPath)}`;
@@ -1140,6 +1140,12 @@ export class MySQLQueryTranslator implements QueryTranslator {
 
 			case "$endsWith":
 				return `${fieldName} COLLATE utf8mb4_bin LIKE ${this.addParam(`%${escapeLikePattern(String(value))}`, currentSchema, fieldPath)} ESCAPE '\\\\'`;
+
+			case "$istartsWith":
+				return `LOWER(${fieldName}) LIKE LOWER(${this.addParam(`${escapeLikePattern(String(value))}%`, currentSchema, fieldPath)}) ESCAPE '\\\\'`;
+
+			case "$iendsWith":
+				return `LOWER(${fieldName}) LIKE LOWER(${this.addParam(`%${escapeLikePattern(String(value))}`, currentSchema, fieldPath)}) ESCAPE '\\\\'`;
 
 			case "$regex": {
 				// MySQL uses REGEXP; case-sensitive via binary collation unless

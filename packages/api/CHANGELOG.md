@@ -4,6 +4,7 @@
 
 ### Patch Changes
 
+- Query strings accept `$istartsWith`, `$iendsWith` and `$icontains`. `$startsWith` and `$endsWith` are case-sensitive on every database now (**breaking** on PostgreSQL and MongoDB).
 - The `password`, `passwordSalt` and `resetToken` fields of the authentication schema are marked `sensitive`, so tools such as `datrix panel` mask them. No migration is needed.
 
 ## 0.3.2

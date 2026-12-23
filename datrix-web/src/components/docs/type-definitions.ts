@@ -121,7 +121,7 @@ export const TYPE_DEFINITIONS: Record<string, TypeDefinition> = {
 	},
 	ComparisonOperators: {
 		group: "Query",
-		signature: `type ComparisonOperators<T> = {\n  $eq?:         T\n  $ne?:         T\n  $gt?:         T        // number | Date only\n  $gte?:        T        // number | Date only\n  $lt?:         T        // number | Date only\n  $lte?:        T        // number | Date only\n  $in?:         T[]\n  $nin?:        T[]\n  $like?:       string   // string only\n  $ilike?:      string   // string only\n  $startsWith?: string   // string only\n  $endsWith?:   string   // string only\n  $contains?:   string   // string only\n  $exists?:     boolean\n  $null?:       boolean\n  $notNull?:    boolean\n}`,
+		signature: `type ComparisonOperators<T> = {\n  $eq?:         T\n  $ne?:         T\n  $gt?:         T        // number | Date only\n  $gte?:        T        // number | Date only\n  $lt?:         T        // number | Date only\n  $lte?:        T        // number | Date only\n  $in?:         T[]\n  $nin?:        T[]\n  $like?:       string   // string only\n  $ilike?:      string   // string only\n  $startsWith?: string   // string only\n  $endsWith?:   string   // string only\n  $istartsWith?: string  // string only\n  $iendsWith?:  string   // string only\n  $contains?:   string   // string only\n  $exists?:     boolean\n  $null?:       boolean\n  $notNull?:    boolean\n}`,
 		description:
 			"Field-level comparison operators for WhereClause. Operators are type-aware — $gt/$lt are only valid for number/Date fields, $like/$contains only for strings.",
 		skipDocs: true,

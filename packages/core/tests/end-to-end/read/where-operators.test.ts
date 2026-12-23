@@ -283,6 +283,64 @@ describe("Where Operators", () => {
 		});
 	});
 
+	describe("case of $startsWith and $endsWith", () => {
+		it.each([
+			["$startsWith", "Alice", 1],
+			["$startsWith", "alice", 0],
+			["$startsWith", "", 5],
+			["$istartsWith", "aLICE", 1],
+			["$istartsWith", "lice", 0],
+			["$endsWith", "Johnson", 1],
+			["$endsWith", "johnson", 0],
+			["$iendsWith", "jOHNSON", 1],
+			["$iendsWith", "johnso", 0],
+		])("%s %j finds %i", async (operator, value, count) => {
+			expect(
+				await datrix.count("user", { name: { [operator]: value } } as never),
+			).toBe(count);
+		});
+
+		it("takes wildcards literally and combines with other operators", async () => {
+			const count = (name: object) =>
+				datrix.count("user", { name } as never);
+			expect(await count({ $istartsWith: "%" })).toBe(0);
+			expect(await count({ $iendsWith: "_rown" })).toBe(0);
+			expect(await count({ $iendsWith: ".*" })).toBe(0);
+			expect(
+				await count({ $istartsWith: "CHARLIE", $iendsWith: "BROWN" }),
+			).toBe(1);
+			expect(
+				await count({ $startsWith: "Charlie", $iendsWith: "BROWN" }),
+			).toBe(1);
+			expect(await count({ $istartsWith: "alice", $endsWith: "Brown" })).toBe(
+				0,
+			);
+		});
+
+		it("does not match before a final line break", async () => {
+			const { id } = await datrix.create("category", {
+				name: "Breaks",
+				slug: "breaks",
+				description: "last line\n",
+			});
+			for (const operator of ["$endsWith", "$iendsWith"]) {
+				const count = (value: string) =>
+					datrix.count("category", {
+						description: { [operator]: value },
+					} as never);
+				expect(await count("line")).toBe(0);
+				expect(await count("line\n")).toBe(1);
+			}
+			await datrix.delete("category", id);
+		});
+
+		it("rejects values other than text", async () => {
+			await expect(
+				datrix.count("user", { name: { $istartsWith: 5 } } as never),
+			).rejects.toThrow(/Expected string/);
+		});
+	});
+
 	describe("$like (pattern match)", () => {
 		it("should support % wildcard", async () => {
 			const results = await datrix.findMany("user", {

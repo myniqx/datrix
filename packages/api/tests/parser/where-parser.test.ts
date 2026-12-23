@@ -220,6 +220,21 @@ describe("WhereParser - Happy Path", () => {
 			expect(parsedWhere).toEqual({ domain: { $endsWith: ".com" } });
 		});
 
+		it("should parse the operators that ignore case, and keep text", () => {
+			const { istartsWith, iendsWith, icontains } =
+				parserTestData.stringOperators;
+
+			expect(expectSuccessData(parseWhere(istartsWith))).toEqual({
+				email: { $istartsWith: "123" },
+			});
+			expect(expectSuccessData(parseWhere(iendsWith))).toEqual({
+				domain: { $iendsWith: ".COM" },
+			});
+			expect(expectSuccessData(parseWhere(icontains))).toEqual({
+				name: { $icontains: "true" },
+			});
+		});
+
 		it("should parse $like operator", () => {
 			const likeParams: RawQueryParams = parserTestData.stringOperators.like;
 

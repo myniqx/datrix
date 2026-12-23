@@ -113,7 +113,8 @@ describe("filters", () => {
 	it.each<[string, Filter["operator"], string | undefined, unknown]>([
 		["title", "contains", "a%", { title: { $icontains: "a%" } }],
 		["title", "is", "", { title: { $eq: "" } }],
-		["title", "starts", "a", { title: { $startsWith: "a" } }],
+		["title", "starts", "a", { title: { $istartsWith: "a" } }],
+		["title", "ends", "a", { title: { $iendsWith: "a" } }],
 		["count", "gte", "1.5", { count: { $gte: 1.5 } }],
 		["active", "is", "false", { active: { $eq: false } }],
 		["state", "is", "done", { state: { $eq: "done" } }],

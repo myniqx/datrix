@@ -1238,9 +1238,15 @@ export class PostgresQueryTranslator implements QueryTranslator {
 				return `${fieldName} NOT LIKE ${this.addParam(`%${this.escapeLikePattern(String(value))}%`, currentSchema, fieldPath)} ESCAPE '\\'`;
 
 			case "$startsWith":
-				return `${fieldName} ILIKE ${this.addParam(`${this.escapeLikePattern(String(value))}%`, currentSchema, fieldPath)} ESCAPE '\\'`;
+				return `${fieldName} LIKE ${this.addParam(`${this.escapeLikePattern(String(value))}%`, currentSchema, fieldPath)} ESCAPE '\\'`;
 
 			case "$endsWith":
+				return `${fieldName} LIKE ${this.addParam(`%${this.escapeLikePattern(String(value))}`, currentSchema, fieldPath)} ESCAPE '\\'`;
+
+			case "$istartsWith":
+				return `${fieldName} ILIKE ${this.addParam(`${this.escapeLikePattern(String(value))}%`, currentSchema, fieldPath)} ESCAPE '\\'`;
+
+			case "$iendsWith":
 				return `${fieldName} ILIKE ${this.addParam(`%${this.escapeLikePattern(String(value))}`, currentSchema, fieldPath)} ESCAPE '\\'`;
 
 			case "$regex":

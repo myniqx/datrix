@@ -4,6 +4,7 @@
 
 ### Patch Changes
 
+- **Breaking:** `$startsWith` and `$endsWith` are case-sensitive, like on the other databases. Use the new `$istartsWith` and `$iendsWith` to ignore case.
 - **Fixed:** the process ended when the server closed an idle connection, e.g. because it was restarted.
 - Sets the `target` of its config to the host, port and database.
 - Updated dependencies: `@datrix/adapter-postgres-core` fixes unique fields and relation filters.
