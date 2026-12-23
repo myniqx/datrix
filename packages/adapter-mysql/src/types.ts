@@ -87,6 +87,19 @@ export interface MySQLConfig {
 	readonly charset?: string;
 
 	/**
+	 * Collation of the tables Datrix creates: the rules for sorting text and for
+	 * telling whether two values are equal, in filters and for `unique`. Existing
+	 * tables keep theirs.
+	 *
+	 * Set it to sort by the rules of a language, e.g. `utf8mb4_tr_0900_as_cs`
+	 * (MySQL) or `utf8mb4_uca1400_turkish_nopad_as_cs` (MariaDB). With a `_ci`
+	 * collation, filters and `unique` ignore case.
+	 *
+	 * @default 'utf8mb4_0900_as_cs', on MariaDB 'utf8mb4_uca1400_nopad_as_cs'
+	 */
+	readonly collation?: string;
+
+	/**
 	 * Timezone for the connection
 	 * @default 'local'
 	 */
@@ -237,6 +250,10 @@ export function parseConnectionString(
 
 	if (params.has("charset")) {
 		config["charset"] = params.get("charset");
+	}
+
+	if (params.has("collation")) {
+		config["collation"] = params.get("collation");
 	}
 
 	if (params.has("timezone")) {

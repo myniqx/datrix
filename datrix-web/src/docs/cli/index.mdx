@@ -170,6 +170,7 @@ datrix migrate --yes \
 - **`field`** (New in Unreleased) tells the type a `<value>` has to have, with the `values` of an enum.
 - **Empty `options`** means the rows have to be corrected by hand.
 - **`unenforcedUnique`** (New in Unreleased) lists unique columns the database does not enforce, as `{ "table", "columns" }`. With `"refusesEmpty": true`, the database enforces them, but also refuses a second document without a value. Run [`datrix doctor`](#datrix-doctor) if it is not empty. It is `null` while there are changes to apply.
+- **`outdatedText`** (New in Unreleased) lists tables on MySQL and MariaDB that still [ignore case and accents](#converting-tables-on-mysql-and-mariadb). It is `null` while there are changes to apply.
 
 In a terminal, `--resolve` also works; only the remaining questions are asked.
 
@@ -238,7 +239,7 @@ After creating a schema in the [panel](/docs/cli/panel#new-schema), the new tabl
 
 **New in 0.3.2.** `migrate` compares your schemas with the structure Datrix recorded in its `_datrix` table. If the database itself differs from those records (after a manual `ALTER TABLE`, or because of a bug in an older version), `migrate` cannot see it. `doctor` compares the records with the real database.
 
-**New (Unreleased):** if nothing is left to migrate but a unique index is missing in the database or is too strict, `migrate` lists the columns and refers to `doctor`. Its exit code stays `0`.
+**New (Unreleased):** if nothing is left to migrate but a unique index is missing in the database or is too strict, or tables still [ignore case and accents](#converting-tables-on-mysql-and-mariadb), `migrate` lists them and refers to `doctor`. Its exit code stays `0`.
 
 ```bash
 datrix doctor                        # report only, changes nothing
@@ -248,6 +249,7 @@ datrix doctor --fix --null-orphans   # also clear foreign keys that point at mis
 
 | Check | Finds | `--fix` |
 | --- | --- | --- |
+| Text comparison (MySQL, MariaDB) | Tables from 0.3.2 or older, which ignore case and accents (New in Unreleased) | Converts them, see below |
 | Column records | A column that exists but is not recorded, or the reverse (e.g. a migration that failed halfway on MySQL) | Records the column as the schema declares it, or removes the record |
 | Index records | An index that exists but is not recorded, or the reverse | Corrects the record; the index itself is not touched |
 | Unique fields | A `unique` field the database does not enforce | Creates the unique index; if there are duplicates, only lists them |
@@ -262,6 +264,16 @@ datrix doctor --fix --null-orphans   # also clear foreign keys that point at mis
 - **Pending schema changes** are not problems; they stay with `datrix migrate`.
 - **Exit code** is `1` while unresolved problems are left, so `doctor` can be used in CI.
 - The JSON adapter has no indexes and checks unique fields itself, so only links to missing records and required fields can be wrong.
+
+### Converting tables on MySQL and MariaDB
+
+**New in Unreleased.** Versions up to 0.3.2 created tables with the collation `utf8mb4_unicode_ci`, where "Ann", "ann" and "Änn" are equal. `doctor --fix` converts them to the collation of new tables, see [Comparing and sorting text](/docs/adapters/mysql#comparing-and-sorting-text). Until then they keep working as before, also next to new tables.
+
+- **Large tables take time, and writing to them has to wait**, because the database copies each one. Stop the application, make a backup and leave free disk space for a copy of the largest table.
+- Column types, defaults, comments, indexes and foreign keys stay. So do columns with a collation you set yourself, tables with another collation, and tables Datrix does not manage.
+- With `idType: "uuid"`, tables linked by foreign keys are converted together, as both sides need the same collation. If a table that Datrix does not manage has such a foreign key, `doctor` names it and leaves the conversion to you.
+- **If it is interrupted**, run `doctor --fix` again. Until it is complete, filters on relations between uuid tables can fail with "Illegal mix of collations", and on MariaDB foreign keys can be missing.
+- Values that were different stay different, except for some rare characters, such as soft hyphens, that only the old collation told apart. If a unique index has such values, `doctor` lists the rows and changes nothing.
 
 **Coming from 0.3.1 or older?** Indexes and relations added to existing tables were not fully applied: `migrate` could stop with `relation "idx_..." already exists`, and the foreign key was missing. Update all `@datrix/*` packages, then run `datrix doctor`.
 

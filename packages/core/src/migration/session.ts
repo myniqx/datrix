@@ -17,6 +17,7 @@ import {
 	ImportReader,
 	QueryRunner,
 	RowSummary,
+	OutdatedTextComparison,
 } from "../types/adapter";
 import {
 	SchemaDefinition,
@@ -1652,6 +1653,14 @@ export class MigrationSession {
 			return stored ? [{ name, schema, stored }] : [];
 		});
 		return findUnenforcedUnique(inspector, tables);
+	}
+
+	/**
+	 * Tables that still compare text the way older versions created them.
+	 * `diagnose()` repairs them. Read-only, and never looks at the rows.
+	 */
+	async findOutdatedText(): Promise<readonly OutdatedTextComparison[]> {
+		return (await this.adapter.inspector?.textComparison?.findOutdated()) ?? [];
 	}
 
 	private async findForeignKeyConflict(

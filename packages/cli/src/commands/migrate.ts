@@ -477,6 +477,21 @@ async function warnAboutUnenforcedUnique(
 	);
 }
 
+/** Tables of older versions on MySQL / MariaDB */
+async function warnAboutOutdatedText(session: MigrationSession): Promise<void> {
+	const tables = (await session.findOutdatedText()).flatMap(
+		(group) => group.tables,
+	);
+	if (tables.length === 0) return;
+	logger.warn(
+		[
+			"Filters and unique fields ignore case and accents in tables from an older version:",
+			`    ${tables.join(", ")}`,
+			"  Run 'datrix doctor' to check this and 'datrix doctor --fix' to convert them.",
+		].join("\n"),
+	);
+}
+
 /**
  * Run pending migrations
  */
@@ -490,6 +505,7 @@ async function runPendingMigrations(
 		logger.log("");
 		logger.info("No pending migrations - database is up to date");
 		await warnAboutUnenforcedUnique(session);
+		await warnAboutOutdatedText(session);
 		logger.log("");
 		return;
 	}
@@ -611,6 +627,9 @@ async function printJsonPreview(
 		unenforcedUnique: session.hasChanges()
 			? null
 			: await session.findUnenforcedUnique(),
+		outdatedText: session.hasChanges()
+			? null
+			: (await session.findOutdatedText()).flatMap(({ tables }) => tables),
 	};
 	await new Promise<void>((resolve) => {
 		process.stdout.write(`${JSON.stringify(preview, null, 2)}\n`, () =>
@@ -657,6 +676,7 @@ export async function displayMigrationStatus(
 	if (!session.hasChanges()) {
 		logger.info("Database is up to date - no pending changes");
 		await warnAboutUnenforcedUnique(session);
+		await warnAboutOutdatedText(session);
 	} else if (session.idTypeChange) {
 		logger.log(
 			yellow(

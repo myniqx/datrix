@@ -246,7 +246,7 @@ export function getMissingId(): DatrixId {
  *
  * // Docker commands for test databases:
  * // docker run -d --name mysql-test -e MYSQL_ROOT_PASSWORD=datrix -e MYSQL_USER=datrix -e MYSQL_PASSWORD=datrix -e MYSQL_DATABASE=datrix -p 3306:3306 mysql:8.0
- * // docker run -d --name mariadb-test -e MYSQL_ROOT_PASSWORD=datrix -e MYSQL_USER=datrix -e MYSQL_PASSWORD=datrix -e MYSQL_DATABASE=datrix -p 3307:3306 mariadb:10.5
+ * // docker run -d --name mariadb-test -e MYSQL_ROOT_PASSWORD=datrix -e MYSQL_USER=datrix -e MYSQL_PASSWORD=datrix -e MYSQL_DATABASE=datrix -p 3307:3306 mariadb:10.11
  * // docker run -d --name postgres-test -e POSTGRES_USER=datrix_test -e POSTGRES_PASSWORD=datrix_test -e POSTGRES_DB=datrix_test -p 5432:5432 postgres:16
  * // docker run -d --name mongodb-test -p 27017:27017 mongo:7
  */

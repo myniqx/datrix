@@ -10,6 +10,7 @@
 - **Fixed:** `updateMany` that matches nothing no longer writes related records, and `upsert` writes relations to an existing record when they are the only fields to update.
 - **Fixed:** dot paths of `populate` that start with the same relation replaced each other, and `select: "name"` left the field out.
 - **Fixed:** `{ team: 5, teamId: { $ne: 3 } }` in one `where` lost one of the conditions.
+- The doctor finds tables of older versions on MySQL / MariaDB that ignore case and accents, and converts them. `MigrationSession.findOutdatedText()` lists them; adapters support it with `inspector.textComparison`.
 - **Breaking:** `$startsWith` and `$endsWith` are case-sensitive on every database. PostgreSQL and MongoDB ignored case. Use the new `$istartsWith` and `$iendsWith` for that.
 - **Breaking:** on SQL databases, `$ne`, `$nin`, `$notContains` and `$not` on a field also find records without a value, as on MongoDB and json. See the release notes.
 - **Breaking:** a null check on only the id of a `hasOne` relation (`{ profile: { id: null } }`) means "without a related record", as on `belongsTo`. It found nothing.

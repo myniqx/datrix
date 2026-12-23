@@ -51,7 +51,7 @@ export async function createTestDatabase(
 			);
 			if (rowCount) return true;
 			await client.query(
-				`CREATE DATABASE "${dbName}" LC_COLLATE = 'C' LC_CTYPE = 'C' TEMPLATE = template0`,
+				`CREATE DATABASE "${dbName}" LC_COLLATE = 'C' LC_CTYPE = 'C.UTF-8' TEMPLATE = template0`,
 			);
 			return false;
 		});

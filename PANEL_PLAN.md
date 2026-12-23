@@ -274,8 +274,6 @@ Known and not fixed:
 - Without `nulls`, records without a value come last on json, first on MySQL and
   MongoDB (ascending), and last on PostgreSQL (ascending, first if descending).
 - `delete` and `update` in a relation reach records of other parents as well.
-- MySQL / MariaDB: `$eq`, `$ne`, `$in` and `$nin` on text ignore case and accents,
-  because of the collation of the tables. The other databases respect them.
 
 Count on one million rows through Datrix, median of 5 runs, data in memory (a
 cold disk is slower):

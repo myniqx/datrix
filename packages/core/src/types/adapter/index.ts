@@ -266,6 +266,28 @@ export interface DuplicateSummary {
 	}[];
 }
 
+/** Tables created by an older version, which compare text differently */
+export interface OutdatedTextComparison {
+	/** Linked by foreign keys, so they can only be converted together */
+	readonly tables: readonly string[];
+	/** Names of the rules in the database */
+	readonly from: string;
+	readonly to: string;
+	/** Tables Datrix does not manage that prevent the conversion */
+	readonly blockedBy: readonly string[];
+}
+
+/**
+ * For databases where every table has its own rules for whether two texts are
+ * equal.
+ */
+export interface TextComparisonInspector {
+	/** Read-only, and never looks at the rows */
+	findOutdated(): Promise<readonly OutdatedTextComparison[]>;
+	/** Converts the table and all tables that have to go with it */
+	convert(tableName: string): Promise<void>;
+}
+
 /**
  * Reads the real database structure, as opposed to `getTableSchema`, which
  * returns what `_datrix` recorded. Used by `datrix doctor`, and by
@@ -286,6 +308,9 @@ export interface StructureInspector {
 	 * NOT NULL constraints; all columns are checked then.
 	 */
 	getNullableColumns?(tableName: string): Promise<readonly string[]>;
+
+	/** Absent when all tables compare text in the same way */
+	readonly textComparison?: TextComparisonInspector;
 
 	/** Absent when the database has no native foreign keys */
 	readonly foreignKeys?: {
