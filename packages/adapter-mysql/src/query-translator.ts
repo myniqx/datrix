@@ -993,23 +993,22 @@ export class MySQLQueryTranslator implements QueryTranslator {
 				}
 				return `${fieldName} NOT IN (${value.map((v) => this.addParam(v, currentSchema, fieldPath)).join(", ")})`;
 
-			// Case-sensitivity note: tables use the case-insensitive
-			// utf8mb4_unicode_ci collation, so the non-`i` variants force a
-			// binary collation to honor the contract ($like/$contains/... are
-			// case-SENSITIVE; $ilike/$icontains/... are not). Adapter-added `%`
-			// wrappers escape LIKE metacharacters with an explicit ESCAPE.
+			// Patterns are compared by character code, so that they find the same
+			// whatever collation a table has: accents always count, and case does
+			// except for the `i` variants. Adapter-added `%` wrappers escape LIKE
+			// metacharacters with an explicit ESCAPE.
 			case "$like":
 				return `${fieldName} COLLATE utf8mb4_bin LIKE ${this.addParam(value, currentSchema, fieldPath)}`;
 
 			case "$ilike":
 				// MySQL doesn't have ILIKE, use LOWER() workaround
-				return `LOWER(${fieldName}) LIKE LOWER(${this.addParam(value, currentSchema, fieldPath)})`;
+				return `LOWER(${fieldName}) COLLATE utf8mb4_bin LIKE LOWER(${this.addParam(value, currentSchema, fieldPath)})`;
 
 			case "$contains":
 				return `${fieldName} COLLATE utf8mb4_bin LIKE ${this.addParam(`%${escapeLikePattern(String(value))}%`, currentSchema, fieldPath)} ESCAPE '\\\\'`;
 
 			case "$icontains":
-				return `LOWER(${fieldName}) LIKE LOWER(${this.addParam(`%${escapeLikePattern(String(value))}%`, currentSchema, fieldPath)}) ESCAPE '\\\\'`;
+				return `LOWER(${fieldName}) COLLATE utf8mb4_bin LIKE LOWER(${this.addParam(`%${escapeLikePattern(String(value))}%`, currentSchema, fieldPath)}) ESCAPE '\\\\'`;
 
 			case "$notContains":
 				return `${fieldName} COLLATE utf8mb4_bin NOT LIKE ${this.addParam(`%${escapeLikePattern(String(value))}%`, currentSchema, fieldPath)} ESCAPE '\\\\'`;
@@ -1021,25 +1020,16 @@ export class MySQLQueryTranslator implements QueryTranslator {
 				return `${fieldName} COLLATE utf8mb4_bin LIKE ${this.addParam(`%${escapeLikePattern(String(value))}`, currentSchema, fieldPath)} ESCAPE '\\\\'`;
 
 			case "$istartsWith":
-				return `LOWER(${fieldName}) LIKE LOWER(${this.addParam(`${escapeLikePattern(String(value))}%`, currentSchema, fieldPath)}) ESCAPE '\\\\'`;
+				return `LOWER(${fieldName}) COLLATE utf8mb4_bin LIKE LOWER(${this.addParam(`${escapeLikePattern(String(value))}%`, currentSchema, fieldPath)}) ESCAPE '\\\\'`;
 
 			case "$iendsWith":
-				return `LOWER(${fieldName}) LIKE LOWER(${this.addParam(`%${escapeLikePattern(String(value))}`, currentSchema, fieldPath)}) ESCAPE '\\\\'`;
+				return `LOWER(${fieldName}) COLLATE utf8mb4_bin LIKE LOWER(${this.addParam(`%${escapeLikePattern(String(value))}`, currentSchema, fieldPath)}) ESCAPE '\\\\'`;
 
 			case "$regex": {
-				// MySQL uses REGEXP; case-sensitive via binary collation unless
-				// the RegExp carries an `i` flag (CI collation handles that)
-				if (value instanceof RegExp) {
-					const patternParam = this.addParam(
-						value.source,
-						currentSchema,
-						fieldPath,
-					);
-					return value.flags.includes("i")
-						? `${fieldName} REGEXP ${patternParam}`
-						: `${fieldName} COLLATE utf8mb4_bin REGEXP ${patternParam}`;
-				}
-				return `${fieldName} COLLATE utf8mb4_bin REGEXP ${this.addParam(value, currentSchema, fieldPath)}`;
+				const { source, flags } =
+					value instanceof RegExp ? value : { source: value, flags: "" };
+				const pattern = flags.includes("i") ? `(?i)${source}` : source;
+				return `${fieldName} COLLATE utf8mb4_bin REGEXP ${this.addParam(pattern, currentSchema, fieldPath)}`;
 			}
 
 			case "$exists":

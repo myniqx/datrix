@@ -232,6 +232,11 @@ export interface MigrationPlanView extends MigrationStatus {
 	 * null: not checked, there are changes to apply first
 	 */
 	readonly unenforcedUnique: readonly UnenforcedUnique[] | null;
+	/**
+	 * Tables that ignore case and accents, as older versions created them on
+	 * MySQL and MariaDB, a case for the doctor. null as above
+	 */
+	readonly outdatedText: readonly string[] | null;
 }
 
 export interface PanelQuestion {

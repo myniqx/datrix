@@ -404,6 +404,9 @@ export class Migrations {
 				unenforcedUnique: session.hasChanges()
 					? null
 					: await session.findUnenforcedUnique(),
+				outdatedText: session.hasChanges()
+					? null
+					: (await session.findOutdatedText()).flatMap(({ tables }) => tables),
 			},
 		};
 	}

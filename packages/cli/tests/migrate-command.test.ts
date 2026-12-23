@@ -30,6 +30,7 @@ interface FakeSessionOverrides {
 	readonly hasChanges?: boolean;
 	readonly conflicts?: unknown[];
 	readonly unenforced?: unknown[];
+	readonly outdated?: { tables: string[] }[];
 }
 
 function fakeSession(overrides: FakeSessionOverrides = {}): {
@@ -62,6 +63,7 @@ function fakeSession(overrides: FakeSessionOverrides = {}): {
 			resolved.add(args[0]);
 		},
 		findUnenforcedUnique: async () => overrides.unenforced ?? [],
+		findOutdatedText: async () => overrides.outdated ?? [],
 		apply,
 	} as unknown as MigrationSession;
 
@@ -150,11 +152,16 @@ describe("unique columns the database does not enforce", () => {
 		["--dry-run", (s: MigrationSession) => migrateCommand({ dryRun: true }, s)],
 		["--status", displayMigrationStatus],
 	])("%s refers to the doctor when up to date", async (_name, run) => {
-		const { session } = fakeSession({ hasChanges: false, unenforced });
+		const { session } = fakeSession({
+			hasChanges: false,
+			unenforced,
+			outdated: [{ tables: ["old_table"] }],
+		});
 		const text = await output(() => run(session));
 		expect(text).toContain("up to date");
 		expect(text).toContain("users: email");
 		expect(text).toContain("items: no + code");
+		expect(text).toContain("old_table");
 		expect(text).toContain("datrix doctor");
 
 		const { session: healthy } = fakeSession({ hasChanges: false });
@@ -490,6 +497,16 @@ describe("answers without a terminal (--resolve, --json)", () => {
 		});
 		const { session: pending } = fakeSession({ unenforced });
 		expect(await preview(pending)).toMatchObject({ unenforcedUnique: null });
+	});
+
+	it("lists tables that compare text the old way", async () => {
+		const outdated = [{ tables: ["users", "items"] }, { tables: ["tags"] }];
+		const { session: upToDate } = fakeSession({ hasChanges: false, outdated });
+		expect(await preview(upToDate)).toMatchObject({
+			outdatedText: ["users", "items", "tags"],
+		});
+		const { session: pending } = fakeSession({ outdated });
+		expect(await preview(pending)).toMatchObject({ outdatedText: null });
 	});
 
 	it("rejects --json without --dry-run", async () => {

@@ -4,6 +4,7 @@ import type {
 	PhysicalForeignKey,
 	PhysicalIndex,
 	StructureInspector,
+	TextComparisonInspector,
 } from "@datrix/core";
 
 const ACTIONS: Record<string, string> = {
@@ -20,6 +21,7 @@ export class MySQLInspector implements StructureInspector {
 	constructor(
 		private readonly pool: Pool,
 		private readonly database: string,
+		readonly textComparison: TextComparisonInspector,
 	) {}
 
 	private async select(

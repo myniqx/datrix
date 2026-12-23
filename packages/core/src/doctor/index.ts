@@ -13,6 +13,7 @@ import { columnRecordsCheck } from "./column-records";
 import { foreignKeysCheck } from "./foreign-keys";
 import { indexRecordsCheck } from "./index-records";
 import { requiredFieldsCheck } from "./required-fields";
+import { textComparisonCheck } from "./text-comparison";
 import { uniqueFieldsCheck } from "./unique-fields";
 import type {
 	DoctorCheck,
@@ -32,6 +33,8 @@ export type {
 } from "./types";
 
 const DOCTOR_CHECKS: readonly DoctorCheck[] = [
+	// First: foreign keys can only be repaired between converted tables
+	textComparisonCheck,
 	columnRecordsCheck,
 	indexRecordsCheck,
 	uniqueFieldsCheck,

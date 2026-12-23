@@ -5,15 +5,20 @@ import { escapeIdentifier } from "./helpers";
 
 /**
  * Rows a unique index on `columns` would reject.
+ *
+ * @param compared - What the index would compare, when it is not the columns
+ * as they are now
  */
 export async function findDuplicates(
 	pool: Pool,
 	tableName: string,
 	columns: readonly string[],
 	sampleSize: number,
+	compared: readonly string[] = columns.map(escapeIdentifier),
 ): Promise<DuplicateSummary> {
 	const names = columns.map(escapeIdentifier);
-	// GROUP BY compares with the collation of the column, as the index does
+	// GROUP BY compares with the collation of the column, as the index does: a
+	// new index never changes it
 	const [rows] = await pool.query<RowDataPacket[]>(
 		`SELECT ${names.map((name, i) => `MIN(${name}) AS v${i}`).join(", ")},
 		        COUNT(*) AS rowTotal,
@@ -21,9 +26,9 @@ export async function findDuplicates(
 		        SUBSTRING_INDEX(GROUP_CONCAT(\`id\` ORDER BY \`id\`), ',', ${sampleSize}) AS ids
 		 FROM ${escapeIdentifier(tableName)}
 		 WHERE ${names.map((name) => `${name} IS NOT NULL`).join(" AND ")}
-		 GROUP BY ${names.join(", ")}
+		 GROUP BY ${compared.join(", ")}
 		 HAVING COUNT(*) > 1
-		 ORDER BY COUNT(*) DESC, ${names.join(", ")}
+		 ORDER BY COUNT(*) DESC, ${names.map((_, i) => `v${i}`).join(", ")}
 		 LIMIT ${sampleSize}`,
 	);
 	return {
