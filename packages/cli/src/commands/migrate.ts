@@ -8,8 +8,7 @@
  * - Status display (--status)
  */
 
-import path from "node:path";
-import fs from "node:fs/promises";
+import type { IdConversion } from "@datrix/panel";
 import type {
 	DataConflict,
 	ForeignKeyConflict,
@@ -37,8 +36,7 @@ import {
 	formatQuestions,
 	type Question,
 } from "./migrate-questions";
-import { ZipExportWriter } from "../export-import/zip-writer";
-import { ZipImportReader } from "../export-import/zip-reader";
+import { convertIds, idConversionFiles } from "./convert-ids";
 
 /**
  * Convert the database to the configured idType (int ↔ uuid).
@@ -52,15 +50,8 @@ async function runIdTypeChange(
 	options: MigrateCommandOptions,
 ): Promise<void> {
 	const change = session.idTypeChange!;
-	const timestamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-	const backupPath = path.resolve(
-		process.cwd(),
-		`datrix-idtype-backup_${timestamp}.zip`,
-	);
-	const mappingPath = path.resolve(
-		process.cwd(),
-		`datrix-idtype-mapping_${timestamp}.json`,
-	);
+	const files = idConversionFiles();
+	const { backupPath, mappingPath } = files;
 
 	logger.log("");
 	logger.log(yellow(`idType change detected: ${change.from} → ${change.to}`));
@@ -111,36 +102,18 @@ async function runIdTypeChange(
 
 	spinner.start(`Converting ids (${change.from} → ${change.to})...`);
 
-	let result: Awaited<ReturnType<MigrationSession["applyIdTypeChange"]>>;
+	let result: IdConversion;
 	try {
-		result = await session.applyIdTypeChange({
-			backup: new ZipExportWriter(backupPath, options.verbose),
-			openBackup: () => new ZipImportReader(backupPath, options.verbose),
-		});
+		result = await convertIds(session, files, options.verbose);
 	} catch (error) {
 		spinner.fail("idType change failed");
-		throw new CLIError(
-			`Failed to convert ids: ${formatError(error)}. ` +
-				`If a backup was written, restore it with: datrix import ${backupPath}`,
-			"EXECUTION_ERROR",
-			error,
-		);
+		throw error;
 	}
-
-	await fs.writeFile(
-		mappingPath,
-		JSON.stringify(
-			{ from: change.from, to: change.to, tables: result.mapping },
-			null,
-			2,
-		),
-		"utf-8",
-	);
 
 	spinner.succeed(`Ids converted to ${change.to}`);
 	logger.log("");
-	for (const [table, ids] of Object.entries(result.mapping)) {
-		logger.log(`  ${table}: ${Object.keys(ids).length} record(s)`);
+	for (const [table, count] of Object.entries(result.tables)) {
+		logger.log(`  ${table}: ${count} record(s)`);
 	}
 	if (result.nulledReferences > 0) {
 		logger.log(

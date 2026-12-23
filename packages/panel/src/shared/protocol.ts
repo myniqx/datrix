@@ -2,7 +2,13 @@
  * RPC contract shared by the server and the browser client.
  */
 
-import type { FieldType, RelationKind } from "@datrix/core";
+import type {
+	FieldType,
+	IdType,
+	OperationDescription,
+	OperationStatus,
+	RelationKind,
+} from "@datrix/core";
 
 /** `POST` target of every RPC call */
 export const RPC_PATH = "/rpc";
@@ -29,13 +35,40 @@ export const DATA_METHODS = {
 
 export type DataMethod = keyof typeof DATA_METHODS;
 
+export const isWriteMethod = (method: DataMethod): boolean =>
+	!/^(find|count)/.test(method);
+
 /** Methods that are not part of the CRUD interface, by result type */
 export interface MetaResults {
 	"meta.info": PanelInfo;
 	"meta.schemas": readonly PanelSchema[];
 }
 
-export type RpcMethod = DataMethod | keyof MetaResults;
+/** Methods of the migrate and doctor screens, by signature */
+export interface ActionMethods {
+	/** Read-only and quick: whether the database matches the config */
+	"migrate.status": () => MigrationStatus;
+	/** Starts a new plan. Only the latest plan can be answered and applied. */
+	"migrate.plan": () => MigrationPlanView;
+	/**
+	 * Replaces all answers, by question id, and returns the plan they lead to
+	 * under a new id. Answers to questions that no longer exist are dropped.
+	 */
+	"migrate.resolve": (
+		planId: string,
+		answers: Readonly<Record<string, string>>,
+	) => MigrationPlanView;
+	"migrate.apply": (planId: string) => MigrationOutcome;
+	"doctor.diagnose": () => Diagnosis;
+	/** Repairs issues of the latest diagnosis, by their `key` */
+	"doctor.fix": (
+		diagnosisId: string,
+		keys: readonly string[],
+		options: { readonly nullOrphans: boolean },
+	) => readonly FixOutcome[];
+}
+
+export type RpcMethod = DataMethod | keyof MetaResults | keyof ActionMethods;
 
 export interface RpcRequest {
 	readonly method: string;
@@ -143,4 +176,120 @@ export interface PanelRelation {
 		readonly allowedTypes?: readonly string[];
 		readonly maxSize?: number;
 	};
+}
+
+export interface MigrationStatus {
+	readonly pending: boolean;
+	/** Schemas whose table, or a column of it, does not exist yet */
+	readonly outdated: readonly string[];
+}
+
+export interface MigrationPlanView extends MigrationStatus {
+	readonly id: string;
+	/** When set, there are no other changes */
+	readonly idTypeChange: {
+		readonly from: IdType;
+		readonly to: IdType;
+		/** false: only `datrix migrate` can do it */
+		readonly convertible: boolean;
+	} | null;
+	readonly questions: readonly PanelQuestion[];
+	/** Every question has an answer */
+	readonly ready: boolean;
+	/** null while it depends on an open question */
+	readonly changes: readonly PanelChange[] | null;
+}
+
+export interface PanelQuestion {
+	readonly id: string;
+	readonly title: string;
+	readonly message: string;
+	/** Schema of the affected rows, null when the config does not have it */
+	readonly schema: string | null;
+	readonly rows?: RowSample;
+	/** Values that are not unique, for fields that have to be */
+	readonly duplicates?: readonly (RowSample & {
+		readonly values: readonly unknown[];
+	})[];
+	/** Empty when the rows can only be corrected by hand */
+	readonly options: readonly {
+		/** Value to send; `<id>` stands for the id of a record of `target` */
+		readonly answer: string;
+		readonly description: string;
+	}[];
+	readonly target?: string;
+	readonly answer: string | null;
+}
+
+export interface RowSample {
+	readonly count: number;
+	readonly sampleIds: readonly (string | number)[];
+}
+
+export interface PanelChange {
+	readonly type: OperationDescription["type"];
+	readonly table: string | null;
+	readonly text: string;
+	readonly details: readonly string[];
+	/** Deletes or overwrites data */
+	readonly destructive: boolean;
+	/** Records in a table that is deleted */
+	readonly records?: number;
+}
+
+export interface MigrationOutcome {
+	readonly ok: boolean;
+	readonly error: string | null;
+	/** The database may lack the structure Datrix recorded, see doctor */
+	readonly mismatch: boolean;
+	readonly warnings: readonly string[];
+	/** Milliseconds */
+	readonly executionTime: number;
+	readonly changes: readonly (PanelChange & {
+		readonly status: OperationStatus;
+		readonly error?: string;
+	})[];
+	/** Result of an id type change */
+	readonly conversion: IdConversion | null;
+}
+
+export interface IdConversion {
+	readonly from: IdType;
+	readonly to: IdType;
+	readonly backupPath: string;
+	/** JSON file with the new id of every old one */
+	readonly mappingPath: string;
+	/** Converted records by table */
+	readonly tables: Readonly<Record<string, number>>;
+	/** Foreign keys that pointed at missing records and were set to null */
+	readonly nulledReferences: number;
+	/** Junction rows that pointed at missing records and were dropped */
+	readonly droppedJunctionRows: number;
+}
+
+export interface Diagnosis {
+	readonly id: string;
+	readonly checks: readonly {
+		readonly id: string;
+		readonly title: string;
+		readonly issues: readonly PanelIssue[];
+	}[];
+}
+
+export interface PanelIssue {
+	readonly key: string;
+	readonly table: string;
+	readonly schema: string | null;
+	readonly message: string;
+	readonly details: readonly string[];
+	/** What the repair does, null when it has to be done by hand */
+	readonly fix: string | null;
+	/** The repair removes links to missing records, which has to be allowed */
+	readonly needsNullOrphans: boolean;
+}
+
+export interface FixOutcome {
+	readonly key: string;
+	readonly status: "fixed" | "skipped" | "failed";
+	readonly reason: string | null;
 }

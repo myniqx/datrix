@@ -149,11 +149,12 @@ export async function findDefaultConflict(
 		limit: ROW_SAMPLE_SIZE,
 	});
 	const summary = { count, sampleIds: rows.map((row) => row.id as IdValue) };
+	const shown = definition.sensitive ? "***" : value;
 	return duplicateConflict(
 		tableName,
 		[column],
-		{ count: 1, samples: [{ values: [value], rows: summary }] },
-		`${quoteColumns([column])} must be unique, but its default ${JSON.stringify(value)} would be written into ${describeRows(summary)}`,
+		{ count: 1, samples: [{ values: [shown], rows: summary }] },
+		`${quoteColumns([column])} must be unique, but its default ${JSON.stringify(shown)} would be written into ${describeRows(summary)}`,
 	);
 }
 
@@ -177,13 +178,28 @@ function duplicateConflict(
 const quoteColumns = (columns: readonly string[]): string =>
 	columns.map((column) => `'${column}'`).join(" + ");
 
+/** The column of a `sensitive` relation is as secret as the relation */
+function isSensitiveColumn(
+	schema: SchemaDefinition | undefined,
+	column: string,
+): boolean {
+	return Object.entries(schema?.fields ?? {}).some(
+		([name, field]) =>
+			field.sensitive === true &&
+			(name === column ||
+				(field.type === "relation" &&
+					field.kind === "belongsTo" &&
+					field.foreignKey === column)),
+	);
+}
+
 /** Values end up in terminals and logs */
 export function maskDuplicates(
 	duplicates: DuplicateSummary,
 	columns: readonly string[],
 	schema: SchemaDefinition | undefined,
 ): DuplicateSummary {
-	const hidden = columns.map((column) => schema?.fields[column]?.sensitive);
+	const hidden = columns.map((column) => isSensitiveColumn(schema, column));
 	return {
 		...duplicates,
 		samples: duplicates.samples.map((sample) => ({

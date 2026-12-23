@@ -5,6 +5,7 @@
 
 import {
 	RESERVED_FIELDS,
+	type Datrix,
 	type FieldDefinition,
 	type RelationField,
 	type SchemaDefinition,
@@ -181,4 +182,13 @@ export function describeSchema(
 		),
 		referencedBy: findReferences(schema, all),
 	};
+}
+
+export function schemaOfTable(
+	datrix: Datrix,
+	table: string,
+): SchemaDefinition | undefined {
+	return datrix
+		.getAllSchemas()
+		.find((schema) => (schema.tableName ?? schema.name) === table);
 }

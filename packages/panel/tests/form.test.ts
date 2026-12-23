@@ -4,6 +4,7 @@ import type { Datrix } from "@datrix/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { serializeError } from "../src/errors";
 import { MediaFiles } from "../src/media";
+import { Jobs } from "../src/jobs";
 import { createRpcHandler } from "../src/rpc";
 import {
 	type PanelField,
@@ -612,7 +613,9 @@ describe("against datrix", () => {
 	beforeAll(async () => {
 		project = await createProject();
 		datrix = project.datrix;
-		rpc = createRpcHandler(datrix, new MediaFiles(datrix));
+		rpc = createRpcHandler(datrix, new MediaFiles(datrix), new Jobs(), {
+			secrets: [],
+		});
 		const all = (await call("meta.schemas")) as PanelSchema[];
 		post = all.find((item) => item.name === "post")!;
 	});

@@ -15,6 +15,7 @@ import type * as Panel from "@datrix/panel";
 import { CLIError } from "../types";
 import type { PanelCommandOptions } from "../types";
 import { bold, cyan, logger } from "../utils/logger";
+import { convertIds } from "./convert-ids";
 
 const PANEL_PACKAGE = "@datrix/panel";
 
@@ -119,7 +120,10 @@ export async function panelCommand(
 	datrix: Datrix,
 	options: PanelCommandOptions,
 ): Promise<void> {
-	const handle = await panel.startPanel(datrix, { port: options.port });
+	const handle = await panel.startPanel(datrix, {
+		port: options.port,
+		convertIds: (session) => convertIds(session),
+	});
 	const { adapter, host, database } = handle.info;
 
 	console.log();
@@ -138,6 +142,11 @@ export async function panelCommand(
 	try {
 		await waitForStop();
 	} finally {
+		if (handle.busy) {
+			logger.info(
+				"Finishing the running database change. Do not interrupt it.",
+			);
+		}
 		await handle.close();
 	}
 }

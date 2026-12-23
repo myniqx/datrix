@@ -10,7 +10,10 @@ export type PanelErrorCode =
 	| "PANEL_UNAUTHORIZED"
 	| "PANEL_FORBIDDEN"
 	| "PANEL_NOT_FOUND"
-	| "PANEL_PORT_IN_USE";
+	| "PANEL_PORT_IN_USE"
+	| "PANEL_OUTDATED"
+	| "PANEL_UNANSWERED"
+	| "PANEL_BUSY";
 
 /** A request the panel itself refuses */
 export class PanelError extends DatrixError {
@@ -41,7 +44,7 @@ function isDatrixErrorLike(
 const URL_CREDENTIALS = /([a-z][a-z0-9+.-]*:\/\/)[^\s"'`]*@/gi;
 
 /** Replaces connection credentials in every string of `value` */
-function redact(value: unknown, secrets: readonly string[]): unknown {
+export function redact(value: unknown, secrets: readonly string[]): unknown {
 	if (typeof value === "string") {
 		let text = value;
 		for (const secret of secrets) text = text.replaceAll(secret, "***");

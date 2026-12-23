@@ -109,7 +109,10 @@ describe("panelCommand", () => {
 		await vi.waitFor(() =>
 			expect(process.listenerCount("SIGINT")).toBe(before + 1),
 		);
-		expect(startPanel).toHaveBeenCalledWith(datrix, { port: 1 });
+		expect(startPanel).toHaveBeenCalledWith(datrix, {
+			port: 1,
+			convertIds: expect.any(Function),
+		});
 		expect(done).toBe(false);
 		expect(close).not.toHaveBeenCalled();
 

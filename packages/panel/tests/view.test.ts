@@ -3,6 +3,7 @@
 import type { Datrix } from "@datrix/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MediaFiles } from "../src/media";
+import { Jobs } from "../src/jobs";
 import { createRpcHandler } from "../src/rpc";
 import type {
 	PanelField,
@@ -351,7 +352,12 @@ describe("against a database", () => {
 	beforeAll(async () => {
 		project = await createProject();
 		datrix = project.datrix;
-		const handle = createRpcHandler(datrix, new MediaFiles(datrix));
+		const handle = createRpcHandler(
+			datrix,
+			new MediaFiles(datrix),
+			new Jobs(),
+			{ secrets: [] },
+		);
 		rpc = (method, ...args) => handle({ method, args });
 		real = (await rpc("meta.schemas")) as readonly PanelSchema[];
 
