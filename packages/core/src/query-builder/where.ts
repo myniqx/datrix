@@ -357,6 +357,19 @@ export function validateComparisonOperator(
 }
 
 /**
+ * The operand of a logical operator has to be an object with conditions
+ */
+function assertCondition(operator: string, condition: unknown): void {
+	if (
+		typeof condition !== "object" ||
+		condition === null ||
+		Array.isArray(condition)
+	) {
+		throwInvalidValue("where", operator, condition, "condition object");
+	}
+}
+
+/**
  * Validate where clause against schema
  * @param where - WHERE clause to validate
  * @param schema - Schema definition
@@ -387,9 +400,11 @@ export function validateWhereClause<T extends DatrixEntry>(
 
 				// Recursively validate each condition
 				for (const condition of value as readonly WhereClause<T>[]) {
+					assertCondition(key, condition);
 					validateWhereClause(condition, schema, schemaRegistry, depth + 1);
 				}
 			} else if (key === "$not") {
+				assertCondition(key, value);
 				// Recursively validate nested condition
 				validateWhereClause(
 					value as WhereClause<T>,
