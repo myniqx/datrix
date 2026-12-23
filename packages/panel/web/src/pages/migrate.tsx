@@ -100,15 +100,38 @@ function UnenforcedUnique({
 	columns: NonNullable<MigrationPlanView["unenforcedUnique"]>;
 }) {
 	if (found.length === 0) return null;
+	const lists = [
+		[
+			"The database accepts duplicates in columns that have to be unique",
+			found.filter(({ refusesEmpty }) => !refusesEmpty),
+		],
+		[
+			"The database accepts only one row without a value in unique columns",
+			found.filter(({ refusesEmpty }) => refusesEmpty),
+		],
+	] as const;
+	return lists.map(
+		([title, items]) =>
+			items.length > 0 && (
+				<UnenforcedList key={title} title={title} items={items} />
+			),
+	);
+}
+
+function UnenforcedList({
+	title,
+	items,
+}: {
+	title: string;
+	items: NonNullable<MigrationPlanView["unenforcedUnique"]>;
+}) {
 	return (
 		<Alert variant="warning" data-testid="unenforced-unique">
 			<TriangleAlert />
-			<AlertTitle>
-				The database accepts duplicates in columns that have to be unique
-			</AlertTitle>
+			<AlertTitle>{title}</AlertTitle>
 			<AlertDescription>
 				<ul className="my-1.5 grid gap-0.5 font-mono text-[13px]">
-					{found.map(({ table, columns }) => (
+					{items.map(({ table, columns }) => (
 						<li key={`${table} ${columns.join()}`} className="break-words">
 							{table}: {columns.join(" + ")}
 						</li>

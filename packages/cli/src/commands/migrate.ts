@@ -389,9 +389,13 @@ async function warnAboutUnenforcedUnique(
 	if (unenforced.length === 0) return;
 	logger.warn(
 		[
-			"The database accepts duplicates in columns that have to be unique:",
-			...unenforced.map(
-				({ table, columns }) => `    ${table}: ${columns.join(" + ")}`,
+			...list(
+				"The database accepts duplicates in columns that have to be unique:",
+				false,
+			),
+			...list(
+				"The database accepts only one row without a value in unique columns:",
+				true,
 			),
 			"  Run 'datrix doctor' to check this and 'datrix doctor --fix' to repair it.",
 		].join("\n"),
@@ -409,6 +413,12 @@ async function runPendingMigrations(
 
 	if (!session.hasChanges()) {
 		logger.log("");
+	const list = (title: string, refusesEmpty: boolean): readonly string[] => {
+		const lines = unenforced
+			.filter((item) => (item.refusesEmpty ?? false) === refusesEmpty)
+			.map(({ table, columns }) => `    ${table}: ${columns.join(" + ")}`);
+		return lines.length > 0 ? [title, ...lines] : [];
+	};
 		logger.info("No pending migrations - database is up to date");
 		await warnAboutUnenforcedUnique(session);
 		logger.log("");

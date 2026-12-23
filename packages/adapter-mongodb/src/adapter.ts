@@ -46,7 +46,8 @@ import {
 	createFieldUniqueIndex,
 	dropFieldUniqueIndex,
 	findDuplicates,
-	isFieldUniqueIndex,
+	emptyAsValue,
+	uniqueIndexFilter,
 } from "./unique-index";
 import { fillForeignKey, findRows } from "./rows";
 import type { QueryObject, QuerySelectObject } from "@datrix/core";
@@ -86,6 +87,7 @@ import type {
 import { DATRIX_META_MODEL, DATRIX_META_KEY_PREFIX } from "@datrix/core";
 import {
 	applyMetaIndexOperation,
+	getColumnName,
 	getIndexName,
 	isUniqueColumn,
 	pinIndexNames,
@@ -122,13 +124,16 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 		return {
 			async getIndexes(tableName) {
 				const indexes = await db.collection(tableName).indexes();
-				return indexes
-					.filter((i) => !i["partialFilterExpression"] || isFieldUniqueIndex(i))
-					.map((i) => ({
+				return indexes.flatMap((i) => {
+					const empty = emptyAsValue(i);
+					if (!empty) return [];
+					return {
 						name: i.name!,
 						fields: Object.keys(i.key),
 						unique: i.unique ?? false,
-					}));
+						...(empty.length > 0 && { emptyAsValue: empty }),
+					};
+				});
 			},
 		};
 	}
@@ -1197,9 +1202,15 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 			const sessionOpts = session ? { session } : {};
 			const indexChanges: (() => Promise<void>)[] = [];
 			// Fields as they are after the operations handled so far
+			const stored = await this.readSchemaMeta(tableName, session);
 			const fields: Record<string, FieldDefinition | undefined> = {
-				...(await this.readSchemaMeta(tableName, session))?.fields,
+				...stored?.fields,
 			};
+			const affectedIndexes = this.findAffectedIndexes(
+				tableName,
+				stored,
+				operations,
+			);
 			const updateUnique = (
 				column: string,
 				before: FieldDefinition | undefined,
@@ -1245,11 +1256,32 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 						break;
 					}
 					case "renameColumn": {
-						await collection.updateMany(
-							{},
-							{ $rename: { [op.from]: op.to } },
-							sessionOpts,
+						const blocking = (await collection.indexes()).filter(
+							(index) =>
+								index.unique && emptyAsValue(index)?.includes(op.from),
 						);
+						if (blocking.length === 0) {
+							await collection.updateMany(
+								{},
+								{ $rename: { [op.from]: op.to } },
+								sessionOpts,
+							);
+						} else {
+							// To this index, documents without the old name would be
+							// equal. It cannot be dropped in a transaction, so the old
+							// name has to stay as long as it exists.
+							await collection.updateMany(
+								{},
+								[{ $set: { [op.to]: `$${op.from}` } }],
+								sessionOpts,
+							);
+							indexChanges.push(async () => {
+								for (const { name } of blocking) {
+									await this.dropPhysicalIndex(collection, name!);
+								}
+								await collection.updateMany({}, { $unset: { [op.from]: "" } });
+							});
+						}
 						const field = fields[op.from];
 						updateUnique(op.to, undefined, field);
 						updateUnique(op.from, field, undefined);
@@ -1273,6 +1305,12 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 			if (tableName !== DATRIX_META_MODEL) {
 				await this.applyOperationsToMetaSchema(tableName, operations, session);
 			}
+
+			for (const indexName of affectedIndexes) {
+				const change = () => this.rebuildIndex(tableName, indexName);
+				if (runAfterCommit) runAfterCommit(change);
+				else await change();
+			}
 		} catch (error) {
 			if (error instanceof DatrixAdapterError) throw error;
 			const message = error instanceof Error ? error.message : String(error);
@@ -1283,6 +1321,68 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 				cause: error instanceof Error ? error : undefined,
 			});
 		}
+	}
+
+	/**
+	 * Recorded indexes that have to be created again after a change of columns:
+	 * unique ones that need another filter, and those recorded by the name of a
+	 * relation whose column is renamed. In SQL databases they adapt by
+	 * themselves. Core takes care of the others, which it sees change.
+	 */
+	private findAffectedIndexes(
+		tableName: string,
+		stored: SchemaDefinition | undefined,
+		operations: readonly AlterOperation[],
+	): readonly string[] {
+		if (!stored?.indexes) return [];
+		const fields = { ...stored.fields };
+		const renamed = new Set<string>();
+		for (const op of operations) {
+			if (op.type === "modifyColumn") fields[op.column] = op.newDefinition;
+			if (op.type === "renameColumn") renamed.add(op.from);
+		}
+		return stored.indexes
+			.filter((index) => {
+				const columns = index.fields.map((name) =>
+					getColumnName(stored.fields, name),
+				);
+				return (
+					columns.some(
+						(column, i) => renamed.has(column) && column !== index.fields[i],
+					) ||
+					(index.unique === true &&
+						JSON.stringify(uniqueIndexFilter(columns, stored)) !==
+							JSON.stringify(uniqueIndexFilter(columns, { ...stored, fields })))
+				);
+			})
+			.map((index) => getIndexName(tableName, index));
+	}
+
+	/** A missing index is not an error */
+	private async dropPhysicalIndex(
+		collection: Collection<Document>,
+		indexName: string,
+	): Promise<void> {
+		try {
+			await collection.dropIndex(indexName);
+		} catch (error) {
+			// 27 = IndexNotFound
+			if ((error as { code?: unknown }).code !== 27) throw error;
+		}
+	}
+
+	/** Create an index again as `_datrix` describes it now */
+	private async rebuildIndex(
+		tableName: string,
+		indexName: string,
+	): Promise<void> {
+		const schema = await this.readSchemaMeta(tableName);
+		const index = schema?.indexes?.find(
+			(i) => getIndexName(tableName, i) === indexName,
+		);
+		if (!index) return;
+		await this.dropPhysicalIndex(this.db!.collection(tableName), indexName);
+		await this.createIndex(tableName, index, schema);
 	}
 
 	async findDuplicates(
@@ -1346,25 +1446,22 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 			const indexName = getIndexName(tableNameParam, index);
 
 			// Map relation fields to their foreign keys
-			const mappedFields = index.fields.map((fieldName) => {
-				if (schema) {
-					const field = schema.fields[fieldName];
-					if (field && field.type === "relation") {
-						const relationField = field as { foreignKey?: string };
-						return relationField.foreignKey || fieldName;
-					}
-				}
-				return fieldName;
-			});
+			const mappedFields = index.fields.map((fieldName) =>
+				getColumnName(schema?.fields, fieldName),
+			);
 
 			const indexSpec: Record<string, 1> = {};
 			for (const field of mappedFields) {
 				indexSpec[field] = 1;
 			}
 
+			const filter = index.unique
+				? uniqueIndexFilter(mappedFields, schema)
+				: undefined;
 			await collection.createIndex(indexSpec, {
 				unique: index.unique ?? false,
 				name: indexName,
+				...(filter && { partialFilterExpression: filter }),
 			});
 		} catch (error) {
 			if (error instanceof DatrixAdapterError) throw error;
@@ -1391,13 +1488,7 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 		}
 
 		try {
-			const collection = this.db!.collection(tableName);
-			try {
-				await collection.dropIndex(indexName);
-			} catch (error) {
-				// 27 = IndexNotFound
-				if ((error as { code?: unknown }).code !== 27) throw error;
-			}
+			await this.dropPhysicalIndex(this.db!.collection(tableName), indexName);
 
 			if (tableName !== DATRIX_META_MODEL) {
 				await this.applyOperationsToMetaSchema(tableName, [

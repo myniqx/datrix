@@ -208,6 +208,11 @@ export interface PhysicalIndex {
 	readonly name: string;
 	readonly fields: readonly string[];
 	readonly unique: boolean;
+	/**
+	 * Columns in which rows without a value count as equal, so that only one of
+	 * them fits. Absent when no column does, as in SQL.
+	 */
+	readonly emptyAsValue?: readonly string[];
 }
 
 /**

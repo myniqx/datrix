@@ -264,6 +264,9 @@ with a newer core. Level 3 requires:
   `addColumn`, `modifyColumn` (also when `unique` is removed), `renameColumn`,
   `dropColumn`. Any number of rows may have no value, as in SQL.
 - `setUnique` (used by `datrix doctor`) creates a missing constraint.
+- Unique `indexes` do not compare rows without a value in one of their columns
+  either. Where the database would, `PhysicalIndex.emptyAsValue` reports it for
+  `datrix doctor`.
 - `findDuplicates` finds the rows a unique constraint would reject. Core calls it
   before a migration makes something unique and stops if there are any.
 

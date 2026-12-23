@@ -5,6 +5,8 @@
 ### Patch Changes
 
 - **Fixed:** `unique: true` was not enforced. Every unique field now gets a unique index, which any number of documents without a value fit into. Run `datrix doctor --fix` for existing collections.
+- **Fixed:** a unique entry in `indexes` allowed only one document without a value. As in SQL, documents without a value in one of the fields are no longer compared. Run `datrix doctor --fix` for existing collections. Indexes on required fields only do not change.
+- **Fixed:** renaming a column of a unique index failed with a duplicate key error.
 - **Fixed:** filters on the id of a `hasOne` or `hasMany` relation (`{ posts: { id: 1 } }`) looked for the foreign key in the wrong table.
 - Filters for records with or without a related `hasOne` record: `{ profile: { $null: true } }`, also in `update`, `delete`, `count` and the `where` of `populate`.
 - Added `findDuplicates`, `findRows` and the `fillForeignKey` operation for the data checks of `datrix migrate` and `datrix doctor`.

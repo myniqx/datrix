@@ -56,7 +56,7 @@ datrix migrate --yes --resolve "users.name->fullName=rename" --resolve "orders.c
 
 #### Missing unique indexes
 
-If nothing is left to migrate but the database lacks a unique index Datrix has recorded, `migrate` lists the columns and refers to `datrix doctor`. The exit code stays `0`. In `--dry-run --json` they are in `unenforcedUnique` (`null` while there are changes to apply).
+If nothing is left to migrate but the database lacks a unique index Datrix has recorded, or has one that refuses a second row without a value, `migrate` lists the columns and refers to `datrix doctor`. The exit code stays `0`. In `--dry-run --json` they are in `unenforcedUnique` (`null` while there are changes to apply).
 
 #### Changing `idType`
 

@@ -1,12 +1,21 @@
 import type { StructureInspector } from "../types/adapter";
-import { findMissingIndexes, getIndexColumns } from "./index-records";
+import {
+	findMissingIndexes,
+	findTooStrictIndexes,
+	getIndexColumns,
+} from "./index-records";
 import type { DoctorTable } from "./types";
 import { findUnenforcedColumns } from "./unique-fields";
 
-/** Columns `_datrix` records as unique while the database accepts duplicates */
+/**
+ * Columns `_datrix` records as unique while the database accepts duplicates,
+ * or accepts too little.
+ */
 export interface UnenforcedUnique {
 	readonly table: string;
 	readonly columns: readonly string[];
+	/** It refuses duplicates, but also a second row without a value */
+	readonly refusesEmpty?: true;
 }
 
 /**
@@ -34,6 +43,14 @@ export async function findUnenforcedUnique(
 				.map((index) => getIndexColumns(index, stored)),
 		]) {
 			found.set(JSON.stringify([name, columns]), { table: name, columns });
+		}
+		for (const { index } of findTooStrictIndexes(stored, physical)) {
+			const columns = getIndexColumns(index, stored);
+			found.set(JSON.stringify([name, columns]), {
+				table: name,
+				columns,
+				refusesEmpty: true,
+			});
 		}
 	}
 	return [...found.values()];

@@ -4,6 +4,7 @@ import {
 	maskDuplicates,
 } from "../migration/data-conflicts";
 import { isUniqueColumn } from "../migration/structure";
+import { findTooStrictIndexes } from "./index-records";
 import type { PhysicalIndex } from "../types/adapter";
 import type { DoctorCheck, DoctorIssue, DoctorTable } from "./types";
 
@@ -31,7 +32,8 @@ export function findUnenforcedColumns(
  * Every field `_datrix` records as `unique` must be backed by a unique index.
  *
  * Versions up to 0.3.2 did not create one on MongoDB, nor on MySQL / MariaDB
- * when an existing field became unique.
+ * when an existing field became unique. On MongoDB they also created unique
+ * `indexes` that take rows without a value for equal, unlike SQL.
  */
 export const uniqueFieldsCheck: DoctorCheck = {
 	id: "unique-fields",
@@ -40,6 +42,26 @@ export const uniqueFieldsCheck: DoctorCheck = {
 	async detect({ adapter, inspector, tables }) {
 		if (!inspector) return [];
 		const issues: DoctorIssue[] = [];
+
+		for (const { name: table, stored } of tables) {
+			if (!stored.indexes?.some((index) => index.unique)) continue;
+			const physical = await inspector.getIndexes(table);
+			for (const { index, existing } of findTooStrictIndexes(
+				stored,
+				physical,
+			)) {
+				issues.push({
+					check: "unique-fields",
+					table,
+					message: `unique index '${existing.name}' allows only one row without a value in ${index.fields.map((field) => `'${field}'`).join(" + ")}`,
+					fixDescription: "create the index again, without such rows",
+					fix: async () => {
+						await adapter.dropIndex(table, existing.name);
+						await adapter.addIndex(table, index);
+					},
+				});
+			}
+		}
 
 		for (const entry of tables) {
 			const { name: table, schema } = entry;

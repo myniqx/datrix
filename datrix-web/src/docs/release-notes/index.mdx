@@ -15,7 +15,7 @@ Adds a [local web panel](/docs/cli/panel), and fixes unique fields, foreign keys
 ### Upgrading
 
 1. Update **all** `@datrix/*` packages together. Core refuses to migrate with an older adapter; queries keep working.
-2. **MongoDB:** run [`datrix doctor --fix`](/docs/cli#datrix-doctor) if you have `unique` fields. They were not enforced before. Duplicates are listed and have to be corrected by hand first.
+2. **MongoDB:** run [`datrix doctor --fix`](/docs/cli#datrix-doctor) if you have `unique` fields or unique `indexes`. The former were not enforced before, the latter allowed only one document without a value. Duplicates are listed and have to be corrected by hand first.
 3. **MySQL / MariaDB:** run `datrix doctor --fix` as well. A field that became `unique` after its table was created has no index yet.
 4. Run `datrix migrate`, even if you changed no schema. It can show changes to foreign keys that were defined wrongly before (see below).
 
@@ -30,6 +30,8 @@ Adds a [local web panel](/docs/cli/panel), and fixes unique fields, foreign keys
 ### Fixed
 
 - **`unique: true` was not enforced** on MongoDB, and on MySQL / MariaDB not when it was added to an existing field. On PostgreSQL, removing it failed after a rename.
+- **Unique `indexes` on MongoDB** allowed only one document without a value, and for several fields only one per combination of the others. Such documents are no longer compared, as in SQL. `doctor --fix` replaces existing indexes.
+- **Renaming a model** left the foreign key in its junction tables with the old name (`customerId` instead of `clientId`). The next `migrate` failed on SQL databases, and dropping the column would have lost all links. Everything named after the model now follows in the same migration. **Projects left halfway are completed by the next `migrate`**, without a question and with their links. Renaming both models of a `manyToMany` relation, or one that is related to itself, no longer deletes the links.
 - **Foreign key columns depended on the order of the schemas.** Besides `onDelete`, a required relation could get an optional column, and a `hasOne` could lack its unique constraint.
 - **Schemas that refer to each other in a circle** could not be created or dropped on SQL databases. This includes a schema with both a single and a multiple file field.
 - A new table that refers to a table renamed in the same migration.
@@ -37,6 +39,7 @@ Adds a [local web panel](/docs/cli/panel), and fixes unique fields, foreign keys
 - `disconnect` on `hasOne` and `hasMany` also unlinked records of another parent, and `set` failed for required relations.
 - Filters on the id of a `hasOne` or `hasMany` relation, and on PostgreSQL a relation filter together with `populate`.
 - `{ profile: 5 }`, `{ profile: null }` and `{ profile: { $null: true } }` on a `hasOne` relation failed. They now find records by the id of, or [with or without](/docs/core/query#filter-by-the-relation-itself), a related record. With adapters from an older version they are refused.
+- JSON adapter: a unique index on a relation was not enforced.
 - JSON adapter: after a model was renamed, its relations could not be populated or filtered.
 - PostgreSQL: the process ended when the server closed an idle connection, e.g. because it was restarted.
 
@@ -44,7 +47,7 @@ Adds a [local web panel](/docs/cli/panel), and fixes unique fields, foreign keys
 
 - **`datrix migrate` looks for duplicates** before a field or index becomes unique, on every database, and stops with the values and their rows. See [Existing data that does not fit](/docs/cli#existing-data-that-does-not-fit).
 - **Relations are checked against existing rows on MongoDB and JSON too.** Empty required relations and links to missing records are found before anything is changed, with the same questions and answers as on SQL databases.
-- **`datrix migrate` no longer just says "up to date"** when a unique index is missing in the database. It lists the columns and refers to `datrix doctor`, also with `--dry-run --json` and in the panel. The exit code stays `0`.
+- **`datrix migrate` no longer just says "up to date"** when a unique index is missing in the database. It lists the columns and refers to `datrix doctor`, as it does for a unique index that is too strict, also with `--dry-run --json` and in the panel. The exit code stays `0`.
 - **`datrix doctor` checks unique fields** and creates missing indexes with `--fix`. On MongoDB and JSON it also finds links to missing records, so it can report problems and exit with `1` where it did not before.
 
 ### core

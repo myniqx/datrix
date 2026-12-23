@@ -145,7 +145,7 @@ datrix migrate --yes \
 - **Missing or invalid answers** stop the migration before anything is changed; the error lists the possible answers.
 - **Answers no question asked for** are ignored with a warning, so the same command works on a database that is already migrated or has no affected rows.
 - **Empty `options`** means the rows have to be corrected by hand.
-- **`unenforcedUnique`** (New in Unreleased) lists unique columns the database does not enforce, as `{ "table", "columns" }`. Run [`datrix doctor`](#datrix-doctor) if it is not empty. It is `null` while there are changes to apply.
+- **`unenforcedUnique`** (New in Unreleased) lists unique columns the database does not enforce, as `{ "table", "columns" }`. With `"refusesEmpty": true`, the database enforces them, but also refuses a second document without a value. Run [`datrix doctor`](#datrix-doctor) if it is not empty. It is `null` while there are changes to apply.
 
 In a terminal, `--resolve` also works; only the remaining questions are asked.
 
@@ -212,7 +212,7 @@ export default defineConfig(() => ({
 
 **New in 0.3.2.** `migrate` compares your schemas with the structure Datrix recorded in its `_datrix` table. If the database itself differs from those records (after a manual `ALTER TABLE`, or because of a bug in an older version), `migrate` cannot see it. `doctor` compares the records with the real database.
 
-**New (Unreleased):** if nothing is left to migrate but a unique index is missing in the database, `migrate` lists the columns and refers to `doctor`. Its exit code stays `0`.
+**New (Unreleased):** if nothing is left to migrate but a unique index is missing in the database or is too strict, `migrate` lists the columns and refers to `doctor`. Its exit code stays `0`.
 
 ```bash
 datrix doctor                        # report only, changes nothing
@@ -227,6 +227,7 @@ datrix doctor --fix --null-orphans   # also clear foreign keys that point at mis
 | Unique fields | A `unique` field the database does not enforce | Creates the unique index; if there are duplicates, only lists them |
 | Foreign key constraints | A relation without a constraint, or with a different target / `onDelete` / `onUpdate` | Creates or replaces the constraint |
 | Foreign key constraints (MongoDB, JSON) | Rows pointing at missing records, as there are no constraints (New in Unreleased) | See below |
+| Unique fields (MongoDB) | A unique index that allows only one document without a value (New in Unreleased) | Creates the index again |
 
 - **Rows pointing at missing records** prevent a foreign key from being created; on MongoDB and JSON, nothing else reports them. `doctor` lists their count and sample ids and leaves them alone. With `--null-orphans`, the column is set to `NULL` on those rows, only for optional `onDelete: "setNull"` relations. Other relations have to be corrected manually.
 - **Your own indexes and columns** (ones not declared in a schema) are never changed.
@@ -236,7 +237,7 @@ datrix doctor --fix --null-orphans   # also clear foreign keys that point at mis
 
 **Coming from 0.3.1 or older?** Indexes and relations added to existing tables were not fully applied: `migrate` could stop with `relation "idx_..." already exists`, and the foreign key was missing. Update all `@datrix/*` packages, then run `datrix doctor`.
 
-**Coming from 0.3.2 or older?** `unique: true` was not enforced on MongoDB, nor on MySQL / MariaDB when it was added to an existing field. Run `datrix doctor --fix` to create the missing unique indexes.
+**Coming from 0.3.2 or older?** `unique: true` was not enforced on MongoDB, nor on MySQL / MariaDB when it was added to an existing field. On MongoDB, a unique entry in `indexes` also allowed only one document without a value. Run `datrix doctor --fix` to create the missing unique indexes and replace the others.
 
 ---
 

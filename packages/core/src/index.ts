@@ -26,6 +26,7 @@ export * from "./doctor";
 
 // Index / foreign key bookkeeping rules — shared by core and adapters
 export {
+	getColumnName,
 	getIndexName,
 	getIndexSignature,
 	applyMetaIndexOperation,

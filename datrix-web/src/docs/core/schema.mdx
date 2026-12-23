@@ -279,6 +279,8 @@ indexes: [
 ]
 ```
 
+A unique index does not compare rows without a value: any number of them fit, on every database. With several fields, one without a value is enough.
+
 ## Lifecycle hooks
 
 Lifecycle hooks let you intercept and modify data at each stage of a write or read operation. They are defined directly on a schema and fire only for that schema.

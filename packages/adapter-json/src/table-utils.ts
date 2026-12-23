@@ -11,6 +11,7 @@ import {
 	DatrixAdapterError,
 	throwForeignKeyConstraint,
 	throwMigrationError,
+	getColumnName,
 	throwUniqueConstraintField,
 	throwUniqueConstraintIndex,
 } from "@datrix/core";
@@ -313,13 +314,15 @@ export function checkUniqueConstraints(
 	for (const index of schema.indexes) {
 		if (!index.unique) continue;
 
-		const indexValues = index.fields.map((f) => newData[f]);
+		// Relations are indexed by their foreign key
+		const columns = index.fields.map((f) => getColumnName(schema.fields, f));
+		const indexValues = columns.map((column) => newData[column]);
 
 		if (indexValues.some((v) => v === undefined || v === null)) continue;
 
 		const duplicate = existingData.find(
 			(row) =>
-				index.fields.every((f) => row[f] === newData[f]) &&
+				columns.every((column) => row[column] === newData[column]) &&
 				row["id"] !== excludeId,
 		);
 

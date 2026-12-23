@@ -22,6 +22,29 @@ export function findMissingIndexes(
 }
 
 /**
+ * Unique indexes recorded in `_datrix` that let only one row be without a value
+ * in an optional column, together with the index in the database.
+ */
+export function findTooStrictIndexes(
+	stored: SchemaDefinition,
+	physical: readonly PhysicalIndex[],
+): readonly {
+	readonly index: IndexDefinition;
+	readonly existing: PhysicalIndex;
+}[] {
+	return (stored.indexes ?? []).flatMap((index) => {
+		const existing = index.unique
+			? physical.find(
+					(p) =>
+						matches(index, p, stored) &&
+						p.emptyAsValue?.some((column) => !stored.fields[column]?.required),
+				)
+			: undefined;
+		return existing ? [{ index, existing }] : [];
+	});
+}
+
+/**
  * Same columns and uniqueness. The index type is ignored: databases may
  * substitute it silently (InnoDB turns HASH into BTREE).
  */
