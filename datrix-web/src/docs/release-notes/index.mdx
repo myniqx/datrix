@@ -64,6 +64,10 @@ This also applies to `update`, `delete`, `count` and API requests, so check such
 
 **Breaking: `disconnect: true` on `hasMany` and `manyToMany` is refused.** It did nothing. Use `{ set: [] }` to clear all links.
 
+**Breaking in the API: no CRUD routes for the authentication schema.** `/api/authentications` answers 404. Accounts are managed by the [auth endpoints](/docs/api/auth#endpoints); to change a role, use `datrix.update("authentication", ...)` in your own code.
+
+**Password reset ends sessions.** All sessions of the account are removed. A custom session store needs the new optional method [`deleteByUser`](/docs/api/auth#authsession) for it. JWTs stay valid until they expire.
+
 **MongoDB and JSON: `migrate` can ask about existing rows.** A relation that is new, required or points to another model is now checked there as on SQL databases. In CI, or with `migration.auto`, such a migration stops until it has an answer; see [Existing data that does not fit](/docs/cli#existing-data-that-does-not-fit).
 
 **All databases: `migrate` can ask for a value.** When a field becomes required and rows have no value for it, `migrate` asks for one, unless the field has a fixed `default`. This applies to MySQL / MariaDB as well, where a new required field silently got `''`, `0` or `false`. In CI, answer with `--resolve "items.status=value:draft"`; `migration.auto` stops with an error.

@@ -238,7 +238,11 @@ function validateWhere(where: unknown, depth: number, path: string[]): void {
 			!Array.isArray(value) &&
 			!(value instanceof Date)
 		) {
-			validateWhere(value, depth, [...path, key]);
+			// Conditions on a relation are a level of their own, operators are not
+			const isRelation = Object.keys(value).some(
+				(name) => !name.startsWith("$") || isLogicalOperator(name),
+			);
+			validateWhere(value, isRelation ? depth + 1 : depth, [...path, key]);
 		} else {
 			validateWhereValue(value, [...path, key]);
 		}

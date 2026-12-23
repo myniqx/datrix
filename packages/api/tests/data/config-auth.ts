@@ -3,6 +3,7 @@ import { ApiPlugin } from "../../src/api";
 import { testSchemas } from "./schemas";
 import { DatrixConfig } from "@datrix/core";
 import type { DatrixId } from "@datrix/core";
+import type { AuthConfig } from "../../src/auth/types";
 import { getTestEnv } from "./adapter";
 
 /**
@@ -30,8 +31,13 @@ export const testJwtSecret = "test-jwt-secret-key-for-unit-tests-32-chars-min";
  * - ADAPTER=json npm test (default, fast in-memory)
  * - ADAPTER=postgres npm test (PostgreSQL database)
  * - ADAPTER=mysql npm test (MySQL database)
+ *
+ * `auth` replaces single options of the auth config.
  */
-export async function createTestConfigWithAuth(tmpDir: string) {
+export async function createTestConfigWithAuth(
+	tmpDir: string,
+	auth: Partial<AuthConfig<TestRoles>> = {},
+) {
 	const { adapter, idType } = await getTestEnv(tmpDir);
 
 	return defineConfig(() => {
@@ -76,6 +82,7 @@ export async function createTestConfigWithAuth(tmpDir: string) {
 							update: ["admin"],
 							delete: ["admin"],
 						},
+						...auth,
 					},
 				}),
 			],

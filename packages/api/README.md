@@ -23,7 +23,7 @@ export default defineConfig(() => ({
       defaultPageSize:  25,      // default: 25
       maxPageSize:      100,     // default: 100
       maxPopulateDepth: 5,       // default: 5
-      excludeSchemas:   [],      // always excludes _datrix and _datrix_migrations
+      excludeSchemas:   [],      // always excludes _datrix, _datrix_migrations and the authentication schema
     }),
   ],
 }))

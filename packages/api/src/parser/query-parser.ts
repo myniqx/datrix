@@ -87,6 +87,14 @@ export function parseQuery(
 }
 
 /**
+ * Read a number that consists of digits only, NaN for anything else
+ */
+function parseWholeNumber(value: unknown): number {
+	const text = String(value).trim();
+	return /^\d+$/.test(text) ? Number(text) : NaN;
+}
+
+/**
  * Parse pagination parameters
  * Throws ParserError on validation failure
  */
@@ -97,10 +105,10 @@ function parsePagination(
 	const { page, pageSize } = params;
 
 	// Parse page/pageSize with defaults
-	const parsedPage = page !== undefined ? parseInt(String(page), 10) : 1;
+	const parsedPage = page !== undefined ? parseWholeNumber(page) : 1;
 	const parsedPageSize =
 		pageSize !== undefined
-			? parseInt(String(pageSize), 10)
+			? parseWholeNumber(pageSize)
 			: options.defaultPageSize;
 
 	// Maximum safe page number to prevent overflow

@@ -106,7 +106,7 @@ When session is enabled, the response also sets a `sessionId` cookie (`HttpOnly`
 
 ### Forgot Password
 
-Requires `passwordReset.onForgotPassword` to be configured — otherwise the endpoint returns `403`. Always responds with `{ data: { success: true } }` regardless of whether the email exists (prevents user enumeration).
+Requires `passwordReset.onForgotPassword` to be configured — otherwise the endpoint returns `403`. Always responds with `{ data: { success: true } }` regardless of whether the email exists (prevents user enumeration). If `onForgotPassword` throws, the error is logged on the server and the response stays the same..
 
 ```http
 POST /api/auth/forgot-password
@@ -122,6 +122,8 @@ Content-Type: application/json
 ### Reset Password
 
 Verifies the token and updates the password. The token expires after `passwordReset.tokenExpirySeconds` seconds (default: 1 hour).
+
+All sessions of the account end. JWTs cannot be revoked and stay valid until they expire, so keep `jwt.expiresIn` short if that matters to you.
 
 ```http
 POST /api/auth/reset-password
@@ -270,6 +272,7 @@ class RedisSessionStore implements SessionStore {
   async get(id: string): Promise<SessionData | undefined> { ... }
   async set(id: string, data: SessionData): Promise<void> { ... }
   async delete(id: string): Promise<void> { ... }
+  async deleteByUser(userId: DatrixId): Promise<void> { ... } // optional
   async cleanup(): Promise<number> { ... }
   async clear(): Promise<void> { ... }
 }
@@ -279,6 +282,8 @@ session: {
   store: new RedisSessionStore(redisClient),
 }
 ```
+
+`deleteByUser` is called after a password reset. Without it, the sessions of the user stay valid until they expire.
 
 ### `auth.password`
 

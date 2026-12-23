@@ -46,6 +46,11 @@ export interface SessionStore {
 	get(sessionId: string): Promise<SessionData | undefined>;
 	set(sessionId: string, data: SessionData): Promise<void>;
 	delete(sessionId: string): Promise<void>;
+	/**
+	 * Delete all sessions of a user. Called after a password reset; without it
+	 * the sessions of the user stay valid until they expire.
+	 */
+	deleteByUser?(userId: DatrixId): Promise<void>;
 	cleanup(): Promise<number>;
 	clear(): Promise<void>;
 }

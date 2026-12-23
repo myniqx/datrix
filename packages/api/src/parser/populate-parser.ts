@@ -42,8 +42,7 @@ export function parsePopulate(
 
 	// Build populate clause
 	const populateClause:
-		| Record<string, PopulateOptions<DatrixRecord> | "*">
-		| true = {};
+		Record<string, PopulateOptions<DatrixRecord> | "*"> | true = {};
 
 	// Check for simple populate parameter (string)
 	const mainPopulate = params["populate"];
@@ -96,7 +95,7 @@ export function parsePopulate(
 	const populateParams = extractPopulateParams(params);
 
 	// Detect if this is an indexed array format: populate[0]=author&populate[1]=comments
-	const indexedArrayRelations: string[] = [];
+	const indexedArrayRelations: { index: number; name: string }[] = [];
 	for (const [key, value] of Object.entries(params)) {
 		const indexMatch = key.match(/^populate\[(\d+)\]$/);
 		if (indexMatch && typeof value === "string") {
@@ -111,15 +110,15 @@ export function parsePopulate(
 				});
 			}
 
-			indexedArrayRelations[index] = relationName;
+			indexedArrayRelations.push({ index, name: relationName });
 		}
 	}
 
 	// If we found indexed array format, return as string[]
 	if (indexedArrayRelations.length > 0) {
-		return indexedArrayRelations.filter(
-			Boolean,
-		) as unknown as PopulateClause<DatrixRecord>; // Remove empty slots
+		return indexedArrayRelations
+			.sort((a, b) => a.index - b.index)
+			.map(({ name }) => name) as unknown as PopulateClause<DatrixRecord>;
 	}
 
 	// Parse each relation (object format)
@@ -146,6 +145,19 @@ interface RelationParams {
 }
 
 /**
+ * Names are used as object keys while parsing, so they are checked before:
+ * "__proto__" would reach the prototype of every object.
+ */
+function assertRelationName(relation: string): void {
+	const validation = validateFieldName(relation);
+	if (!validation.valid) {
+		populateError.invalidRelation(relation, [relation], {
+			fieldValidationReason: validation.reason,
+		});
+	}
+}
+
+/**
  * Extract populate parameters grouped by relation
  */
 function extractPopulateParams(
@@ -169,6 +181,11 @@ function extractPopulateParams(
 
 		if (!relation) {
 			continue;
+		}
+
+		// populate[0]=author is read by parsePopulate
+		if (!/^\d+$/.test(relation)) {
+			assertRelationName(relation);
 		}
 
 		// Initialize relation if not exists
@@ -285,7 +302,10 @@ function parseRelationPath(
 				for (const rel of relations) {
 					if (rel === "*") {
 						relationData["isWildcard"] = true;
-					} else if (populateObj[rel] === undefined) {
+						continue;
+					}
+					assertRelationName(rel);
+					if (populateObj[rel] === undefined) {
 						populateObj[rel] = { isWildcard: true };
 					}
 				}
@@ -298,6 +318,7 @@ function parseRelationPath(
 				const nestedRest = nestedMatch[2];
 
 				if (nestedRelation) {
+					assertRelationName(nestedRelation);
 					if (populateObj[nestedRelation] === undefined) {
 						populateObj[nestedRelation] = {};
 					}

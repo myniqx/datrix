@@ -499,7 +499,7 @@ export const TYPE_DEFINITIONS: Record<string, TypeDefinition> = {
 	},
 	SessionStore: {
 		group: "API",
-		signature: `interface SessionStore {\n  get(sessionId: string):                    Promise<SessionData | undefined>\n  set(sessionId: string, data: SessionData): Promise<void>\n  delete(sessionId: string):                 Promise<void>\n  cleanup():                                 Promise<number>\n  clear():                                   Promise<void>\n}`,
+		signature: `interface SessionStore {\n  get(sessionId: string):                    Promise<SessionData | undefined>\n  set(sessionId: string, data: SessionData): Promise<void>\n  delete(sessionId: string):                 Promise<void>\n  deleteByUser?(userId: DatrixId):           Promise<void>\n  cleanup():                                 Promise<number>\n  clear():                                   Promise<void>\n}`,
 		description:
 			"Interface for custom session backends. Implement this to use Redis, a database, or any other storage instead of the default in-memory store.",
 	},

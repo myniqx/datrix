@@ -7,6 +7,13 @@
 - Query strings accept `$istartsWith`, `$iendsWith` and `$icontains`. `$startsWith` and `$endsWith` are case-sensitive on every database now (**breaking** on PostgreSQL and MongoDB).
 - Calls the new `checkLinks` of `upload` before every write, which checks linked files against `allowedTypes` and `maxSize` of the field.
 - The `password`, `passwordSalt` and `resetToken` fields of the authentication schema are marked `sensitive`, so tools such as `datrix panel` mask them. No migration is needed.
+- **Breaking:** the authentication schema has no CRUD routes any more, as if it were listed in `excludeSchemas`. To change a role, use `datrix.update("authentication", ...)` in your own code.
+- A password reset ends the sessions of the account. Custom session stores need the new optional method `deleteByUser(userId)` for it.
+- **Fixed:** `forgot-password` answered with an error when `onForgotPassword` failed. The error is logged now, and the answer is the same as always.
+- **Fixed:** the auth endpoints answered 500 instead of 400 to a body that is not a JSON object.
+- **Fixed:** some invalid filters were answered with 500 instead of 400: two values for the same field, an index such as `[00]`, a logical operator without conditions, and very deep nesting.
+- **Fixed:** relation names in `populate` are validated before the query string is parsed further.
+- `page` and `pageSize` have to be whole numbers. `page=2abc` was read as `2` and is a 400 now.
 
 ## 0.3.2
 
