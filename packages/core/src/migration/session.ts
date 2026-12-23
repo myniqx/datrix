@@ -44,8 +44,15 @@ import {
 	DataConflictAction,
 	applyConflictResolutions,
 	findDataConflict,
+	findDefaultConflict,
+	findDuplicateConflict,
 } from "./data-conflicts";
-import { getFieldReference, getIndexName } from "./structure";
+import {
+	getColumnName,
+	getFieldReference,
+	getIndexName,
+	isUniqueColumn,
+} from "./structure";
 import {
 	IdTypeChange,
 	IdTypeMigrationResult,
@@ -1117,11 +1124,12 @@ export class MigrationSession {
 
 	/**
 	 * Find schema changes the existing rows do not allow, e.g. a required
-	 * relation added to a table that already has rows. Read-only.
+	 * relation added to a table that already has rows, or a field that becomes
+	 * unique while two rows have the same value. Read-only.
 	 *
 	 * Call it once ambiguous changes are resolved. Conflicts already resolved
 	 * with `resolveDataConflict()` are left out; `apply()` refuses to start
-	 * while any other remains. Always empty on databases without foreign keys.
+	 * while any other remains.
 	 */
 	async findDataConflicts(): Promise<readonly DataConflict[]> {
 		if (this.hasUnresolvedAmbiguous()) {
@@ -1131,38 +1139,96 @@ export class MigrationSession {
 			);
 		}
 
-		const foreignKeys = this.adapter.inspector?.foreignKeys;
-		if (!foreignKeys) return [];
-
 		const conflicts: DataConflict[] = [];
 		for (const diff of this.differences) {
-			if (diff.type !== "fieldAdded" && diff.type !== "fieldModified") {
-				continue;
-			}
-			const newDefinition =
-				diff.type === "fieldAdded" ? diff.definition : diff.newDefinition;
-			const references = getFieldReference(newDefinition);
-			if (
-				!references ||
-				this.conflictResolutions.has(`${diff.tableName}.${diff.fieldName}`)
-			) {
-				continue;
-			}
-
-			const target = this.currentTableName(references.table);
-			const conflict = await findDataConflict(foreignKeys, {
-				tableName: diff.tableName,
-				column: diff.fieldName,
-				...(diff.type === "fieldModified" && {
-					oldDefinition: diff.oldDefinition,
-				}),
-				newDefinition,
-				schema: this.findSchemaByTable(diff.tableName),
-				currentTarget: (await this.adapter.tableExists(target)) ? target : null,
-			});
-			if (conflict) conflicts.push(conflict);
+			const found = [
+				await this.findForeignKeyConflict(diff),
+				await this.findUniqueConflict(diff),
+			];
+			for (const conflict of found) if (conflict) conflicts.push(conflict);
 		}
 		return conflicts;
+	}
+
+	/** Always null on databases without foreign keys */
+	private async findForeignKeyConflict(
+		diff: SchemaDiff,
+	): Promise<DataConflict | null> {
+		const foreignKeys = this.adapter.inspector?.foreignKeys;
+		if (
+			!foreignKeys ||
+			(diff.type !== "fieldAdded" && diff.type !== "fieldModified")
+		) {
+			return null;
+		}
+		const newDefinition =
+			diff.type === "fieldAdded" ? diff.definition : diff.newDefinition;
+		const references = getFieldReference(newDefinition);
+		if (
+			!references ||
+			this.conflictResolutions.has(`${diff.tableName}.${diff.fieldName}`)
+		) {
+			return null;
+		}
+
+		const target = this.currentTableName(references.table);
+		return findDataConflict(foreignKeys, {
+			tableName: diff.tableName,
+			column: diff.fieldName,
+			...(diff.type === "fieldModified" && {
+				oldDefinition: diff.oldDefinition,
+			}),
+			newDefinition,
+			schema: this.findSchemaByTable(diff.tableName),
+			currentTarget: (await this.adapter.tableExists(target)) ? target : null,
+		});
+	}
+
+	private async findUniqueConflict(
+		diff: SchemaDiff,
+	): Promise<DataConflict | null> {
+		if (diff.type === "fieldAdded") {
+			return isUniqueColumn(diff.definition)
+				? findDefaultConflict(
+						this.adapter,
+						diff.tableName,
+						diff.fieldName,
+						diff.definition,
+					)
+				: null;
+		}
+
+		const schema =
+			"tableName" in diff ? this.findSchemaByTable(diff.tableName) : undefined;
+		let columns: readonly string[];
+		if (diff.type === "fieldModified") {
+			// Also if it was unique before: the database may not have enforced it
+			// (see doctor's check for unique fields), but the change will
+			if (!isUniqueColumn(diff.newDefinition)) return null;
+			columns = [diff.fieldName];
+		} else if (diff.type === "fieldRenamed") {
+			const stored = this.databaseSchemas.get(diff.tableName);
+			if (!isUniqueColumn(stored?.fields[diff.from])) return null;
+			columns = [diff.to];
+		} else if (diff.type === "indexAdded" && diff.index.unique) {
+			columns = diff.index.fields.map((name) =>
+				getColumnName(schema?.fields, name),
+			);
+		} else {
+			return null;
+		}
+
+		const currentColumns = columns.map((column) =>
+			this.currentColumnName(diff.tableName, column),
+		);
+		// A column that is still to be added has no values yet
+		if (currentColumns.includes(null)) return null;
+		return findDuplicateConflict(this.adapter, {
+			tableName: diff.tableName,
+			columns,
+			currentColumns: currentColumns as string[],
+			schema,
+		});
 	}
 
 	/**
@@ -1186,7 +1252,10 @@ export class MigrationSession {
 		action: DataConflictAction,
 		recordId?: IdValue,
 	): Promise<void> {
-		if (!conflict.possibleActions.includes(action)) {
+		if (
+			conflict.kind === "duplicate" ||
+			!conflict.possibleActions.includes(action)
+		) {
 			throw new MigrationSystemError(
 				`Invalid action '${action}' for data conflict '${conflict.id}'`,
 				"MIGRATION_ERROR",
@@ -1231,6 +1300,16 @@ export class MigrationSession {
 			}
 		}
 		return tableName;
+	}
+
+	/** Name a column has right now, or null if it is still to be added */
+	private currentColumnName(tableName: string, column: string): string | null {
+		for (const diff of this.differences) {
+			if (!("tableName" in diff) || diff.tableName !== tableName) continue;
+			if (diff.type === "fieldAdded" && diff.fieldName === column) return null;
+			if (diff.type === "fieldRenamed" && diff.to === column) return diff.from;
+		}
+		return column;
 	}
 
 	/**

@@ -16,6 +16,7 @@ import {
 	AlterOperation,
 	ConnectionState,
 	DatabaseAdapter,
+	DuplicateSummary,
 	GroupCountData,
 	QueryMetadata,
 	QueryResult,
@@ -54,6 +55,7 @@ import { PgClient } from "./pg-client";
 import { PostgresExporter } from "./export-import/exporter";
 import { PostgresImporter } from "./export-import/importer";
 import { ExportWriter, ImportReader } from "@datrix/core";
+import { findDuplicates } from "./duplicates";
 import { buildForeignKeyClause, buildUnmatchedCondition } from "./foreign-key";
 import { PostgresInspector } from "./inspector";
 import { convertRowTypes, schemaNeedsConversion } from "./type-conversion";
@@ -63,7 +65,7 @@ import { convertRowTypes, schemaNeedsConversion } from "./type-conversion";
  */
 export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> {
 	readonly name = "postgres";
-	readonly migrationLevel = 2;
+	readonly migrationLevel = 3;
 	readonly config: PostgresCoreConfig;
 
 	private state: ConnectionState = "disconnected";
@@ -655,7 +657,25 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 							references,
 						);
 						if (referencesChanged) {
-							await this.dropForeignKeys(tableName, op.column, queryRunner);
+							await this.dropConstraints(
+								"foreignKey",
+								tableName,
+								op.column,
+								queryRunner,
+							);
+						}
+						const wasUnique =
+							!oldDefinition ||
+							("unique" in oldDefinition && oldDefinition.unique);
+						const isUnique =
+							"unique" in op.newDefinition && op.newDefinition.unique;
+						if (wasUnique && !isUnique) {
+							await this.dropConstraints(
+								"unique",
+								tableName,
+								op.column,
+								queryRunner,
+							);
 						}
 						statements.push(
 							...this.buildModifyColumnStatements(
@@ -684,10 +704,30 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 					}
 
 					case "setForeignKey": {
-						await this.dropForeignKeys(tableName, op.column, queryRunner);
+						await this.dropConstraints(
+							"foreignKey",
+							tableName,
+							op.column,
+							queryRunner,
+						);
 						statements.push(
 							`ALTER TABLE ${escapedTable} ADD ${buildForeignKeyClause(this.getTranslator(), op.column, op.references)}`,
 						);
+						break;
+					}
+
+					case "setUnique": {
+						const existing = await this.findConstraints(
+							"unique",
+							tableName,
+							op.column,
+							queryRunner,
+						);
+						if (existing.length === 0) {
+							statements.push(
+								this.buildAddUniqueStatement(tableName, op.column),
+							);
+						}
 						break;
 					}
 
@@ -726,31 +766,56 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 	}
 
 	/**
-	 * Drop every single-column FOREIGN KEY constraint on a column. Looked up
-	 * by column: constraint names differ between CREATE TABLE and import.
+	 * Names of the single-column constraints of a kind on a column. Looked up
+	 * by column: names differ between CREATE TABLE and import, and stay the
+	 * same when the table or column is renamed.
 	 */
-	private async dropForeignKeys(
+	private async findConstraints(
+		kind: "foreignKey" | "unique",
+		tableName: string,
+		column: string,
+		queryRunner: PgRunner,
+	): Promise<readonly string[]> {
+		const result = await queryRunner.query<{ name: string }>(
+			`SELECT con.conname AS "name"
+			 FROM pg_constraint con
+			 JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = con.conkey[1]
+			 WHERE con.contype = $3
+			   AND con.conrelid = to_regclass($1)
+			   AND array_length(con.conkey, 1) = 1
+			   AND a.attname = $2`,
+			[
+				this.getTranslator().escapeIdentifier(tableName),
+				column,
+				kind === "unique" ? "u" : "f",
+			],
+		);
+		return result.rows.map((row) => row.name);
+	}
+
+	private async dropConstraints(
+		kind: "foreignKey" | "unique",
 		tableName: string,
 		column: string,
 		queryRunner: PgRunner,
 	): Promise<void> {
 		const translator = this.getTranslator();
-		const escapedTable = translator.escapeIdentifier(tableName);
-		const result = await queryRunner.query<{ name: string }>(
-			`SELECT con.conname AS "name"
-			 FROM pg_constraint con
-			 JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = con.conkey[1]
-			 WHERE con.contype = 'f'
-			   AND con.conrelid = to_regclass($1)
-			   AND array_length(con.conkey, 1) = 1
-			   AND a.attname = $2`,
-			[escapedTable, column],
-		);
-		for (const { name } of result.rows) {
+		for (const name of await this.findConstraints(
+			kind,
+			tableName,
+			column,
+			queryRunner,
+		)) {
 			await queryRunner.query(
-				`ALTER TABLE ${escapedTable} DROP CONSTRAINT ${translator.escapeIdentifier(name)}`,
+				`ALTER TABLE ${translator.escapeIdentifier(tableName)} DROP CONSTRAINT ${translator.escapeIdentifier(name)}`,
 			);
 		}
+	}
+
+	private buildAddUniqueStatement(tableName: string, column: string): string {
+		const translator = this.getTranslator();
+		const name = this.constraintName("uq", tableName, column);
+		return `ALTER TABLE ${translator.escapeIdentifier(tableName)} ADD CONSTRAINT ${translator.escapeIdentifier(name)} UNIQUE (${translator.escapeIdentifier(column)})`;
 	}
 
 	/**
@@ -862,6 +927,20 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 				cause: error instanceof Error ? error : undefined,
 			});
 		}
+	}
+
+	async findDuplicates(
+		tableName: string,
+		columns: readonly string[],
+		sampleSize: number,
+	): Promise<DuplicateSummary> {
+		return findDuplicates(
+			this.config.runner,
+			this.getTranslator(),
+			tableName,
+			columns,
+			sampleSize,
+		);
 	}
 
 	/**
@@ -1209,7 +1288,7 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 	 * Build the ALTER TABLE statements for a modifyColumn operation.
 	 *
 	 * Supported deltas: column type (always with USING cast), NOT NULL
-	 * set/drop, DEFAULT set/drop, UNIQUE constraint add/drop, and enum
+	 * set/drop, DEFAULT set/drop, UNIQUE constraint add, and enum
 	 * values (CHECK constraint swap). Runs inside the migration
 	 * transaction, so emitting several statements is safe.
 	 *
@@ -1237,9 +1316,6 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 
 		const enumCheckName = translator.escapeIdentifier(
 			this.constraintName("chk", tableName, column, "enum"),
-		);
-		const uniqueName = translator.escapeIdentifier(
-			this.constraintName("uq", tableName, column),
 		);
 
 		const newType = getPostgresTypeWithModifiers(newDefinition);
@@ -1311,18 +1387,7 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 		const newUnique =
 			("unique" in newDefinition && newDefinition.unique) ?? false;
 		if (newUnique && (!oldDefinition || !oldUnique)) {
-			statements.push(
-				`ALTER TABLE ${escapedTable} ADD CONSTRAINT ${uniqueName} UNIQUE (${escapedColumn})`,
-			);
-		} else if (!newUnique && (!oldDefinition || oldUnique)) {
-			statements.push(
-				`ALTER TABLE ${escapedTable} DROP CONSTRAINT IF EXISTS ${uniqueName}`,
-			);
-			// Tables created before named constraints used PostgreSQL's
-			// default name — drop that form too.
-			statements.push(
-				`ALTER TABLE ${escapedTable} DROP CONSTRAINT IF EXISTS ${translator.escapeIdentifier(this.constraintName(tableName, column, "key"))}`,
-			);
+			statements.push(this.buildAddUniqueStatement(tableName, column));
 		}
 
 		if (newValues && (typeChanged || enumChanged || !oldDefinition)) {

@@ -83,6 +83,18 @@ describe("Foreign key columns declared on both sides", () => {
 		},
 	);
 
+	it("allows one record per parent for hasOne", async () => {
+		await setup(book(relation("belongsTo", "author")), author("hasOne"));
+		const a = await create("author", { name: "a" });
+		await create("book", { title: "b", author: a });
+		await expect(create("book", { title: "c", author: a })).rejects.toThrow(
+			/unique|duplicate/i,
+		);
+		await create("book", { title: "d" });
+		await create("book", { title: "e" });
+		await expectSettled();
+	});
+
 	it("makes an optional column required and keeps its values", async () => {
 		await setup(author("hasMany"), book());
 		const b = await create("book", { title: "b" });

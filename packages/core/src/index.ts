@@ -32,6 +32,7 @@ export {
 	pinIndexNames,
 	getFieldReference,
 	isSameReference,
+	isUniqueColumn,
 } from "./migration/structure";
 
 // ID utilities (int/uuid primary key strategies) — shared by core and adapters

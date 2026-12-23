@@ -12,6 +12,7 @@ import path from "node:path";
 import fs from "node:fs/promises";
 import type {
 	DataConflict,
+	ForeignKeyConflict,
 	MigrationSession,
 	MigrationPlan,
 	MigrationOperation,
@@ -335,8 +336,10 @@ async function resolveDataConflicts(
 	const manual = conflicts.filter((c) => c.possibleActions.length === 0);
 	if (manual.length > 0) {
 		throw new CLIError(
-			`Correct the rows of ${manual.map((c) => c.id).join(", ")} first. Nothing was changed. ` +
-				"For a new required relation: migrate it as optional, fill it in, then make it required.",
+			`Correct the rows of ${manual.map((c) => c.id).join(", ")} first. Nothing was changed.` +
+				(manual.some((c) => c.kind !== "duplicate")
+					? " For a new required relation: migrate it as optional, fill it in, then make it required."
+					: ""),
 			"EXECUTION_ERROR",
 		);
 	}
@@ -349,6 +352,8 @@ async function resolveDataConflicts(
 	}
 
 	for (const conflict of conflicts) {
+		// Others have no possible action, so they stopped the migration above
+		if (conflict.kind === "duplicate") continue;
 		logger.log(cyan(conflict.id));
 		logger.log("");
 		const { options: descriptions } = conflictQuestion(conflict);
@@ -375,7 +380,7 @@ async function resolveDataConflicts(
 
 async function askRecordId(
 	session: MigrationSession,
-	conflict: DataConflict,
+	conflict: ForeignKeyConflict,
 ): Promise<void> {
 	for (let attempt = 1; ; attempt++) {
 		const answer = await ask(`Id of the '${conflict.targetTable}' record: `);

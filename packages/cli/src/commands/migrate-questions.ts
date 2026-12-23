@@ -29,6 +29,12 @@ export interface Question {
 		readonly count: number;
 		readonly sampleIds: readonly (string | number)[];
 	};
+	/** Values that are not unique, for fields that have to be */
+	readonly duplicates?: readonly {
+		readonly values: readonly unknown[];
+		readonly count: number;
+		readonly sampleIds: readonly (string | number)[];
+	}[];
 	/** Empty when the rows can only be corrected by hand */
 	readonly options: readonly QuestionOption[];
 }
@@ -46,6 +52,18 @@ export function ambiguousQuestion(change: AmbiguousChange): Question {
 }
 
 export function conflictQuestion(conflict: DataConflict): Question {
+	if (conflict.kind === "duplicate") {
+		return {
+			id: conflict.id,
+			kind: "data_conflict",
+			message: conflict.message,
+			duplicates: conflict.duplicates.samples.map(({ values, rows }) => ({
+				values,
+				...rows,
+			})),
+			options: [],
+		};
+	}
 	const { id, column, targetTable, emptyRows, orphanedRows } = conflict;
 	const count = emptyRows.count + orphanedRows.count;
 	return {

@@ -42,12 +42,19 @@ import type {
 } from "./types";
 import { COUNTER_KEY_PREFIX } from "./types";
 import { getNextIds } from "./helpers";
+import {
+	createFieldUniqueIndex,
+	dropFieldUniqueIndex,
+	findDuplicates,
+	isFieldUniqueIndex,
+} from "./unique-index";
 import type { QueryObject, QuerySelectObject } from "@datrix/core";
 import type { DatrixEntry } from "@datrix/core";
 import type {
 	AlterOperation,
 	ConnectionState,
 	DatabaseAdapter,
+	DuplicateSummary,
 	GroupCountData,
 	QueryMetadata,
 	QueryResult,
@@ -68,6 +75,7 @@ import {
 } from "@datrix/core";
 import { validateQueryObject } from "@datrix/core";
 import type {
+	FieldDefinition,
 	IndexDefinition,
 	ISchemaRegistry,
 	SchemaDefinition,
@@ -76,6 +84,7 @@ import { DATRIX_META_MODEL, DATRIX_META_KEY_PREFIX } from "@datrix/core";
 import {
 	applyMetaIndexOperation,
 	getIndexName,
+	isUniqueColumn,
 	pinIndexNames,
 } from "@datrix/core";
 import { getSchemaIdKind } from "@datrix/core";
@@ -86,7 +95,7 @@ import type { IdValue } from "@datrix/core";
  */
 export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 	readonly name = "mongodb";
-	readonly migrationLevel = 2;
+	readonly migrationLevel = 3;
 	readonly config: MongoDBConfig;
 
 	private nativeClient: NativeMongoClient | undefined;
@@ -111,7 +120,7 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 			async getIndexes(tableName) {
 				const indexes = await db.collection(tableName).indexes();
 				return indexes
-					.filter((i) => !i["partialFilterExpression"])
+					.filter((i) => !i["partialFilterExpression"] || isFieldUniqueIndex(i))
 					.map((i) => ({
 						name: i.name!,
 						fields: Object.keys(i.key),
@@ -973,6 +982,12 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 				await collection.createIndex({ id: 1 }, { unique: true });
 			}
 
+			for (const [column, field] of Object.entries(schema.fields)) {
+				if (schema.name !== DATRIX_META_MODEL && isUniqueColumn(field)) {
+					await createFieldUniqueIndex(collection, column, field);
+				}
+			}
+
 			// Create indexes defined in schema
 			if (schema.indexes) {
 				for (const index of schema.indexes) {
@@ -1163,6 +1178,8 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 		tableName: string,
 		operations: readonly AlterOperation[],
 		session?: ClientSession,
+		/** Receives index changes, which cannot run inside a transaction */
+		runAfterCommit?: (change: () => Promise<void>) => void,
 	): Promise<void> {
 		if (!this.db) {
 			throwNotConnected({ adapter: "mongodb" });
@@ -1175,6 +1192,25 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 			// transaction) — thread it through so a migration rollback also
 			// undoes the document rewrites below.
 			const sessionOpts = session ? { session } : {};
+			const indexChanges: (() => Promise<void>)[] = [];
+			// Fields as they are after the operations handled so far
+			const fields: Record<string, FieldDefinition | undefined> = {
+				...(await this.readSchemaMeta(tableName, session))?.fields,
+			};
+			const updateUnique = (
+				column: string,
+				before: FieldDefinition | undefined,
+				after: FieldDefinition | undefined,
+			): void => {
+				if (after && isUniqueColumn(after)) {
+					indexChanges.push(() =>
+						createFieldUniqueIndex(collection, column, after),
+					);
+				} else if (isUniqueColumn(before)) {
+					indexChanges.push(() => dropFieldUniqueIndex(collection, column));
+				}
+				fields[column] = after;
+			};
 
 			for (const op of operations) {
 				switch (op.type) {
@@ -1186,6 +1222,7 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 							{ $set: { [op.column]: defaultVal } },
 							sessionOpts,
 						);
+						updateUnique(op.column, undefined, op.definition);
 						break;
 					}
 					case "dropColumn": {
@@ -1194,12 +1231,14 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 							{ $unset: { [op.column]: "" } },
 							sessionOpts,
 						);
+						updateUnique(op.column, fields[op.column], undefined);
 						break;
 					}
 					case "modifyColumn": {
 						// MongoDB is schema-less, type changes don't need DDL
 						// If type conversion is needed, it would be done via aggregation pipeline
-						// For now, this is a no-op since the data should already be compatible
+						// For now, documents are left alone since the data should already be compatible
+						updateUnique(op.column, fields[op.column], op.newDefinition);
 						break;
 					}
 					case "renameColumn": {
@@ -1208,9 +1247,20 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 							{ $rename: { [op.from]: op.to } },
 							sessionOpts,
 						);
+						const field = fields[op.from];
+						updateUnique(op.to, undefined, field);
+						updateUnique(op.from, field, undefined);
 						break;
 					}
+					case "setUnique":
+						updateUnique(op.column, undefined, fields[op.column]);
+						break;
 				}
+			}
+
+			for (const change of indexChanges) {
+				if (runAfterCommit) runAfterCommit(change);
+				else await change();
 			}
 
 			// Update schema in _datrix
@@ -1227,6 +1277,17 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 				cause: error instanceof Error ? error : undefined,
 			});
 		}
+	}
+
+	async findDuplicates(
+		tableName: string,
+		columns: readonly string[],
+		sampleSize: number,
+	): Promise<DuplicateSummary> {
+		if (!this.db) {
+			throwNotConnected({ adapter: "mongodb" });
+		}
+		return findDuplicates(this.db!, tableName, columns, sampleSize);
 	}
 
 	/**
@@ -1401,6 +1462,17 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 	// Meta Schema Helpers
 	// =========================================================================
 
+	private async readSchemaMeta(
+		tableName: string,
+		session?: ClientSession,
+	): Promise<SchemaDefinition | undefined> {
+		const doc = await this.getMetaCollection().findOne(
+			{ key: `${DATRIX_META_KEY_PREFIX}${tableName}` },
+			session ? { session } : {},
+		);
+		return doc ? JSON.parse(doc["value"] as string) : undefined;
+	}
+
 	private async upsertSchemaMeta(schema: SchemaDefinition): Promise<void> {
 		const metaCollection = this.getMetaCollection();
 		const metaKey = `${DATRIX_META_KEY_PREFIX}${schema.tableName ?? schema.name}`;
@@ -1541,8 +1613,8 @@ class MongoDBTransaction implements Transaction {
 	private rolledBack = false;
 	private aborted = false;
 	/**
-	 * createIndex/dropIndex queued here instead of running immediately — see
-	 * addIndex/dropIndex below for why.
+	 * createIndex/dropIndex (also those of unique fields) queued here instead
+	 * of running immediately — see addIndex/dropIndex below for why.
 	 */
 	private pendingIndexOps: Array<() => Promise<void>> = [];
 
@@ -1712,7 +1784,12 @@ class MongoDBTransaction implements Transaction {
 		tableName: string,
 		operations: readonly AlterOperation[],
 	): Promise<void> {
-		return this.adapter.alterTable(tableName, operations, this.session);
+		return this.adapter.alterTable(
+			tableName,
+			operations,
+			this.session,
+			(change) => this.pendingIndexOps.push(change),
+		);
 	}
 
 	/**

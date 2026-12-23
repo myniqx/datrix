@@ -364,8 +364,10 @@ await session.apply()
 ```
 
 `apply()` throws before changing anything while one of these is unresolved.
-`beginMigrate()` and `diagnose()` refuse `@datrix/adapter-*` packages older than
-0.3.2, which do not apply index and foreign key changes completely.
+Duplicates in a field or index that becomes unique (`conflict.kind` is
+`"duplicate"`) have no possible action: correct the rows first.
+`beginMigrate()` and `diagnose()` refuse older `@datrix/adapter-*` packages, which
+do not apply index, unique and foreign key changes completely.
 
 `diagnose(datrix)` and `fixIssues(issues)` are the API behind `datrix doctor`:
 they compare the real database structure with the one recorded in `_datrix`.

@@ -250,8 +250,6 @@ Known and not fixed:
   MySQL and json.
 - core: `{ hasOneRelation: null }` looks for the foreign key in the wrong table.
   The panel does not offer that filter.
-- MongoDB: `unique: true` on a field creates no unique index, duplicates are
-  accepted. Only unique entries in the `indexes` of a schema are enforced.
 
 Count on one million rows through Datrix, median of 5 runs, data in memory (a
 cold disk is slower):

@@ -8,13 +8,19 @@
 
 import type {
 	AlterOperation,
+	DatabaseAdapter,
+	DuplicateSummary,
 	RowSummary,
 	StructureInspector,
 } from "../types/adapter";
 import type { IdValue } from "../types/core/entry";
 import type { MigrationOperation } from "../types/core/migration";
 import type { FieldDefinition, SchemaDefinition } from "../types/core/schema";
-import { getFieldReference, isSameReference } from "./structure";
+import {
+	getFieldReference,
+	isSameReference,
+	isUniqueColumn,
+} from "./structure";
 
 export const ROW_SAMPLE_SIZE = 5;
 
@@ -24,10 +30,13 @@ export const ROW_SAMPLE_SIZE = 5;
  */
 export type DataConflictAction = "set_null" | "assign";
 
+export type DataConflict = ForeignKeyConflict | DuplicateConflict;
+
 /**
  * A foreign key column whose rows do not satisfy its new definition.
  */
-export interface DataConflict {
+export interface ForeignKeyConflict {
+	readonly kind: "foreign_key";
 	/** `<table>.<column>` */
 	readonly id: string;
 	readonly tableName: string;
@@ -43,12 +52,145 @@ export interface DataConflict {
 	readonly possibleActions: readonly DataConflictAction[];
 }
 
+/**
+ * Columns that become unique while several rows share a value. Which of these
+ * rows is right cannot be decided here, so there are never possible actions.
+ */
+export interface DuplicateConflict {
+	readonly kind: "duplicate";
+	/** `unique:<table>.<columns>` */
+	readonly id: string;
+	readonly tableName: string;
+	readonly columns: readonly string[];
+	/** Values of `sensitive` fields are masked */
+	readonly duplicates: DuplicateSummary;
+	readonly message: string;
+	readonly possibleActions: readonly DataConflictAction[];
+}
+
 const NO_ROWS: RowSummary = { count: 0, sampleIds: [] };
 
 /** e.g. `7 row(s) (ids: 1, 2, 3, 4, 5, ...)` */
 export function describeRows({ count, sampleIds }: RowSummary): string {
 	const more = count > sampleIds.length ? ", ..." : "";
 	return `${count} row(s) (ids: ${sampleIds.join(", ")}${more})`;
+}
+
+/** e.g. `"a@x.io" in 2 row(s) (ids: 1, 4); "b@x.io" in ..., ...` */
+export function describeDuplicates({
+	count,
+	samples,
+}: DuplicateSummary): string {
+	const more = count > samples.length ? "; ..." : "";
+	return (
+		samples
+			.map(
+				({ values, rows }) =>
+					`${values.map((v) => JSON.stringify(v)).join(" + ")} in ${describeRows(rows)}`,
+			)
+			.join("; ") + more
+	);
+}
+
+/**
+ * Check columns that become unique against the existing rows.
+ */
+export async function findDuplicateConflict(
+	adapter: DatabaseAdapter,
+	change: {
+		readonly tableName: string;
+		/** Current names, which a pending rename may change */
+		readonly currentColumns: readonly string[];
+		readonly columns: readonly string[];
+		readonly schema: SchemaDefinition | undefined;
+	},
+): Promise<DuplicateConflict | null> {
+	const { tableName, columns, schema } = change;
+	const found = await adapter.findDuplicates!(
+		tableName,
+		change.currentColumns,
+		ROW_SAMPLE_SIZE,
+	);
+	if (found.count === 0) return null;
+	const duplicates = maskDuplicates(found, columns, schema);
+	return duplicateConflict(
+		tableName,
+		columns,
+		duplicates,
+		`${quoteColumns(columns)} must be unique, but ${found.count} value(s) occur more than once: ${describeDuplicates(duplicates)}`,
+	);
+}
+
+/**
+ * Check a new unique column, whose default is written into every row.
+ */
+export async function findDefaultConflict(
+	adapter: DatabaseAdapter,
+	tableName: string,
+	column: string,
+	definition: FieldDefinition,
+): Promise<DuplicateConflict | null> {
+	const { default: value } = definition;
+	if (value === undefined || value === null || typeof value === "function") {
+		return null;
+	}
+	const counted = await adapter.executeQuery({
+		type: "count",
+		table: tableName,
+	});
+	const count = counted.metadata.count ?? 0;
+	if (count < 2) return null;
+
+	const { rows } = await adapter.executeQuery({
+		type: "select",
+		table: tableName,
+		select: ["id"],
+		orderBy: [{ field: "id", direction: "asc" }],
+		limit: ROW_SAMPLE_SIZE,
+	});
+	const summary = { count, sampleIds: rows.map((row) => row.id as IdValue) };
+	return duplicateConflict(
+		tableName,
+		[column],
+		{ count: 1, samples: [{ values: [value], rows: summary }] },
+		`${quoteColumns([column])} must be unique, but its default ${JSON.stringify(value)} would be written into ${describeRows(summary)}`,
+	);
+}
+
+function duplicateConflict(
+	tableName: string,
+	columns: readonly string[],
+	duplicates: DuplicateSummary,
+	message: string,
+): DuplicateConflict {
+	return {
+		kind: "duplicate",
+		id: `unique:${tableName}.${columns.join("+")}`,
+		tableName,
+		columns,
+		duplicates,
+		message,
+		possibleActions: [],
+	};
+}
+
+const quoteColumns = (columns: readonly string[]): string =>
+	columns.map((column) => `'${column}'`).join(" + ");
+
+/** Values end up in terminals and logs */
+export function maskDuplicates(
+	duplicates: DuplicateSummary,
+	columns: readonly string[],
+	schema: SchemaDefinition | undefined,
+): DuplicateSummary {
+	const hidden = columns.map((column) => schema?.fields[column]?.sensitive);
+	return {
+		...duplicates,
+		samples: duplicates.samples.map((sample) => ({
+			...sample,
+			values: sample.values.map((v, i) => (hidden[i] ? "***" : v)),
+		})),
+	};
 }
 
 /**
@@ -67,7 +209,7 @@ export async function findDataConflict(
 		/** Current name of the referenced table, or null if it does not exist yet */
 		readonly currentTarget: string | null;
 	},
-): Promise<DataConflict | null> {
+): Promise<ForeignKeyConflict | null> {
 	const { tableName, column, oldDefinition, newDefinition, schema } = change;
 	const references = getFieldReference(newDefinition);
 	if (!references) return null;
@@ -114,7 +256,7 @@ export async function findDataConflict(
 	if (
 		change.currentTarget !== null &&
 		!schema?._isJunctionTable &&
-		!isUniqueColumn(column, newDefinition, schema) &&
+		!isInUniqueColumn(column, newDefinition, schema) &&
 		(await foreignKeys.findRows(change.currentTarget, { kind: "all" }, 1))
 			.count > 0
 	) {
@@ -134,6 +276,7 @@ export async function findDataConflict(
 	}
 
 	return {
+		kind: "foreign_key",
 		id: `${tableName}.${column}`,
 		tableName,
 		column,
@@ -146,12 +289,12 @@ export async function findDataConflict(
 }
 
 /** One id cannot be written into several rows of a unique column */
-function isUniqueColumn(
+function isInUniqueColumn(
 	column: string,
 	definition: FieldDefinition,
 	schema: SchemaDefinition | undefined,
 ): boolean {
-	if ("unique" in definition && definition.unique) return true;
+	if (isUniqueColumn(definition)) return true;
 	return (schema?.indexes ?? []).some((index) => {
 		if (!index.unique || index.fields.length !== 1) return false;
 		const name = index.fields[0]!;

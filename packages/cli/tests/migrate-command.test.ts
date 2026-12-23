@@ -9,6 +9,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { MigrationSession } from "@datrix/core";
 import { migrateCommand } from "../src/commands/migrate";
+import { conflictQuestion } from "../src/commands/migrate-questions";
 import { CLIError } from "../src/types";
 import { ask, isInteractive } from "../src/utils/prompt";
 
@@ -190,6 +191,41 @@ describe("data conflicts", () => {
 		);
 		expect(apply).not.toHaveBeenCalled();
 		expect(mockedAsk).not.toHaveBeenCalled();
+	});
+
+	it("lists duplicates and stops, whatever is answered", async () => {
+		const duplicate = {
+			kind: "duplicate",
+			id: "unique:users.email",
+			tableName: "users",
+			columns: ["email"],
+			duplicates: {
+				count: 1,
+				samples: [
+					{ values: ["a@x.io"], rows: { count: 2, sampleIds: [1, 4] } },
+				],
+			},
+			message: "'email' must be unique, but ...",
+			possibleActions: [],
+		};
+		const { session, apply } = fakeSession({ conflicts: [duplicate] });
+		await expect(migrateCommand({ yes: true }, session)).rejects.toThrow(
+			/unique:users\.email first\. Nothing was changed\.$/,
+		);
+		await expect(
+			migrateCommand(
+				{ yes: true, resolve: ["unique:users.email=set_null"] },
+				session,
+			),
+		).rejects.toThrow(/corrected by hand/);
+		expect(apply).not.toHaveBeenCalled();
+		expect(conflictQuestion(duplicate as never)).toEqual({
+			id: "unique:users.email",
+			kind: "data_conflict",
+			message: duplicate.message,
+			duplicates: [{ values: ["a@x.io"], count: 2, sampleIds: [1, 4] }],
+			options: [],
+		});
 	});
 
 	it("only reports in a dry run", async () => {

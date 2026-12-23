@@ -96,7 +96,9 @@ Choose option (1-2):
 
 Optional relations can also be set to `NULL`. When rows need different values, cancel and do it in three steps: migrate the relation as optional, fill it in, then make it required.
 
-Without a TTY, pass the answer with [`--resolve`](#answering-without-a-terminal); otherwise `migrate` stops and changes nothing. In code, use `session.findDataConflicts()` and `session.resolveDataConflict(conflict, "set_null" | "assign", recordId)`; `session.apply()` refuses to start while a conflict is left. MongoDB and JSON have no foreign keys, so nothing is checked there.
+Without a TTY, pass the answer with [`--resolve`](#answering-without-a-terminal); otherwise `migrate` stops and changes nothing. In code, use `session.findDataConflicts()` and `session.resolveDataConflict(conflict, "set_null" | "assign", recordId)`; `session.apply()` refuses to start while a conflict is left. MongoDB and JSON have no foreign keys, so relations are not checked there.
+
+**Duplicates** are checked on every database: a field or index that becomes `unique` while several rows share a value stops the migration and lists the values with the ids of their rows. There is nothing to choose; correct the rows, then run `migrate` again.
 
 ### Answering without a terminal
 
@@ -216,15 +218,18 @@ datrix doctor --fix --null-orphans   # also clear foreign keys that point at mis
 | --- | --- | --- |
 | Column records | A column that exists but is not recorded, or the reverse (e.g. a migration that failed halfway on MySQL) | Records the column as the schema declares it, or removes the record |
 | Index records | An index that exists but is not recorded, or the reverse | Corrects the record; the index itself is not touched |
+| Unique fields | A `unique` field the database does not enforce | Creates the unique index; if there are duplicates, only lists them |
 | Foreign key constraints | A relation without a constraint, or with a different target / `onDelete` / `onUpdate` | Creates or replaces the constraint |
 
 - **Rows pointing at missing records** prevent a foreign key from being created. `doctor` lists their count and sample ids and leaves them alone. With `--null-orphans`, the column is set to `NULL` on those rows, only for optional `onDelete: "setNull"` relations. Other relations have to be corrected manually.
 - **Your own indexes and columns** (ones not declared in a schema) are never changed.
 - **Pending schema changes** are not problems; they stay with `datrix migrate`.
 - **Exit code** is `1` while unresolved problems are left, so `doctor` can be used in CI.
-- MongoDB has no native foreign keys, so only indexes are checked. The JSON adapter has nothing to check.
+- MongoDB has no native foreign keys, so only indexes and unique fields are checked. The JSON adapter has nothing to check.
 
 **Coming from 0.3.1 or older?** Indexes and relations added to existing tables were not fully applied: `migrate` could stop with `relation "idx_..." already exists`, and the foreign key was missing. Update all `@datrix/*` packages, then run `datrix doctor`.
+
+**Coming from 0.3.2 or older?** `unique: true` was not enforced on MongoDB, nor on MySQL / MariaDB when it was added to an existing field. Run `datrix doctor --fix` to create the missing unique indexes.
 
 ---
 

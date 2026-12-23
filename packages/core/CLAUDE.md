@@ -247,12 +247,18 @@ states which migration contract an adapter implements; `beginMigrate()` and
 `diagnose()` refuse anything below `REQUIRED_MIGRATION_LEVEL`
 (`migration/compatibility.ts`). Raise both when core starts to depend on new
 adapter behavior in migrations: peer dependency ranges let an older adapter run
-with a newer core. Level 2 requires:
+with a newer core. Level 3 requires:
 
 - `addIndex` / `dropIndex` also update the index list in `_datrix`.
 - `addColumn` / `modifyColumn` create or replace the column's foreign key.
 - `addMetaIndex`, `dropMetaIndex`, `setForeignKey`, `fillForeignKey` are handled
   (the last two are no-ops without native foreign keys).
+- `unique` fields are enforced however they came about: `createTable`,
+  `addColumn`, `modifyColumn` (also when `unique` is removed), `renameColumn`,
+  `dropColumn`. Any number of rows may have no value, as in SQL.
+- `setUnique` (used by `datrix doctor`) creates a missing constraint.
+- `findDuplicates` finds the rows a unique constraint would reject. Core calls it
+  before a migration makes something unique and stops if there are any.
 
 The order of table operations is core's job (`migration/table-order.ts`).
 References that close a circle, or that point at the new name of a table renamed

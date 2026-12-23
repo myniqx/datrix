@@ -188,7 +188,12 @@ export type AlterOperation =
 			readonly references: ForeignKeyReference;
 			readonly value: IdValue | null;
 			readonly includeEmpty: boolean;
-	  };
+	  }
+	/**
+	 * Create the unique constraint of a field `_datrix` records as `unique`,
+	 * unless it exists. No-op on adapters that check uniqueness themselves.
+	 */
+	| { readonly type: "setUnique"; readonly column: string };
 
 /**
  * Connection state
@@ -244,6 +249,19 @@ export interface RowSummary {
 }
 
 /**
+ * Values (or combinations of values) that occur in more than one row
+ */
+export interface DuplicateSummary {
+	/** Number of such values */
+	readonly count: number;
+	readonly samples: readonly {
+		/** One value per column */
+		readonly values: readonly unknown[];
+		readonly rows: RowSummary;
+	}[];
+}
+
+/**
  * Reads the real database structure, as opposed to `getTableSchema`, which
  * returns what `_datrix` recorded. Used by `datrix doctor` and by the data
  * check `datrix migrate` runs before changing anything.
@@ -291,6 +309,9 @@ export interface DatabaseAdapter<TConfig = object>
 	 * - 2: index changes are recorded in `_datrix`, foreign keys follow column
 	 *   changes, `addMetaIndex` / `dropMetaIndex` / `setForeignKey` /
 	 *   `fillForeignKey` are handled (or ignored without foreign keys)
+	 * - 3: `unique` fields are enforced by every operation that adds, changes,
+	 *   renames or drops a column, `setUnique` is handled, `findDuplicates()`
+	 *   exists
 	 */
 	readonly migrationLevel?: number;
 
@@ -309,6 +330,19 @@ export interface DatabaseAdapter<TConfig = object>
 	tableExists(tableName: string): Promise<boolean>;
 	/** Absent when the storage has no physical indexes or constraints */
 	readonly inspector?: StructureInspector;
+	/**
+	 * Find rows a unique constraint on `columns` would reject. As in SQL, rows
+	 * where one of the columns has no value are never duplicates.
+	 *
+	 * Required from migration level 3 on.
+	 *
+	 * @param sampleSize - Values to return, and ids per value
+	 */
+	findDuplicates?(
+		tableName: string,
+		columns: readonly string[],
+		sampleSize: number,
+	): Promise<DuplicateSummary>;
 
 	// Export / Import
 	exportData(writer: ExportWriter): Promise<void>;

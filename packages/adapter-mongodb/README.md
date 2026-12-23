@@ -99,6 +99,7 @@ Import is staged: all archive data lands in `_import_tmp_*` collections first, a
 ## Known Limitations
 
 - **Transaction rollback does not undo DDL.** If a migration fails after `createTable` (phase 1), the created collection remains. This is a MongoDB limitation.
-- **No partial indexes or expression indexes.** Only simple field indexes with optional unique constraint.
+- **No partial indexes or expression indexes in `indexes`.** Only simple field indexes with optional unique constraint.
+- **Missing values in unique indexes.** A field with `unique: true` may have no value in any number of documents, as in SQL. A unique entry in `indexes` counts a missing value as a value.
 - **Auto-increment IDs are not gap-free.** Counter increments are atomic but failed inserts do not reclaim IDs.
 - **`limit(0)` returns empty.** MongoDB treats `cursor.limit(0)` as unlimited; the adapter intercepts this and returns an empty result to match SQL behavior.

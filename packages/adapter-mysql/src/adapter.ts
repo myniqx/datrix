@@ -32,6 +32,7 @@ import {
 	AlterOperation,
 	ConnectionState,
 	DatabaseAdapter,
+	DuplicateSummary,
 	GroupCountData,
 	QueryMetadata,
 	QueryResult,
@@ -64,10 +65,12 @@ import {
 	getFieldReference,
 	getIndexName,
 	isSameReference,
+	isUniqueColumn,
 	pinIndexNames,
 } from "@datrix/core";
 import { getSchemaIdKind } from "@datrix/core";
 import type { IdValue } from "@datrix/core";
+import { findDuplicates } from "./duplicates";
 import {
 	escapeIdentifier,
 	escapeValue,
@@ -90,7 +93,7 @@ function isIndexRequiredByForeignKey(error: unknown): boolean {
  */
 export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 	readonly name = "mysql";
-	readonly migrationLevel = 2;
+	readonly migrationLevel = 3;
 	readonly config: MySQLConfig;
 
 	private pool: Pool | undefined;
@@ -864,8 +867,8 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 						// MySQL's MODIFY replaces the ENTIRE column definition, so
 						// the full definition (NOT NULL, DEFAULT) must be rebuilt.
 						// UNIQUE is excluded: an inline UNIQUE in MODIFY would add a
-						// brand-new index on every migration run; unique changes must
-						// arrive as explicit index operations.
+						// brand-new index every time. Dropped before MODIFY and added
+						// after it, because TEXT cannot be indexed.
 						const columnDef = this.buildColumnDefinition(
 							op.column,
 							op.newDefinition,
@@ -880,9 +883,35 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 						if (referencesChanged) {
 							await this.dropForeignKeys(tableName, op.column, queryRunner!);
 						}
+						const isUnique = isUniqueColumn(op.newDefinition);
+						if (isUniqueColumn(stored.fields[op.column]) && !isUnique) {
+							for (const name of await this.findUniqueIndexes(
+								stored,
+								tableName,
+								op.column,
+								queryRunner!,
+							)) {
+								await this.dropPhysicalIndex(
+									tableName,
+									name,
+									op.column,
+									client,
+								);
+							}
+						}
 						statements.push(
 							`ALTER TABLE ${escapedTable} MODIFY COLUMN ${columnDef}`,
 						);
+						if (isUnique) {
+							statements.push(
+								...(await this.buildAddUnique(
+									stored,
+									tableName,
+									op.column,
+									queryRunner!,
+								)),
+							);
+						}
 						if (referencesChanged && references) {
 							statements.push(
 								`ALTER TABLE ${escapedTable} ADD ${buildForeignKeyClause(op.column, references)}`,
@@ -904,6 +933,18 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 						await this.dropForeignKeys(tableName, op.column, queryRunner!);
 						statements.push(
 							`ALTER TABLE ${escapedTable} ADD ${buildForeignKeyClause(op.column, op.references)}`,
+						);
+						break;
+					}
+
+					case "setUnique": {
+						statements.push(
+							...(await this.buildAddUnique(
+								await this.readSchemaMeta(tableName, queryRunner!),
+								tableName,
+								op.column,
+								queryRunner!,
+							)),
 						);
 						break;
 					}
@@ -968,6 +1009,86 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 				`ALTER TABLE ${escapeIdentifier(tableName)} DROP FOREIGN KEY ${escapeIdentifier(row["name"] as string)}`,
 			);
 		}
+	}
+
+	/**
+	 * Unique indexes on exactly this column that belong to the field itself,
+	 * not to an entry in the schema's `indexes`.
+	 */
+	private async findUniqueIndexes(
+		schema: SchemaDefinition,
+		tableName: string,
+		column: string,
+		queryRunner: Pool | PoolConnection,
+	): Promise<readonly string[]> {
+		const client = this.createClient(queryRunner, `findUnique:${tableName}`);
+		const [rows] = await client.execute(
+			`SELECT INDEX_NAME AS name FROM information_schema.STATISTICS
+			 WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND INDEX_NAME <> 'PRIMARY'
+			 GROUP BY INDEX_NAME
+			 HAVING MAX(NON_UNIQUE) = 0 AND COUNT(*) = 1 AND MAX(COLUMN_NAME) = ?`,
+			[this.config.database, tableName, column],
+		);
+		const declared = new Set(
+			(schema.indexes ?? []).map((index) => getIndexName(tableName, index)),
+		);
+		return (rows as RowDataPacket[])
+			.map((row) => row["name"] as string)
+			.filter((name) => !declared.has(name));
+	}
+
+	/** Without a name MySQL calls the index like the column, as in CREATE TABLE */
+	private async buildAddUnique(
+		schema: SchemaDefinition,
+		tableName: string,
+		column: string,
+		queryRunner: Pool | PoolConnection,
+	): Promise<readonly string[]> {
+		const existing = await this.findUniqueIndexes(
+			schema,
+			tableName,
+			column,
+			queryRunner,
+		);
+		return existing.length > 0
+			? []
+			: [
+					`ALTER TABLE ${escapeIdentifier(tableName)} ADD UNIQUE (${escapeIdentifier(column)})`,
+				];
+	}
+
+	private async dropPhysicalIndex(
+		tableName: string,
+		indexName: string,
+		firstColumn: string,
+		client: MySQLClient,
+	): Promise<void> {
+		const escapedTable = escapeIdentifier(tableName);
+		const escapedIndexName = escapeIdentifier(indexName);
+		try {
+			await client.execute(`DROP INDEX ${escapedIndexName} ON ${escapedTable}`);
+		} catch (error) {
+			if (!isIndexRequiredByForeignKey(error)) throw error;
+			// InnoDB needs an index on every FK column: swap this one for a
+			// plain index like the one MySQL creates implicitly
+			const backing = escapeIdentifier(
+				clampGeneratedIdentifier(`fk_${tableName}_${firstColumn}`),
+			);
+			await client.execute(
+				`ALTER TABLE ${escapedTable} DROP INDEX ${escapedIndexName}, ADD INDEX ${backing} (${escapeIdentifier(firstColumn)})`,
+			);
+		}
+	}
+
+	async findDuplicates(
+		tableName: string,
+		columns: readonly string[],
+		sampleSize: number,
+	): Promise<DuplicateSummary> {
+		if (!this.pool) {
+			throwNotConnected({ adapter: "mysql" });
+		}
+		return findDuplicates(this.pool!, tableName, columns, sampleSize);
 	}
 
 	/**
@@ -1085,8 +1206,6 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 		const client = this.createClient(queryRunner!, `dropIndex:${tableName}`);
 
 		try {
-			const escapedTable = escapeIdentifier(tableName);
-			const escapedIndexName = escapeIdentifier(indexName);
 			const [rows] = await client.execute(
 				`SELECT COLUMN_NAME AS columnName FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND INDEX_NAME = ? ORDER BY SEQ_IN_INDEX`,
 				[this.config.database, tableName, indexName],
@@ -1095,21 +1214,7 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 				string | undefined;
 
 			if (firstColumn !== undefined) {
-				try {
-					await client.execute(
-						`DROP INDEX ${escapedIndexName} ON ${escapedTable}`,
-					);
-				} catch (error) {
-					if (!isIndexRequiredByForeignKey(error)) throw error;
-					// InnoDB needs an index on every FK column: swap this one for a
-					// plain index like the one MySQL creates implicitly
-					const backing = escapeIdentifier(
-						clampGeneratedIdentifier(`fk_${tableName}_${firstColumn}`),
-					);
-					await client.execute(
-						`ALTER TABLE ${escapedTable} DROP INDEX ${escapedIndexName}, ADD INDEX ${backing} (${escapeIdentifier(firstColumn)})`,
-					);
-				}
+				await this.dropPhysicalIndex(tableName, indexName, firstColumn, client);
 			}
 
 			if (tableName !== DATRIX_META_MODEL) {

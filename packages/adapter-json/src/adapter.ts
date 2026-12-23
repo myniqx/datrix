@@ -4,6 +4,8 @@ import {
 	AlterOperation,
 	ConnectionState,
 	DatabaseAdapter,
+	DuplicateSummary,
+	IdValue,
 	QueryResult,
 	Transaction,
 } from "@datrix/core";
@@ -52,7 +54,7 @@ import { atomicWriteFile } from "./fs-utils";
  */
 export class JsonAdapter implements DatabaseAdapter<JsonAdapterConfig> {
 	readonly name = "json";
-	readonly migrationLevel = 2;
+	readonly migrationLevel = 3;
 	readonly config: JsonAdapterConfig;
 	private state: ConnectionState = "disconnected";
 	private cache = new Map<string, CacheEntry>();
@@ -1169,6 +1171,36 @@ export class JsonAdapter implements DatabaseAdapter<JsonAdapterConfig> {
 		if (tableName !== DATRIX_META_MODEL) {
 			await this.applyOperationsToMetaSchema(tableName, operations, skipWrite);
 		}
+	}
+
+	/**
+	 * Rows whose combination of values `checkUniqueConstraints` would refuse
+	 */
+	async findDuplicates(
+		tableName: string,
+		columns: readonly string[],
+		sampleSize: number,
+	): Promise<DuplicateSummary> {
+		const { data } = await this.readTable(tableName);
+		const groups = new Map<string, { values: unknown[]; ids: IdValue[] }>();
+		for (const row of data as Record<string, unknown>[]) {
+			const values = columns.map((column) => row[column]);
+			if (values.some((v) => v === undefined || v === null)) continue;
+			const key = JSON.stringify(values);
+			const group = groups.get(key) ?? { values, ids: [] };
+			group.ids.push(row["id"] as IdValue);
+			groups.set(key, group);
+		}
+		const duplicates = [...groups.values()]
+			.filter(({ ids }) => ids.length > 1)
+			.sort((a, b) => b.ids.length - a.ids.length);
+		return {
+			count: duplicates.length,
+			samples: duplicates.slice(0, sampleSize).map(({ values, ids }) => ({
+				values,
+				rows: { count: ids.length, sampleIds: ids.slice(0, sampleSize) },
+			})),
+		};
 	}
 
 	async renameTable(from: string, to: string): Promise<void> {

@@ -12,7 +12,12 @@
 
 // Public API
 export { MigrationSession, createMigrationSession } from "./session";
-export type { DataConflict, DataConflictAction } from "./data-conflicts";
+export type {
+	DataConflict,
+	DataConflictAction,
+	DuplicateConflict,
+	ForeignKeyConflict,
+} from "./data-conflicts";
 export type { IdTypeChange, IdMapping, IdTypeMigrationResult } from "./id-type";
 export type {
 	AmbiguousChange,

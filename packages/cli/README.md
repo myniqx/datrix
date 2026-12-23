@@ -18,7 +18,7 @@ datrix <command> [options]
 
 ### `doctor`
 
-Compares the real database structure (columns, indexes, foreign keys) with what Datrix recorded in `_datrix`. Reports only, unless `--fix` is given.
+Compares the real database structure (columns, indexes, unique fields, foreign keys) with what Datrix recorded in `_datrix`. Reports only, unless `--fix` is given.
 
 ```bash
 datrix doctor

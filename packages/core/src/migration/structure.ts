@@ -10,6 +10,7 @@ import type {
 	FieldDefinition,
 	ForeignKeyReference,
 	IndexDefinition,
+	SchemaDefinition,
 } from "../types/core/schema";
 
 type IndexLike = {
@@ -77,6 +78,30 @@ export function getFieldReference(
 	return field?.type === "number" || field?.type === "uuid"
 		? field.references
 		: undefined;
+}
+
+/**
+ * Whether no two rows may have the same value in the column. On arrays
+ * `unique` is about the items of one row.
+ */
+export function isUniqueColumn(field: FieldDefinition | undefined): boolean {
+	return (
+		field !== undefined &&
+		field.type !== "array" &&
+		"unique" in field &&
+		field.unique === true
+	);
+}
+
+/**
+ * Column behind a field: relations are stored in their foreign key.
+ */
+export function getColumnName(
+	fields: SchemaDefinition["fields"] | undefined,
+	name: string,
+): string {
+	const field = fields?.[name];
+	return field?.type === "relation" ? (field.foreignKey ?? name) : name;
 }
 
 /**
