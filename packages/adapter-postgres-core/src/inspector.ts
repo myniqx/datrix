@@ -67,6 +67,16 @@ export class PostgresInspector implements StructureInspector {
 		return result.rows.map((row) => row.name);
 	}
 
+	async getNullableColumns(tableName: string): Promise<readonly string[]> {
+		const result = await this.runner.query<{ name: string }>(
+			`SELECT attname AS "name" FROM pg_attribute
+			 WHERE attrelid = to_regclass($1) AND attnum > 0 AND NOT attisdropped
+			   AND NOT attnotnull`,
+			[this.translator.escapeIdentifier(tableName)],
+		);
+		return result.rows.map((row) => row.name);
+	}
+
 	readonly foreignKeys = {
 		list: async (tableName: string): Promise<readonly PhysicalForeignKey[]> => {
 			const result = await this.runner.query<{

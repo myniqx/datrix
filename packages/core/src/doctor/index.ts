@@ -12,6 +12,7 @@ import { DATRIX_META_MODEL } from "../types/core/constants";
 import { columnRecordsCheck } from "./column-records";
 import { foreignKeysCheck } from "./foreign-keys";
 import { indexRecordsCheck } from "./index-records";
+import { requiredFieldsCheck } from "./required-fields";
 import { uniqueFieldsCheck } from "./unique-fields";
 import type {
 	DoctorCheck,
@@ -35,6 +36,7 @@ const DOCTOR_CHECKS: readonly DoctorCheck[] = [
 	indexRecordsCheck,
 	uniqueFieldsCheck,
 	foreignKeysCheck,
+	requiredFieldsCheck,
 ];
 
 /**

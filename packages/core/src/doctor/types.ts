@@ -19,6 +19,8 @@ export interface DoctorIssue {
 	readonly message: string;
 	/** Extra lines for the user (affected rows, manual steps) */
 	readonly details?: readonly string[];
+	/** The rows have no value for this field of the schema */
+	readonly emptyField?: string;
 	/** What fix() would do. Absent when the issue must be solved by hand */
 	readonly fixDescription?: string;
 	/** Orphaned rows that must be cleared before the fix can be applied */
@@ -51,7 +53,8 @@ export interface DoctorContext {
  * `DOCTOR_CHECKS`.
  *
  * Checks make the database and `_datrix` agree with each other; differences
- * between `_datrix` and the config are `datrix migrate`'s job. Detection must
+ * between `_datrix` and the config are `datrix migrate`'s job. Rows can also
+ * break a rule both agree on. Detection must
  * be read-only and report nothing on a healthy database.
  */
 export interface DoctorCheck {

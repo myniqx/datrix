@@ -4,6 +4,10 @@
 
 ### Patch Changes
 
+- **Breaking:** a record without a value matches no positive filter. `{ active: false }`, `{ stock: 0 }` and patterns such as `%` found it. A null in the list of `$in` or `$nin` stands for "no value", also for records that never had one.
+- **Fixed:** `{ team: { id: null } }` found nothing instead of the records without a team.
+- **Fixed:** `$eq` and `$ne` on `json` and `array` fields never found an equal value.
+- **Fixed:** below a relation, filters on dates, numbers stored as text and `manyToMany` relations used the schema of the outer model and could miss records.
 - **Fixed:** filters on the id of a `hasOne` or `hasMany` relation (`{ posts: { id: 1 } }`) looked for the foreign key in the wrong table; `hasOne` never matched.
 - **Fixed:** after a model was renamed, populating a relation to it failed with "Target model not found", filters on the relation matched nothing and links to missing records were accepted.
 - **Fixed:** `{ $eq: null }` did not match records that never had a value, and `{ $ne: null }` did.

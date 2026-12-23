@@ -19,10 +19,9 @@ import type {
 } from "@datrix/core";
 import type { QueryTranslator } from "@datrix/core";
 import {
+	buildFieldCondition,
 	buildRelationExists,
 	DatrixAdapterError,
-	getFieldReference,
-	requireRelated,
 	throwQueryError,
 } from "@datrix/core";
 import type {
@@ -847,17 +846,16 @@ export class PostgresQueryTranslator implements QueryTranslator {
 							? (id as ComparisonOperators)
 							: { $eq: id };
 					for (const [operator, operand] of Object.entries(operators)) {
-						const condition = this.translateComparisonOperator(
-							column,
-							operator,
-							operand,
-							currentSchema,
-							foreignKey,
-						);
 						conditions.push(
-							negated
-								? requireRelated(condition, column, operator, operand)
-								: condition,
+							this.fieldCondition(
+								column,
+								operator,
+								operand,
+								currentSchema,
+								foreignKey,
+								negated,
+								true,
+							),
 						);
 					}
 					continue;
@@ -886,10 +884,6 @@ export class PostgresQueryTranslator implements QueryTranslator {
 				? `${this.escapeIdentifier(currentTableAlias)}.${this.escapeIdentifier(key)}`
 				: this.escapeIdentifier(key);
 
-			// Core writes { $not: { category: 1 } } as a condition on the foreign key
-			const isNegatedReference =
-				negated && getFieldReference(field) !== undefined;
-
 			// Handle comparison operators
 			if (
 				typeof value === "object" &&
@@ -899,31 +893,29 @@ export class PostgresQueryTranslator implements QueryTranslator {
 			) {
 				const ops = value as ComparisonOperators;
 				for (const [operator, opValue] of Object.entries(ops)) {
-					const condition = this.translateComparisonOperator(
-						fieldName,
-						operator,
-						opValue,
-						currentSchema,
-						key,
-					);
 					conditions.push(
-						isNegatedReference && operator !== "$ne" && operator !== "$nin"
-							? requireRelated(condition, fieldName, operator, opValue)
-							: condition,
+						this.fieldCondition(
+							fieldName,
+							operator,
+							opValue,
+							currentSchema,
+							key,
+							negated,
+						),
 					);
 				}
 			} else {
 				// Simple equality
-				if (value === null) {
-					conditions.push(`${fieldName} IS NULL`);
-				} else {
-					const condition = `${fieldName} = ${this.addParam(value, currentSchema, key)}`;
-					conditions.push(
-						isNegatedReference
-							? requireRelated(condition, fieldName, "$eq", value)
-							: condition,
-					);
-				}
+				conditions.push(
+					this.fieldCondition(
+						fieldName,
+						"$eq",
+						value,
+						currentSchema,
+						key,
+						negated,
+					),
+				);
 			}
 		}
 
@@ -965,6 +957,34 @@ export class PostgresQueryTranslator implements QueryTranslator {
 				`(${this.translateWhereConditions(condition, depth + 1, tableName, tableAlias, currentSchema, negated)})`,
 		);
 		return `(${parts.join(separator)})`;
+	}
+
+	/** One operator on a column, with the null handling of core */
+	private fieldCondition(
+		column: string,
+		operator: string,
+		value: unknown,
+		currentSchema: SchemaDefinition | undefined,
+		field: string,
+		negated: boolean,
+		requireRelated = false,
+	): string {
+		return buildFieldCondition({
+			column,
+			operator,
+			value,
+			nullable: currentSchema?.fields[field]?.required !== true,
+			negated,
+			requireRelated,
+			translate: (operand) =>
+				this.translateComparisonOperator(
+					column,
+					operator,
+					operand,
+					currentSchema,
+					field,
+				),
+		});
 	}
 
 	/**
@@ -1053,7 +1073,8 @@ export class PostgresQueryTranslator implements QueryTranslator {
 
 			case "$regex":
 				if (value instanceof RegExp) {
-					return `${fieldName} ~ ${this.addParam(value.source, currentSchema, fieldPath)}`;
+					const match = value.flags.includes("i") ? "~*" : "~";
+					return `${fieldName} ${match} ${this.addParam(value.source, currentSchema, fieldPath)}`;
 				}
 				return `${fieldName} ~ ${this.addParam(value, currentSchema, fieldPath)}`;
 

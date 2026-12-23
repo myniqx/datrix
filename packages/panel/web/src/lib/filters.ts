@@ -79,6 +79,16 @@ export function operatorsFor(
 	}
 }
 
+/** Whether the records without a value for the field can be listed */
+export function canFilterEmpty(
+	schema: PanelSchema,
+	name: string,
+	schemas: readonly PanelSchema[],
+): boolean {
+	const field = findField(schema, name);
+	return field !== undefined && operatorsFor(field, schemas).includes("null");
+}
+
 export function filterInput(
 	field: PanelField,
 	operator: Operator,
@@ -255,8 +265,8 @@ export function toCondition(
 	const value = parseValue(field, text);
 	if (value === undefined) return undefined;
 	if (operator === "not") {
-		// SQL leaves out null here, MongoDB does not. A record without a value is
-		// not equal to one either, so it is always included.
+		// A record without a value is not equal to one. SQL adapters from an older
+		// version leave it out unless asked for.
 		return {
 			$or: [{ [name]: { $ne: value } }, { [name]: { $null: true } }],
 		} as WhereClause;

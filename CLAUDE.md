@@ -14,20 +14,23 @@ pnpm dev
 # Type checking
 pnpm type-check
 
-# Linting & formatting
-pnpm lint
+# Formatting
 pnpm format
 pnpm format:check
 
 # Tests
-pnpm test                  # Unit + integration
-pnpm test:unit
-pnpm test:integration
+pnpm test                  # Whole suite, on the json adapter
+ADAPTER=postgres pnpm test # postgres | mysql | mariadb | mongodb, needs the database
+ID_TYPE=uuid pnpm test     # With UUID ids
 pnpm test:watch
-pnpm test:coverage         # Requires 80% coverage threshold
+pnpm test:coverage         # Requires 80% coverage (75% of functions)
 
 # Run a single test file
 pnpm vitest run packages/core/tests/dispatcher.test.ts
+
+# Install the packed packages into an empty project and run the CLI there
+# (after `pnpm build`; needs the npm registry)
+pnpm smoke
 
 # Clean build artifacts
 pnpm clean
@@ -85,7 +88,7 @@ Queries a plugin runs internally from its hooks must use `datrix.raw`, never `co
 - **Formatting** — Prettier with tabs (width 2), double quotes, trailing commas, LF line endings, print width 80.
 - **Commit style** — Conventional Commits: `fix(package):`, `feat(package):`, `refactor(package):`, `chore:`.
 - **Build output** — CommonJS + ESM with declaration files via tsup. Target ES2022. External: `pg`, `mysql2`, `mongodb`.
-- **Tests** — Located in `packages/*/tests/`. 86 test files total. Coverage threshold: 80% lines/functions/branches/statements.
+- **Tests** — Located in `packages/*/tests/`, and `tests/` for checks across packages. Coverage threshold: 80% of lines, branches and statements, 75% of functions; database adapters are not measured.
 
 ## packages/core/CLAUDE.md
 

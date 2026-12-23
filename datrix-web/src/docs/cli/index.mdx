@@ -252,12 +252,14 @@ datrix doctor --fix --null-orphans   # also clear foreign keys that point at mis
 | Unique fields (MongoDB) | A unique index that allows only one document without a value (New in Unreleased) | Creates the index again |
 | Foreign key constraints | A relation without a constraint, or with a different target / `onDelete` / `onUpdate` | Creates or replaces the constraint |
 | Foreign key constraints (MongoDB, JSON) | Rows pointing at missing records, as there are no constraints (New in Unreleased) | See below |
+| Required fields | Rows without a value in a required field or relation (New in Unreleased) | See below |
 
 - **Rows pointing at missing records** prevent a foreign key from being created; on MongoDB and JSON, nothing else reports them. `doctor` lists their count and sample ids and leaves them alone. With `--null-orphans`, the column is set to `NULL` on those rows, only for optional `onDelete: "setNull"` relations. Other relations have to be corrected manually.
+- **Rows without a required value** can be left from 0.3.2 or older, when a field became required, mostly on MongoDB and JSON. `doctor` lists the field, their count and sample ids. It never fills them, as only you know the value: use `updateMany` or the panel, then run `doctor` again.
 - **Your own indexes and columns** (ones not declared in a schema) are never changed.
 - **Pending schema changes** are not problems; they stay with `datrix migrate`.
 - **Exit code** is `1` while unresolved problems are left, so `doctor` can be used in CI.
-- The JSON adapter has no indexes and checks unique fields itself, so only links to missing records can be wrong.
+- The JSON adapter has no indexes and checks unique fields itself, so only links to missing records and required fields can be wrong.
 
 **Coming from 0.3.1 or older?** Indexes and relations added to existing tables were not fully applied: `migrate` could stop with `relation "idx_..." already exists`, and the foreign key was missing. Update all `@datrix/*` packages, then run `datrix doctor`.
 

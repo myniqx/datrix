@@ -11,6 +11,7 @@ import type {
 	PanelSchema,
 } from "../src/shared/protocol";
 import {
+	canFilterEmpty,
 	type Filter,
 	isSortable,
 	needsValue,
@@ -143,6 +144,16 @@ describe("filters", () => {
 		],
 	])("%s %s %s", (name, operator, value, expected) => {
 		expect(condition(name, operator, value)).toEqual(expected);
+	});
+
+	it("list the records without a value, unless the field is secret", () => {
+		expect(canFilterEmpty(item, "owner", schemas)).toBe(true);
+		expect(canFilterEmpty(item, "missing", schemas)).toBe(false);
+		const secret = {
+			...item,
+			fields: item.fields.map((field) => ({ ...field, sensitive: true })),
+		};
+		expect(canFilterEmpty(secret, "title", schemas)).toBe(false);
 	});
 
 	it("counts records without a value as different", () => {

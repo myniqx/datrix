@@ -63,6 +63,13 @@ describe("doctor command", () => {
 		expect(second).toHaveBeenCalledOnce();
 	});
 
+	it("stays unhealthy when a problem needs manual work", async () => {
+		found({ message: "empty" }, { message: "b", fix: async () => {} });
+		expect(await doctorCommand(datrix, { fix: true })).toBe(false);
+		const output = vi.mocked(console.log).mock.calls.flat().join("\n");
+		expect(output).toMatch(/Skipped.*empty \(needs manual work\)/);
+	});
+
 	it("clears orphans only with --null-orphans", async () => {
 		const fix = vi.fn().mockResolvedValue(undefined);
 		found({ fix, needsNullOrphans: true });

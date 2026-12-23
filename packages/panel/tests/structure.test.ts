@@ -171,6 +171,7 @@ describe("repairs", () => {
 		schema: null,
 		message: "",
 		details: [],
+		emptyField: null,
 		fix: "x",
 		needsNullOrphans: false,
 		...rest,

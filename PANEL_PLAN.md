@@ -251,18 +251,22 @@ Fixed outside the panel, because system tables and relation filters failed:
 - SQL adapters: `$not` around a relation filter left out records without a
   related one, and a null check below a relation (`{ author: { bio: null } }`)
   included them. MongoDB and json did the opposite, which now applies everywhere.
+- SQL adapters: `$not`, `$ne`, `$nin` and `$notContains` on a plain field left out
+  records without a value (`buildFieldCondition` in core). Null in a `$in` or
+  `$nin` list means "no value" everywhere now.
+- json: null matched `false`, `0` and patterns such as `%`; dates and
+  `manyToMany` filters below another relation were compared with the wrong schema.
+- mongodb: `{ $ne: 1, $notNull: true }` lost the first condition, and `$and`
+  replaced conditions of a field with several patterns.
+- `{ team: { id: null } }` found nothing on json, and on `hasOne` nowhere.
+- `where-matrix.test.ts` compares every operator on every field type.
 
 Known and not fixed:
 
 - Limits of a file field are not checked when the link is written from the side
   of the file, i.e. the hidden foreign key of a `multiple` field in `media`.
-- Fields that became required on MongoDB or json with an earlier version can
-  still have rows without a value. Neither migrate nor the doctor looks for them.
-- `$not`, `$ne`, `$nin` and `$notContains` on a plain field leave out records
-  without a value in SQL, but include them on MongoDB and json. The same goes for
-  a foreign key filtered by its column name (`{ teamId: { $ne: 5 } }`).
-- `{ team: { id: null } }` finds records without a team in SQL and MongoDB, and
-  nothing on json. `{ team: null }` works everywhere.
+- MySQL / MariaDB: `$eq`, `$ne`, `$in` and `$nin` on text ignore case and accents,
+  because of the collation of the tables. The other databases respect them.
 
 Count on one million rows through Datrix, median of 5 runs, data in memory (a
 cold disk is slower):

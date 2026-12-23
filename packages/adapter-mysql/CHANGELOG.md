@@ -4,6 +4,8 @@
 
 ### Patch Changes
 
+- **Breaking:** `$ne`, `$nin`, `$notContains` and `$not` on a field also find records without a value, as on MongoDB and json. Add `$notNull: true` to leave them out. A null in the list of `$in` or `$nin` stands for "no value"; `$nin` with a null found nothing before.
+- **Fixed:** `$eq` and `$ne` on `json` and `array` fields never found an equal value on MySQL, and depended on spaces on MariaDB.
 - **Breaking:** `$not` around a filter on a relation also finds records without a related one, and a null check on a related record no longer finds them, as on MongoDB and json. `{ $not: { team: 5 } }` includes records without a team, `{ team: { motto: null } }` does not.
 - **Fixed:** `unique: true` was not enforced when it was added to an existing field, and stayed when it was removed. Run `datrix doctor --fix` to create missing indexes.
 - **Fixed:** filters on the id of a `hasOne` or `hasMany` relation (`{ posts: { id: 1 } }`) looked for the foreign key in the wrong table.
@@ -14,6 +16,7 @@
 - Filters for records with or without a related `hasOne` record: `{ profile: { $null: true } }`, also in `update`, `delete`, `count` and the `where` of `populate`.
 - `findRows` moved from `inspector.foreignKeys` to the adapter, next to the new `findDuplicates`.
 - Declares `migrationLevel: 3`; the new `@datrix/core` refuses to migrate with older versions of this package.
+- Added `inspector.getNullableColumns()` for `datrix doctor`.
 
 ## 0.3.2
 

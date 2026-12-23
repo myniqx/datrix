@@ -10,6 +10,7 @@ import type {
 	AlterOperation,
 	DatabaseAdapter,
 	DuplicateSummary,
+	RowSummary,
 } from "../types/adapter";
 import type { DatrixEntry, IdValue } from "../types/core/entry";
 import {
@@ -38,15 +39,50 @@ export interface ColumnFill {
 /** Fills by `<table>.<column>`, under their new names */
 export type ColumnFills = ReadonlyMap<string, ColumnFill>;
 
-/** Relations have checks of their own, and ids are generated */
-export function needsValue(definition: FieldDefinition): boolean {
+/** Whether every row has to have a value in the column. Ids are generated. */
+export function isRequiredColumn(definition: FieldDefinition): boolean {
 	return (
 		definition.required === true &&
 		definition.type !== "relation" &&
-		!getFieldReference(definition) &&
 		!("primary" in definition && definition.primary) &&
 		!("autoIncrement" in definition && definition.autoIncrement)
 	);
+}
+
+/** Relations have checks of their own */
+export function needsValue(definition: FieldDefinition): boolean {
+	return isRequiredColumn(definition) && !getFieldReference(definition);
+}
+
+/**
+ * Columns with rows that have no value. A table without such rows takes a
+ * single query, whatever the number of columns.
+ */
+export async function findEmptyColumns(
+	adapter: DatabaseAdapter,
+	table: string,
+	columns: readonly string[],
+	sampleSize: number,
+): Promise<ReadonlyMap<string, RowSummary>> {
+	const found = new Map<string, RowSummary>();
+	if (columns.length === 0) return found;
+	const { metadata } = await adapter.executeQuery<DatrixEntry>({
+		type: "count",
+		table,
+		where: {
+			$or: columns.map((column) => ({ [column]: { $null: true } })),
+		} as unknown as WhereClause<DatrixEntry>,
+	});
+	if (!metadata.count) return found;
+	for (const column of columns) {
+		const rows = await adapter.findRows!(
+			table,
+			{ kind: "null", column },
+			sampleSize,
+		);
+		if (rows.count > 0) found.set(column, rows);
+	}
+	return found;
 }
 
 /**

@@ -68,6 +68,15 @@ export class MySQLInspector implements StructureInspector {
 		return rows.map((row) => row["name"] as string);
 	}
 
+	async getNullableColumns(tableName: string): Promise<readonly string[]> {
+		const rows = await this.select(
+			`SELECT COLUMN_NAME AS name FROM information_schema.COLUMNS
+			 WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND IS_NULLABLE = 'YES'`,
+			[this.database, tableName],
+		);
+		return rows.map((row) => row["name"] as string);
+	}
+
 	readonly foreignKeys = {
 		list: async (tableName: string): Promise<readonly PhysicalForeignKey[]> => {
 			const rows = await this.select(

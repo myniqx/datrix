@@ -4,7 +4,10 @@
 
 ### Patch Changes
 
+- **Fixed:** the package had no type declarations although its `package.json` pointed to them.
 - **Breaking:** `$startsWith` and `$endsWith` are case-sensitive, like on the other databases. Use the new `$istartsWith` and `$iendsWith` to ignore case.
+- **Fixed:** several operators on one field could replace each other: `{ $ne: 1, $notNull: true }` ignored the 1. `$and` next to a field with several patterns replaced some of them.
+- **Fixed:** `{ team: { id: { $in: [5, null] } } }` also found records without a team, unlike the other databases.
 - **Fixed:** `unique: true` was not enforced. Every unique field now gets a unique index, which any number of documents without a value fit into. Run `datrix doctor --fix` for existing collections.
 - **Fixed:** a unique entry in `indexes` allowed only one document without a value. As in SQL, documents without a value in one of the fields are no longer compared. Run `datrix doctor --fix` for existing collections. Indexes on required fields only do not change.
 - **Fixed:** renaming a column of a unique index failed with a duplicate key error.

@@ -159,6 +159,9 @@ importers:
       archiver:
         specifier: ^7.0.1
         version: 7.0.1
+      jiti:
+        specifier: ^2.7.0
+        version: 2.7.0
     devDependencies:
       '@datrix/core':
         specifier: workspace:*
@@ -175,9 +178,6 @@ importers:
       '@types/node':
         specifier: ^22.20.1
         version: 22.20.1
-      jiti:
-        specifier: ^2.7.0
-        version: 2.7.0
       tsup:
         specifier: ^8.5.1
         version: 8.5.1(jiti@2.7.0)(postcss@8.5.35)(tsx@4.21.0)(typescript@5.9.3)(yaml@2.9.0)

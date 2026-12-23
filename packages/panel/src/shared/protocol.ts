@@ -352,6 +352,8 @@ export interface PanelIssue {
 	readonly schema: string | null;
 	readonly message: string;
 	readonly details: readonly string[];
+	/** The affected records are the ones without a value for this field */
+	readonly emptyField: string | null;
 	/** What the repair does, null when it has to be done by hand */
 	readonly fix: string | null;
 	/** The repair removes links to missing records, which has to be allowed */

@@ -17,7 +17,10 @@ import {
 } from "../../core/tests/migration/e2e/setup/config";
 import { getMissingId } from "../../core/tests/migration/e2e/setup/adapter";
 import { dropAllTables } from "../../core/tests/migration/e2e/setup/helpers";
-import { setUnchecked } from "../../core/tests/migration/e2e/setup/unchecked";
+import {
+	clearUnchecked,
+	setUnchecked,
+} from "../../core/tests/migration/e2e/setup/unchecked";
 import { type PanelHandle, startPanel } from "../src/index";
 import { decode, encode } from "../src/shared/codec";
 import type {
@@ -862,6 +865,24 @@ describe("doctor", () => {
 				{ type: "dropMetaIndex", indexName: "idx_items_no" },
 			]);
 		expect(await fix(diagnosis.id, [issue!.key])).toBe("PANEL_OUTDATED");
+	});
+
+	it("names the field of records without a required value", async () => {
+		const instance = await setup(item({ owner: belongsTo(true) }), owner);
+		const ownerId = await create("owner", { name: "a" });
+		const id = await create("item", { owner: ownerId });
+		await clearUnchecked(instance.getAdapter(), "items", id, "ownerId");
+
+		const diagnosis = await call<Diagnosis>("doctor.diagnose");
+		const found = issuesOf(diagnosis);
+		expect(found).toMatchObject([
+			{ schema: "item", emptyField: "owner", fix: null },
+		]);
+		expect(
+			await call<FixOutcome[]>("doctor.fix", diagnosis.id, [found[0]!.key], {
+				nullOrphans: true,
+			}),
+		).toMatchObject([{ status: "skipped", reason: "needs manual work" }]);
 	});
 
 	it("removes links to missing records only when allowed", async () => {

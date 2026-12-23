@@ -77,7 +77,7 @@ A plan can be applied once. If the database changed since the plan was made, or 
 
 ## Doctor
 
-Runs the checks of [`datrix doctor`](/docs/cli#datrix-doctor). Problems can be repaired one by one or all together; the ones that need manual work say what to do. Removing links to missing records has to be allowed separately, like `--null-orphans`.
+Runs the checks of [`datrix doctor`](/docs/cli#datrix-doctor). Problems can be repaired one by one or all together; the ones that need manual work say what to do. Records without a value in a required field can be opened from there. Removing links to missing records has to be allowed separately, like `--null-orphans`.
 
 ---
 

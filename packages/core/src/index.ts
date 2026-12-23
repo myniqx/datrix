@@ -36,11 +36,12 @@ export {
 	isUniqueColumn,
 } from "./migration/structure";
 
-// Filters on relations — shared by the SQL adapters
+// Filters on relations and null handling — shared by the SQL adapters
+export { buildRelationExists } from "./query-builder/relation-sql";
 export {
-	buildRelationExists,
-	requireRelated,
-} from "./query-builder/relation-sql";
+	buildFieldCondition,
+	type FieldConditionOptions,
+} from "./query-builder/field-sql";
 
 // ID utilities (int/uuid primary key strategies) — shared by core and adapters
 export {
