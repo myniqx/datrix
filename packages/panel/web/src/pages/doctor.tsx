@@ -25,6 +25,7 @@ import { Label } from "../components/ui/label";
 import { Skeleton } from "../components/ui/skeleton";
 import { callAction } from "../lib/client";
 import { cn } from "../lib/cn";
+import { canFilterEmpty } from "../lib/filters";
 import { schemasQuery } from "../lib/queries";
 import { findSchema } from "../lib/schema";
 import {
@@ -70,6 +71,18 @@ function IssueRow({
 						{detail}
 					</span>
 				))}
+				{schema &&
+					issue.emptyField !== null &&
+					canFilterEmpty(schema, issue.emptyField, schemas) && (
+						<Link
+							to="/data/$model"
+							params={{ model: schema.name }}
+							search={{ filter: [[issue.emptyField, "null"]] }}
+							className="justify-self-start rounded-sm text-primary outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/40"
+						>
+							Show these records
+						</Link>
+					)}
 				{issue.fix !== null && (
 					<span className="break-words text-muted-foreground">
 						Repair: {issue.fix}

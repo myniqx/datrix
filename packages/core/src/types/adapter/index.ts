@@ -281,6 +281,12 @@ export interface StructureInspector {
 	/** Column names of a table. Absent when the storage has no fixed columns */
 	getColumns?(tableName: string): Promise<readonly string[]>;
 
+	/**
+	 * Names of the columns that accept NULL. Absent when the database has no
+	 * NOT NULL constraints; all columns are checked then.
+	 */
+	getNullableColumns?(tableName: string): Promise<readonly string[]>;
+
 	/** Absent when the database has no native foreign keys */
 	readonly foreignKeys?: {
 		list(tableName: string): Promise<readonly PhysicalForeignKey[]>;

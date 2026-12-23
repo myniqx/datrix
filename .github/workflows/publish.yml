@@ -29,6 +29,11 @@ jobs:
       - name: Build all packages
         run: pnpm build
 
+      # Installs the packed tarballs into an empty project and runs the CLI
+      # there. A failure stops the job before anything is published.
+      - name: Smoke test a clean install
+        run: pnpm smoke
+
       # Publish order matters: @datrix/core is a peer/dev dependency of every
       # other package, so it must be published first. adapter-postgres-core
       # likewise goes before adapter-postgres, which depends on it.

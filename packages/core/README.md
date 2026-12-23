@@ -395,7 +395,8 @@ Duplicates in a field or index that becomes unique (`conflict.kind` is
 do not apply index, unique and foreign key changes completely.
 
 `diagnose(datrix)` and `fixIssues(issues)` are the API behind `datrix doctor`:
-they compare the real database structure with the one recorded in `_datrix`.
+they compare the real database structure with the one recorded in `_datrix`, and
+find rows without a value in required fields.
 A session without changes only means that the schemas match these records;
 `session.findUnenforcedUnique()` quickly tells whether unique indexes are missing.
 

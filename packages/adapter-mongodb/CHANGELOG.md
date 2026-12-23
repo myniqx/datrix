@@ -8,6 +8,7 @@
 - **Fixed:** `limit: 0` in `populate` failed, and `nulls` in `orderBy` was ignored.
 - **Fixed:** a foreign key that is in `select` was missing if its relation was populated in a nested `populate`.
 - **Fixed:** a link to a missing record fails with `ADAPTER_FOREIGN_KEY_CONSTRAINT` instead of `ADAPTER_QUERY_ERROR`.
+- **Fixed:** the package had no type declarations although its `package.json` pointed to them.
 - **Breaking:** `$startsWith` and `$endsWith` are case-sensitive, like on the other databases. Use the new `$istartsWith` and `$iendsWith` to ignore case.
 - **Fixed:** several operators on one field could replace each other: `{ $ne: 1, $notNull: true }` ignored the 1. `$and` next to a field with several patterns replaced some of them.
 - **Fixed:** `{ team: { id: { $in: [5, null] } } }` also found records without a team, unlike the other databases.

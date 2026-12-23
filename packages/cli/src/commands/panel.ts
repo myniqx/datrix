@@ -5,17 +5,16 @@
  * (`@datrix/panel`), which is resolved from the user's project.
  */
 
-import { spawn } from "node:child_process";
+import { type ChildProcess, fork, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { Datrix } from "@datrix/core";
 import type * as Panel from "@datrix/panel";
 import { CLIError } from "../types";
 import type { PanelCommandOptions } from "../types";
-import { bold, cyan, logger } from "../utils/logger";
-import { convertIds } from "./convert-ids";
+import { bold, cyan, formatError, logger } from "../utils/logger";
+import type { FromWorker, ToWorker } from "../utils/panel-messages";
 
 const PANEL_PACKAGE = "@datrix/panel";
 
@@ -99,36 +98,234 @@ function openBrowser(url: string): void {
 	child.unref();
 }
 
-/** Resolves on Ctrl+C or when the process is asked to stop */
-function waitForStop(): Promise<void> {
-	return new Promise((done) => {
-		const signals = ["SIGINT", "SIGTERM"] as const;
-		const stop = (): void => {
-			// A second Ctrl+C kills the process if closing hangs
-			for (const signal of signals) process.off(signal, stop);
-			done();
-		};
-		for (const signal of signals) process.on(signal, stop);
+type Listening = Extract<FromWorker, { type: "listening" }>;
+type StopSignal = "SIGINT" | "SIGTERM";
+const STOP_SIGNALS: readonly StopSignal[] = ["SIGINT", "SIGTERM"];
+
+/** Marks the process the panel runs in. It is started over IPC only. */
+export const WORKER_VARIABLE = "DATRIX_PANEL_WORKER";
+/** A database that does not answer must not block reloading for good */
+const RELOAD_TIMEOUT = 60_000;
+/** Time to disconnect for a panel that was replaced */
+const RETIRE_TIMEOUT = 15_000;
+
+export const isPanelWorker = (): boolean =>
+	process.env[WORKER_VARIABLE] !== undefined && process.send !== undefined;
+
+/** Whether this process takes the place of a panel that is still running */
+export const isReloadWorker = (): boolean =>
+	process.env[WORKER_VARIABLE] === "reload";
+
+/** Starts this program again, with the same arguments */
+function forkSelf(purpose: "start" | "reload"): ChildProcess {
+	const [, script, ...args] = process.argv;
+	return fork(script!, args, {
+		env: { ...process.env, [WORKER_VARIABLE]: purpose },
+		stdio: ["inherit", "inherit", "inherit", "ipc"],
 	});
 }
 
+/** A process with a panel, as seen from the one the user started */
+class PanelProcess {
+	private readonly messages: FromWorker[] = [];
+	private wake: () => void = () => {};
+	private ended = false;
+	readonly exit: Promise<number>;
+	onReload: () => void = () => {};
+
+	constructor(private readonly child: ChildProcess) {
+		child.on("message", (message: FromWorker) => {
+			if (message.type === "reload") {
+				this.onReload();
+				return;
+			}
+			this.messages.push(message);
+			this.wake();
+		});
+		this.exit = new Promise((resolve) => {
+			const end = (code: number | null): void => {
+				this.ended = true;
+				this.wake();
+				resolve(code ?? 1);
+			};
+			child.once("exit", end);
+			child.once("error", (error) => {
+				this.messages.push({ type: "failed", message: error.message });
+				end(1);
+			});
+		});
+	}
+
+	send(message: ToWorker): void {
+		// Fails when the process is gone, which `exit` tells as well
+		if (this.child.connected) this.child.send(message, () => {});
+	}
+
+	kill(): void {
+		if (!this.ended) this.child.kill("SIGKILL");
+	}
+
+	/** Waits for a message. Throws if the process fails or ends before that. */
+	async wait<T extends "loaded" | "listening" | "closed">(
+		type: T,
+	): Promise<Extract<FromWorker, { type: T }>> {
+		for (;;) {
+			const message = this.messages.shift();
+			if (message?.type === type) {
+				return message as Extract<FromWorker, { type: T }>;
+			}
+			if (message?.type === "failed") throw new WorkerError(message.message);
+			if (message) continue;
+			if (this.ended) {
+				throw new WorkerError(
+					"The process of the panel ended, see the output in the terminal",
+				);
+			}
+			await new Promise<void>((resolve) => (this.wake = resolve));
+		}
+	}
+}
+
+class WorkerError extends CLIError {
+	constructor(message: string) {
+		super(message, "EXECUTION_ERROR");
+	}
+}
+
 /**
- * Run the panel until the process is stopped
+ * Run the panel until the process is stopped, and return the exit code.
+ *
+ * The panel runs in a process of its own: modules that were loaded once cannot
+ * be loaded again in the same one, so reading the config again takes a new
+ * process. The new one replaces the old one only after its config was loaded
+ * and its database connected.
  */
 export async function panelCommand(
-	panel: typeof Panel,
-	datrix: Datrix,
 	options: PanelCommandOptions,
-): Promise<void> {
-	const handle = await panel.startPanel(datrix, {
-		port: options.port,
-		convertIds: (session) => convertIds(session),
-	});
-	const { adapter, host, database } = handle.info;
+	start: (purpose: "start" | "reload") => ChildProcess = forkSelf,
+): Promise<number> {
+	const processes = new Set<PanelProcess>();
+	const startProcess = (purpose: "start" | "reload"): PanelProcess => {
+		const started = new PanelProcess(start(purpose));
+		processes.add(started);
+		void started.exit.then(() => processes.delete(started));
+		return started;
+	};
+	const killAll = (): void => processes.forEach((one) => one.kill());
 
+	let current = startProcess("start");
+	let next: PanelProcess | undefined;
+	let isListening = false;
+	let stopping = false;
+	let finish: (code: number) => void = () => {};
+	let fail: (error: unknown) => void = () => {};
+	const finished = new Promise<number>((resolve, reject) => {
+		finish = resolve;
+		fail = reject;
+	});
+	// It can fail before anything waits for it
+	finished.catch(() => {});
+
+	const onSignal = (signal: StopSignal): void => {
+		// Nothing to finish while it starts. A second Ctrl+C ends it in any case.
+		if (!isListening || stopping) {
+			killAll();
+			for (const other of STOP_SIGNALS) process.off(other, onSignal);
+			process.kill(process.pid, signal);
+			return;
+		}
+		stopping = true;
+		next?.kill();
+		current.send({ type: "stop" });
+	};
+	for (const signal of STOP_SIGNALS) process.on(signal, onSignal);
+
+	/** `current` ends on its own only after an error, or when asked to stop */
+	const watch = (): void => {
+		const watched = current;
+		void watched.exit.then((code) => {
+			if (watched !== current) return;
+			next?.kill();
+			finish(stopping ? code : code || 1);
+		});
+		watched.onReload = () => {
+			if (!next && !stopping) void reload();
+		};
+	};
+
+	const reload = async (): Promise<void> => {
+		const old = current;
+		const candidate = startProcess("reload");
+		next = candidate;
+		logger.info("Loading the config again");
+		let timedOut = false;
+		const timer = setTimeout(() => {
+			timedOut = true;
+			candidate.kill();
+		}, RELOAD_TIMEOUT);
+		try {
+			await candidate.wait("loaded");
+		} catch (error) {
+			next = undefined;
+			candidate.kill();
+			if (stopping) return;
+			const message = timedOut
+				? `The config did not load within ${RELOAD_TIMEOUT / 1000} seconds`
+				: formatError(error);
+			logger.error(`${message}\nThe panel goes on with the previous config.`);
+			old.send({ type: "reloadFailed", message });
+			return;
+		} finally {
+			clearTimeout(timer);
+		}
+		if (stopping) return;
+
+		// From here on the new one is responsible, also for Ctrl+C
+		current = candidate;
+		next = undefined;
+		watch();
+		old.send({ type: "replace" });
+		try {
+			// It can also be gone already
+			await old.wait("closed").catch(() => {});
+			const retire = setTimeout(() => old.kill(), RETIRE_TIMEOUT);
+			void old.exit.then(() => clearTimeout(retire));
+			if (stopping) return;
+			candidate.send({
+				type: "listen",
+				port: address.port,
+				token: address.token,
+			});
+			await candidate.wait("listening");
+			logger.success("The panel uses the new config");
+		} catch (error) {
+			if (!stopping) fail(error);
+		}
+	};
+
+	let address: Listening;
+	try {
+		await current.wait("loaded");
+		current.send({ type: "listen", port: options.port });
+		address = await current.wait("listening");
+		isListening = true;
+		watch();
+		printAddress(address);
+		if (options.open !== false) openBrowser(address.url);
+		const code = await finished;
+		await Promise.all([...processes].map((one) => one.exit));
+		return code;
+	} finally {
+		killAll();
+		for (const signal of STOP_SIGNALS) process.off(signal, onSignal);
+	}
+}
+
+function printAddress({ url, info }: Listening): void {
+	const { adapter, host, database } = info;
 	console.log();
 	logger.success("Datrix Panel is running");
-	console.log(`\n  ${bold("URL")}       ${cyan(handle.url)}`);
+	console.log(`\n  ${bold("URL")}       ${cyan(url)}`);
 	console.log(
 		`  ${bold("Database")}  ${[adapter, host, database].filter(Boolean).join(" / ")}`,
 	);
@@ -136,17 +333,4 @@ export async function panelCommand(
 		"\n  The link gives full access to this database, do not share it.",
 	);
 	console.log("  Press Ctrl+C to stop.\n");
-
-	if (options.open !== false) openBrowser(handle.url);
-
-	try {
-		await waitForStop();
-	} finally {
-		if (handle.busy) {
-			logger.info(
-				"Finishing the running database change. Do not interrupt it.",
-			);
-		}
-		await handle.close();
-	}
 }

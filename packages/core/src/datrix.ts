@@ -52,6 +52,8 @@ import { validateConfig } from "./config/validator";
  */
 export interface DatrixInitOptions {
 	readonly skipConnection?: boolean;
+	/** Connect, but leave pending migrations alone in spite of `migration.auto` */
+	readonly skipAutoMigration?: boolean;
 	readonly skipPlugins?: boolean;
 	readonly skipSchemas?: boolean;
 }
@@ -202,7 +204,11 @@ export class Datrix implements IDatrix {
 			// Auto-migrate if configured (needs a live connection — skipped
 			// together with skipConnection)
 			const migrationConfig = this.getMigrationConfig();
-			if (!options.skipConnection && migrationConfig.auto) {
+			if (
+				!options.skipConnection &&
+				!options.skipAutoMigration &&
+				migrationConfig.auto
+			) {
 				const session = await createMigrationSession(this);
 
 				if (session.ambiguous.length > 0) {

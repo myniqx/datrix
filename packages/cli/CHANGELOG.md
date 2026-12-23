@@ -4,7 +4,8 @@
 
 ### Patch Changes
 
-- Added `datrix panel`, which starts the local web panel of `@datrix/panel`.
+- Added `datrix panel`, which starts the local web panel of `@datrix/panel`. It runs in a process of its own, so that it can load a changed config again while the link stays the same. Loading it again does not apply migrations, also with `migration.auto`.
+- **Fixed:** `jiti`, which loads `datrix.config.ts`, was not a dependency. In a clean install the commands failed with "Cannot find package 'jiti'" unless another package brought it.
 - `datrix migrate` stops before changing anything when a field or index becomes unique and rows share a value; the values and their rows are listed, also with `--dry-run --json`.
 - `datrix migrate` asks about empty required relations and links to missing records on MongoDB and json too, and `datrix doctor` finds such links there.
 - `datrix migrate` asks for a value when a field becomes required and rows have none, on every database: `--resolve "items.status=value:draft"`. A fixed `default` is used without asking.
@@ -13,6 +14,7 @@
 - `datrix doctor` finds unique indexes on MongoDB that allow only one document without a value, and `--fix` creates them again. `datrix migrate` points to it; in `unenforcedUnique` they have `refusesEmpty: true`.
 - `datrix doctor` finds `unique` fields the database does not enforce, and creates the index with `--fix`.
 - The plan of `--dry-run --json` includes data that moves between foreign keys and junction tables.
+- `datrix doctor` finds rows without a value in required fields. `--fix` does not fill them, so it exits with `1` until they are corrected.
 
 ## 0.3.2
 

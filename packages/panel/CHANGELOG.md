@@ -9,7 +9,8 @@ First release. Start it with `datrix panel`.
 - Related records are shown by name and with a small image, from the `display` option of the schema or from common fields such as `name` and `title`.
 - JSON values are colored and can be folded.
 - **Migrate:** the plan with every change, questions about renames and existing rows, an input for the value of rows without one, duplicates with links to their records, confirmation, and the result of each change. Links to the doctor when a unique index is missing.
-- **Doctor:** the checks and repairs of `datrix doctor`.
+- **New schema:** a form with a preview of the code. Writes the schema file, adds it to the list of schemas in projects with a simple layout and shows the lines to add in others, loads the config again without a new link, generates the types and opens the migration of the new table.
+- **Doctor:** the checks and repairs of `datrix doctor`, with a link to the records that lack a required value.
 - System tables are read-only, `sensitive` fields are masked.
 - Images are only loaded from the file storage and from hosts named in the config.
 - Listens on `127.0.0.1` only and needs the token from the printed link.

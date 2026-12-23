@@ -1,6 +1,5 @@
 import type { DatrixId, DatrixRecord, FallbackInput } from "@datrix/core";
 import { useQueryClient } from "@tanstack/react-query";
-import { useBlocker } from "@tanstack/react-router";
 import { TriangleAlert } from "lucide-react";
 import * as React from "react";
 import type { PanelSchema } from "../../../../src/shared/protocol";
@@ -18,15 +17,8 @@ import { type FormErrors, NO_ERRORS } from "../../lib/form-errors";
 import { refreshRecords } from "../../lib/records";
 import { type RecordId, recordId, type Row } from "../../lib/schema";
 import { explainWriteError } from "../../lib/structure";
+import { LeaveDialog } from "../leave-dialog";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
-import {
-	AlertDialog,
-	AlertDialogCancel,
-	AlertDialogContent,
-	AlertDialogDescription,
-	AlertDialogFooter,
-	AlertDialogTitle,
-} from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
 import { FieldRow } from "./field-row";
@@ -39,39 +31,6 @@ function errorsOf(errors: FieldErrors, name: string): FieldErrors {
 		([key]) => key === name || key.startsWith(`${name}[`),
 	);
 	return own.length > 0 ? Object.fromEntries(own) : NO_FIELD_ERRORS;
-}
-
-function LeaveDialog({ blocked }: { blocked: () => boolean }) {
-	const blocker = useBlocker({
-		shouldBlockFn: blocked,
-		enableBeforeUnload: blocked,
-		withResolver: true,
-	});
-	return (
-		<AlertDialog
-			open={blocker.status === "blocked"}
-			onOpenChange={(open) => {
-				if (!open) blocker.reset?.();
-			}}
-		>
-			<AlertDialogContent>
-				<div className="grid gap-1.5">
-					<AlertDialogTitle>Leave without saving?</AlertDialogTitle>
-					<AlertDialogDescription className="text-muted-foreground text-sm">
-						The changes in this form will be lost.
-					</AlertDialogDescription>
-				</div>
-				<AlertDialogFooter>
-					<AlertDialogCancel asChild>
-						<Button variant="outline">Keep editing</Button>
-					</AlertDialogCancel>
-					<Button variant="destructive" onClick={() => blocker.proceed?.()}>
-						Leave
-					</Button>
-				</AlertDialogFooter>
-			</AlertDialogContent>
-		</AlertDialog>
-	);
 }
 
 /** Creates a record, or changes the one in `row` */

@@ -92,6 +92,7 @@ export class Doctor {
 			schema: schemaOfTable(this.datrix, issue.table)?.name ?? null,
 			message: issue.message,
 			details: issue.details ?? [],
+			emptyField: issue.emptyField ?? null,
 			fix: issue.fix ? (issue.fixDescription ?? "repair it") : null,
 			needsNullOrphans: issue.needsNullOrphans ?? false,
 		};

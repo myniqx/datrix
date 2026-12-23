@@ -8,6 +8,10 @@ export default defineConfig({
 		coverage: {
 			provider: "v8",
 			reporter: ["text", "json", "html", "lcov"],
+			// The other adapters need their database, see ADAPTER in CLAUDE.md
+			include: [
+				"packages/{core,adapter-json,api,api-upload,cli,panel}/src/**/*.ts",
+			],
 			exclude: [
 				"node_modules/",
 				"dist/",
@@ -40,14 +44,6 @@ export default defineConfig({
 	resolve: {
 		alias: {
 			// Monorepo package aliases
-			"@datrix/core": path.resolve(
-				__dirname,
-				"./packages/core/src/types/utils/index.ts",
-			),
-			"@datrix/core": path.resolve(
-				__dirname,
-				"./packages/core/src/types/core/index.ts",
-			),
 			"@datrix/core": path.resolve(__dirname, "./packages/core/src"),
 			"@datrix/adapter-postgres-core": path.resolve(
 				__dirname,

@@ -1,21 +1,14 @@
 /**
- * Panel Command Tests: resolving `@datrix/panel` from the project, options and
- * the lifetime of the server.
+ * Panel Command Tests: resolving `@datrix/panel` from the project and options.
+ * The lifetime of the server is tested in panel-reload.test.ts.
  */
 
 import fs from "node:fs/promises";
 import Module from "node:module";
 import os from "node:os";
 import path from "node:path";
-import type { Datrix } from "@datrix/core";
-import type * as Panel from "@datrix/panel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-	getInstallCommand,
-	loadPanel,
-	panelCommand,
-	parsePort,
-} from "../src/commands/panel";
+import { getInstallCommand, loadPanel, parsePort } from "../src/commands/panel";
 import { CLIError } from "../src/types";
 
 let root: string;
@@ -86,39 +79,5 @@ describe("parsePort", () => {
 		for (const value of ["", "abc", "-1", "65536", "80.5", "1e3"]) {
 			expect(() => parsePort(value)).toThrow(CLIError);
 		}
-	});
-});
-
-describe("panelCommand", () => {
-	it("runs until the process is stopped, then closes the server", async () => {
-		const close = vi.fn().mockResolvedValue(undefined);
-		const startPanel = vi.fn().mockResolvedValue({
-			url: "http://127.0.0.1:1/#token=t",
-			info: { adapter: "json", host: null, database: "./data" },
-			close,
-		});
-		const datrix = {} as Datrix;
-		const before = process.listenerCount("SIGINT");
-
-		let done = false;
-		const running = panelCommand(
-			{ startPanel } as unknown as typeof Panel,
-			datrix,
-			{ port: 1, open: false },
-		).then(() => (done = true));
-		await vi.waitFor(() =>
-			expect(process.listenerCount("SIGINT")).toBe(before + 1),
-		);
-		expect(startPanel).toHaveBeenCalledWith(datrix, {
-			port: 1,
-			convertIds: expect.any(Function),
-		});
-		expect(done).toBe(false);
-		expect(close).not.toHaveBeenCalled();
-
-		process.emit("SIGINT");
-		await running;
-		expect(close).toHaveBeenCalledOnce();
-		expect(process.listenerCount("SIGINT")).toBe(before);
 	});
 });

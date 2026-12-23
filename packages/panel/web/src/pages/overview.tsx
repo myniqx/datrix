@@ -1,11 +1,13 @@
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Table2, TriangleAlert } from "lucide-react";
+import { Plus, Table2, TriangleAlert } from "lucide-react";
 import type { PanelSchema } from "../../../src/shared/protocol";
 import { PageHeader } from "../components/page-header";
 import { Alert, AlertDescription, AlertTitle } from "../components/ui/alert";
+import { Button } from "../components/ui/button";
 import {
 	Card,
+	CardAction,
 	CardContent,
 	CardDescription,
 	CardHeader,
@@ -20,6 +22,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "../components/ui/table";
+import { projectQuery } from "../lib/project";
 import { groupSchemas, infoQuery, schemasQuery } from "../lib/queries";
 import { statusQuery } from "../lib/structure";
 
@@ -62,6 +65,8 @@ export function OverviewPage() {
 	const { data: info } = useSuspenseQuery(infoQuery);
 	const { data: schemas } = useSuspenseQuery(schemasQuery);
 	const status = useQuery(statusQuery);
+	const { data: project } = useQuery(projectQuery);
+	const canCreate = project !== undefined && project.config !== null;
 	const groups = groupSchemas(schemas);
 	const connection = [
 		["Adapter", info.adapter],
@@ -109,6 +114,16 @@ export function OverviewPage() {
 						<CardDescription>
 							Defined in the Datrix config of this project.
 						</CardDescription>
+						{canCreate && (
+							<CardAction>
+								<Button variant="outline" size="sm" asChild>
+									<Link to="/new-schema">
+										<Plus />
+										New schema
+									</Link>
+								</Button>
+							</CardAction>
+						)}
 					</CardHeader>
 					{groups.user.length > 0 ? (
 						<SchemaTable schemas={groups.user} />
@@ -116,7 +131,11 @@ export function OverviewPage() {
 						<EmptyState
 							icon={<Table2 />}
 							title="No schemas yet"
-							description="Add a schema to the config and restart the panel."
+							description={
+								canCreate
+									? "Create the first one here, or add it to the config and restart the panel."
+									: "Add a schema to the config and restart the panel."
+							}
 						/>
 					)}
 				</Card>

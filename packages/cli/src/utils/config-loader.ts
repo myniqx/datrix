@@ -27,7 +27,7 @@ const CONFIG_EXTENSIONS = [".ts", ".js", ".mjs", ".cjs"] as const;
  * If explicit path given, use it directly.
  * Otherwise search for datrix.config.{ts,js,mjs,cjs} in cwd.
  */
-async function resolveConfigPath(configPath?: string): Promise<string> {
+export async function resolveConfigPath(configPath?: string): Promise<string> {
 	if (configPath) {
 		const resolved = resolve(process.cwd(), configPath);
 		try {

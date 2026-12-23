@@ -5,7 +5,7 @@
  */
 
 import { defineConfig, Datrix } from "@datrix/core";
-import type { DatrixConfig } from "@datrix/core";
+import type { DatrixConfig, DatrixPlugin } from "@datrix/core";
 import type { SchemaDefinition } from "@datrix/core";
 import path from "node:path";
 import { getRunId, getTestEnv } from "./adapter";
@@ -21,6 +21,7 @@ export async function createTestConfig(
 	tmpDir: string,
 	schemas: readonly SchemaDefinition[],
 	skipCreate = false,
+	plugins: readonly DatrixPlugin[] = [],
 ): Promise<() => Promise<Datrix>> {
 	const { adapter, idType } = await getTestEnv(tmpDir, { skipCreate });
 
@@ -29,7 +30,7 @@ export async function createTestConfig(
 			adapter,
 			idType,
 			schemas: [...schemas],
-			plugins: [],
+			plugins: [...plugins],
 			migration: {
 				modelName: "_datrix_migration",
 			},
@@ -51,8 +52,9 @@ export async function createDatrixWithSchemas(
 	tmpDir: string,
 	schemas: readonly SchemaDefinition[],
 	skipCreate = false,
+	plugins: readonly DatrixPlugin[] = [],
 ): Promise<Datrix> {
-	const factory = await createTestConfig(tmpDir, schemas, skipCreate);
+	const factory = await createTestConfig(tmpDir, schemas, skipCreate, plugins);
 	return await factory();
 }
 
