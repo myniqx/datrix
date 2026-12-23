@@ -23,6 +23,7 @@
 - Added `MigrationSession.findUnenforcedUnique()`: unique fields and indexes the database does not enforce, found without reading any rows. For tools that would otherwise report a database as up to date.
 - `apply()` throws a `MigrationFailedError` with the result of each operation when the database refuses a change. Results of successful migrations have `operations` too.
 - `getPlan()` includes the data transfers between foreign keys and junction tables.
+- Added the schema option `display` (`label`, `image`), which tools that show data use to present a record. It is checked when Datrix starts (`INVALID_DISPLAY`) and never causes a migration. `parseDisplayTemplate` and `getTemplateOrigin` read it.
 - Added the field option `sensitive`, which tools that show data use to mask a value. It never causes a migration.
 - Added `ambiguousQuestion`, `conflictQuestion`, `answerAmbiguous`, `answerConflict`, `describeOperation` and `suggestsStructureMismatch` for tools that run migrations.
 - Adapter contract: `migrationLevel` 3. Adapters enforce `unique` in every operation that creates or changes a column, handle `setUnique` and `fillForeignKey`, and implement `findDuplicates` and `findRows` (moved from `inspector.foreignKeys`). `beginMigrate()` and `diagnose()` refuse older adapters; queries still work.

@@ -23,6 +23,7 @@ import {
 } from "../types/core/schema";
 import { DATRIX_META_MODEL } from "../types/core/constants";
 import { QuerySelect } from "../types/core/query-builder";
+import { validateDisplay } from "./display";
 import { pluralize } from "./pluralize";
 
 /**
@@ -340,6 +341,7 @@ export class SchemaRegistry implements ISchemaRegistry {
 		if (this.config.validateRelations) {
 			this.validateRelations();
 		}
+		this.validateDisplay();
 
 		this.sortByDependencies();
 
@@ -584,6 +586,22 @@ export class SchemaRegistry implements ISchemaRegistry {
 				code: "INVALID_RELATIONS",
 				details: errors,
 			});
+		}
+	}
+
+	/** Check the `display` options, which can refer to other schemas */
+	private validateDisplay(): void {
+		for (const schema of this.schemas.values()) {
+			const errors = validateDisplay(schema, this.schemas);
+			if (errors.length === 0) continue;
+			throw new SchemaRegistryError(
+				`Schema '${schema.name}': ${errors.map((error) => error.message).join("; ")}`,
+				{
+					code: "INVALID_DISPLAY",
+					schemaName: schema.name,
+					details: errors,
+				},
+			);
 		}
 	}
 
