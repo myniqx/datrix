@@ -85,11 +85,6 @@ export function getMigrationSchema(
 }
 
 /**
- * Migration history schema type
- */
-export type MigrationHistorySchema = ReturnType<typeof getMigrationSchema>;
-
-/**
  * Get internal Datrix metadata schema definition
  *
  * Stores per-table schema snapshots as JSON for migration diffing.
@@ -124,8 +119,3 @@ export function getDatrixMetaSchema() {
 		},
 	} as const);
 }
-
-/**
- * Datrix metadata schema type
- */
-export type DatrixMetaSchema = ReturnType<typeof getDatrixMetaSchema>;

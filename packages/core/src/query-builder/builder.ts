@@ -41,36 +41,6 @@ import {
 } from "../types/core/schema";
 
 /**
- * Deep clone an object (safe for JSON-serializable data)
- */
-function deepClone<T>(obj: T): T {
-	if (obj === null || typeof obj !== "object") {
-		return obj;
-	}
-
-	if (obj instanceof Date) {
-		return new Date(obj.getTime()) as T;
-	}
-
-	if (obj instanceof RegExp) {
-		return new RegExp(obj.source, obj.flags) as T;
-	}
-
-	if (Array.isArray(obj)) {
-		return obj.map((item) => deepClone(item)) as T;
-	}
-
-	const cloned: Record<string, unknown> = {};
-	for (const key in obj) {
-		if (Object.prototype.hasOwnProperty.call(obj, key)) {
-			cloned[key] = deepClone(obj[key]);
-		}
-	}
-
-	return cloned as T;
-}
-
-/**
  * Mutable query state for building
  */
 interface MutableQueryState<T extends DatrixEntry> {
@@ -102,7 +72,6 @@ export class DatrixQueryBuilder<
 	private readonly _modelName: string;
 	private readonly _schema: SchemaDefinition;
 	private readonly _registry: ISchemaRegistry;
-	private readonly _initialType: TType;
 
 	/**
 	 * Constructor for the query builder
@@ -138,7 +107,6 @@ export class DatrixQueryBuilder<
 		}
 
 		this._schema = schema;
-		this._initialType = type;
 		this.query = {
 			table: schema.tableName!,
 			type,
@@ -308,10 +276,7 @@ export class DatrixQueryBuilder<
 	 * Set the UPSERT conflict target and the fields overwritten on conflict
 	 * (omitted: every field the rows set; `[]`: leave existing rows untouched).
 	 */
-	onConflict(
-		conflictOn: readonly string[],
-		update?: readonly string[],
-	): this {
+	onConflict(conflictOn: readonly string[], update?: readonly string[]): this {
 		this.query.conflictOn = conflictOn;
 		if (update !== undefined) {
 			this.query.updateFields = update;
@@ -332,7 +297,12 @@ export class DatrixQueryBuilder<
 	 */
 	groupBy(fields: readonly string[]): this {
 		if (!Array.isArray(fields)) {
-			throwInvalidValue("groupBy", "groupBy", fields, "an array of field names");
+			throwInvalidValue(
+				"groupBy",
+				"groupBy",
+				fields,
+				"an array of field names",
+			);
 		}
 		this.query.groupBy = [...(this.query.groupBy || []), ...fields];
 		return this;
@@ -425,9 +395,7 @@ export class DatrixQueryBuilder<
 				const groupByFields = new Set(this.query.groupBy);
 				for (const field of normalizedSelect) {
 					if (!groupByFields.has(field as string)) {
-						throwInvalidField("select", field as string, [
-							...groupByFields,
-						]);
+						throwInvalidField("select", field as string, [...groupByFields]);
 					}
 				}
 			}
@@ -744,92 +712,6 @@ export class DatrixQueryBuilder<
 		}
 		return field;
 	}
-
-	/**
-	 * Clone builder (for reusability)
-	 */
-	clone(): DatrixQueryBuilder<TSchema, TType> {
-		const cloned = new DatrixQueryBuilder<TSchema, TType>(
-			this._modelName,
-			this._registry,
-			this.query.type as TType,
-		);
-
-		// Deep clone the query state to avoid shared references
-		cloned.query = {
-			...this.query,
-			...(this.query.select !== undefined && {
-				select: deepClone(this.query.select),
-			}),
-			...(this.query.where !== undefined && {
-				where: deepClone(this.query.where),
-			}),
-			...(this.query.populate !== undefined && {
-				populate: deepClone(this.query.populate),
-			}),
-			...(this.query.data !== undefined && {
-				data: deepClone(this.query.data),
-			}),
-			...(this.query.dataItems !== undefined && {
-				dataItems: deepClone(this.query.dataItems),
-			}),
-			...(this.query.orderBy !== undefined && {
-				orderBy: deepClone(this.query.orderBy),
-			}),
-			...(this.query.groupBy !== undefined && {
-				groupBy: deepClone(this.query.groupBy),
-			}),
-			...(this.query.having !== undefined && {
-				having: deepClone(this.query.having),
-			}),
-			...(this.query.conflictOn !== undefined && {
-				conflictOn: [...this.query.conflictOn],
-			}),
-			...(this.query.updateFields !== undefined && {
-				updateFields: [...this.query.updateFields],
-			}),
-		};
-
-		return cloned;
-	}
-
-	/**
-	 * Reset builder to initial state
-	 */
-	reset(): this {
-		this.query = {
-			table: this._schema.tableName!,
-			type: this._initialType,
-		};
-		return this;
-	}
-}
-
-/**
- * Create a new query builder
- *
- * @param modelName - Model name (e.g., 'User', 'Post')
- * @param schemaRegistry - Schema registry
- * @returns Query builder instance
- *
- * @example
- * ```ts
- * const builder = createQueryBuilder<User>('User', registry);
- * ```
- */
-export function createQueryBuilder<
-	TSchema extends DatrixEntry,
-	TType extends QueryType = "select",
->(
-	modelName: string,
-	schemaRegistry: ISchemaRegistry,
-	type?: TType,
-): DatrixQueryBuilder<TSchema, TType> {
-	return new DatrixQueryBuilder<TSchema, TType>(
-		modelName,
-		schemaRegistry,
-		(type ?? "select") as TType,
-	);
 }
 
 export function selectFrom<TSchema extends DatrixEntry>(

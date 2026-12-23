@@ -160,7 +160,9 @@ datrix migrate --yes \
   "operations": [
     { "type": "addColumn", "table": "orders", "column": "customerId" }
   ],
-  "unenforcedUnique": null
+  "unenforcedUnique": null,
+  "outdatedText": null,
+  "outdatedIndexes": null
 }
 ```
 
@@ -171,6 +173,7 @@ datrix migrate --yes \
 - **Empty `options`** means the rows have to be corrected by hand.
 - **`unenforcedUnique`** (New in Unreleased) lists unique columns the database does not enforce, as `{ "table", "columns" }`. With `"refusesEmpty": true`, the database enforces them, but also refuses a second document without a value. Run [`datrix doctor`](#datrix-doctor) if it is not empty. It is `null` while there are changes to apply.
 - **`outdatedText`** (New in Unreleased) lists tables on MySQL and MariaDB that still [ignore case and accents](#converting-tables-on-mysql-and-mariadb). It is `null` while there are changes to apply.
+- **`outdatedIndexes`** (New in Unreleased) lists indexes on PostgreSQL and MongoDB that an older version created and that do not help with `orderBy`, as `{ "table", "name" }`. Everything works without them, but sorting is slow. It is `null` while there are changes to apply.
 
 In a terminal, `--resolve` also works; only the remaining questions are asked.
 
@@ -239,7 +242,7 @@ After creating a schema in the [panel](/docs/cli/panel#new-schema), the new tabl
 
 **New in 0.3.2.** `migrate` compares your schemas with the structure Datrix recorded in its `_datrix` table. If the database itself differs from those records (after a manual `ALTER TABLE`, or because of a bug in an older version), `migrate` cannot see it. `doctor` compares the records with the real database.
 
-**New (Unreleased):** if nothing is left to migrate but a unique index is missing in the database or is too strict, or tables still [ignore case and accents](#converting-tables-on-mysql-and-mariadb), `migrate` lists them and refers to `doctor`. Its exit code stays `0`.
+**New (Unreleased):** if nothing is left to migrate but a unique index is missing in the database or is too strict, tables still [ignore case and accents](#converting-tables-on-mysql-and-mariadb), or indexes of an older version do not help with `orderBy`, `migrate` lists them and refers to `doctor`. Its exit code stays `0`.
 
 ```bash
 datrix doctor                        # report only, changes nothing

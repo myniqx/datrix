@@ -5,8 +5,6 @@
  * Zero external dependencies - all validation logic is custom-built.
  */
 
-import { FieldDefinition } from "./schema";
-
 /**
  * Validation error codes
  */
@@ -50,30 +48,6 @@ export type FieldValidationResult<T = unknown> =
 			success: false;
 			error: ValidationError[];
 	  };
-
-/**
- * Field validator function type
- */
-export type FieldValidator = <T = unknown>(
-	value: unknown,
-	field: FieldDefinition,
-	fieldName: string,
-) => FieldValidationResult<T>;
-
-/**
- * Custom validator function (user-defined)
- */
-export type CustomValidator<T = unknown> = (value: T) => true | string; // Returns true or error message
-
-/**
- * Validation context (for advanced validations)
- */
-export interface ValidationContext {
-	readonly fieldName: string;
-	readonly fieldDefinition: FieldDefinition;
-	readonly parentData?: Record<string, unknown>;
-	readonly path: readonly string[]; // Field path for nested objects
-}
 
 /**
  * Validator options

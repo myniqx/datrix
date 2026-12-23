@@ -8,6 +8,7 @@ import type {
 	IdType,
 	OperationDescription,
 	OperationStatus,
+	OutdatedIndex,
 	RelationKind,
 	UnenforcedUnique,
 } from "@datrix/core";
@@ -265,6 +266,11 @@ export interface MigrationPlanView extends MigrationStatus {
 	 * MySQL and MariaDB, a case for the doctor. null as above
 	 */
 	readonly outdatedText: readonly string[] | null;
+	/**
+	 * Indexes of older versions that do not help with sorting, a case for the
+	 * doctor. null as above
+	 */
+	readonly outdatedIndexes: readonly OutdatedIndex[] | null;
 }
 
 export interface PanelQuestion {

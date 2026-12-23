@@ -74,3 +74,9 @@ export interface DoctorFixResult {
 	readonly status: "fixed" | "skipped" | "failed";
 	readonly reason?: string;
 }
+
+/** Made by an older version, so that it does not help with `orderBy` */
+export interface OutdatedIndex {
+	readonly table: string;
+	readonly name: string;
+}

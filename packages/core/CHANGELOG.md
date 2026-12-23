@@ -7,7 +7,7 @@
 - **Breaking:** `orderBy` takes records without a value for the lowest value on every database: first with `asc`, last with `desc`. This changes PostgreSQL and json; `nulls` still sets another position.
 - **Breaking:** `orderBy` on `json` and `array` fields is refused.
 - Records with equal sort values are ordered by id, in the direction of the last field, so that pages do not repeat or skip records.
-- The doctor finds indexes of older versions that do not serve `orderBy` on PostgreSQL and MongoDB, and creates them again.
+- The doctor finds indexes of older versions that do not serve `orderBy` on PostgreSQL and MongoDB, and creates them again. `MigrationSession.findOutdatedIndexes()` lists them; adapters support it with `inspector.getSortIndexes`.
 - **Breaking:** unlinking a `hasOne` / `hasMany` record whose foreign key is required fails with `VALIDATION_FAILED` on every database, and `disconnect: true` on `hasMany` / `manyToMany` is refused instead of ignored.
 - **Breaking:** nested `update` and `delete` only reach records that are linked to the written record, before or by the same write. Any other id fails with `RECORD_NOT_FOUND` instead of changing records of other parents.
 - **Breaking:** `connect`, `set` and the short forms with a missing id on `hasOne` / `hasMany` fail with `ADAPTER_FOREIGN_KEY_CONSTRAINT`, as on the other relations. Nothing was linked before, and `set` removed the old links.

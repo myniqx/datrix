@@ -6,7 +6,6 @@
 
 // Export query builder
 export {
-	createQueryBuilder,
 	selectFrom,
 	insertInto,
 	updateTable,

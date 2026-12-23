@@ -75,6 +75,22 @@ function servesOrderBy(
 	);
 }
 
+/** Recorded indexes that an older version created and that do not serve `orderBy` */
+export function findOutdatedIndexes(
+	stored: SchemaDefinition,
+	physical: readonly PhysicalIndex[],
+): readonly {
+	readonly index: IndexDefinition;
+	readonly existing: PhysicalIndex;
+}[] {
+	return (stored.indexes ?? []).flatMap((index) => {
+		const existing = physical.find((p) => matches(index, p, stored));
+		return existing && !servesOrderBy(existing, stored)
+			? [{ index, existing }]
+			: [];
+	});
+}
+
 /**
  * `_datrix` must list exactly the datrix indexes that exist in the database.
  *
@@ -115,9 +131,7 @@ export const indexRecordsCheck: DoctorCheck = {
 				);
 			}
 
-			for (const index of recorded) {
-				const existing = physical.find((p) => matches(index, p, stored));
-				if (!existing || servesOrderBy(existing, stored)) continue;
+			for (const { index, existing } of findOutdatedIndexes(stored, physical)) {
 				issues.push({
 					check: "index-records",
 					table,

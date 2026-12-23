@@ -375,10 +375,3 @@ ${indentStr}}`;
 			.join(",\n");
 	}
 }
-
-/**
- * Create migration generator instance
- */
-export function createMigrationGenerator(): MigrationGenerator {
-	return new ForgeMigrationGenerator();
-}

@@ -6,11 +6,6 @@
  */
 
 import { validatePartial, validateSchema } from "../../src/validator";
-import {
-	assertSchema,
-	isValid,
-	validateMany,
-} from "../../src/validator/schema-validator";
 import { createTestData, sampleSchemas, validData } from "../test/fixtures";
 import { expectSuccessData } from "../test/helpers";
 import { describe, it, expect } from "vitest";
@@ -184,94 +179,6 @@ describe("SchemaValidator - Happy Path", () => {
 
 			const validatedUpdate = expectSuccessData(validationResult);
 			expect(validatedUpdate).toHaveProperty("unknownField");
-		});
-	});
-
-	describe("validateMany - Array Validation", () => {
-		it("should validate array of valid data", () => {
-			const multipleUsers = [
-				createTestData.user({ id: 1, email: "user1@example.com" }),
-				createTestData.user({ id: 2, email: "user2@example.com" }),
-				createTestData.user({ id: 3, email: "user3@example.com" }),
-			];
-
-			const validationResult = validateMany(
-				multipleUsers,
-				sampleSchemas.userSchema,
-			);
-
-			const validatedUsers = expectSuccessData(validationResult);
-			expect(validatedUsers).toHaveLength(3);
-			expect(validatedUsers[0]).toHaveProperty("email", "user1@example.com");
-		});
-
-		it("should validate empty array", () => {
-			const emptyArray: unknown[] = [];
-			const validationResult = validateMany(
-				emptyArray,
-				sampleSchemas.userSchema,
-			);
-
-			const validatedArray = expectSuccessData(validationResult);
-			expect(validatedArray).toEqual([]);
-		});
-
-		it("should validate large arrays", () => {
-			const largeUserArray = Array.from({ length: 100 }, (_, i) =>
-				createTestData.user({ id: i + 1, email: `user${i + 1}@example.com` }),
-			);
-
-			const validationResult = validateMany(
-				largeUserArray,
-				sampleSchemas.userSchema,
-			);
-
-			const validatedUsers = expectSuccessData(validationResult);
-			expect(validatedUsers).toHaveLength(100);
-		});
-	});
-
-	describe("isValid - Boolean Check", () => {
-		it("should return true for valid data", () => {
-			const isUserValid = isValid(validData.user, sampleSchemas.userSchema);
-			expect(isUserValid).toBe(true);
-		});
-
-		it("should respect options", () => {
-			const userWithExtraField = {
-				...validData.user,
-				extraField: "value",
-			};
-
-			const validNonStrict = isValid(
-				userWithExtraField,
-				sampleSchemas.userSchema,
-				{
-					strict: false,
-				},
-			);
-			expect(validNonStrict).toBe(true);
-		});
-	});
-
-	describe("assertSchema - Type Assertion", () => {
-		it("should not throw for valid data", () => {
-			const unknownUserData: unknown = validData.user;
-
-			expect(() => {
-				assertSchema(unknownUserData, sampleSchemas.userSchema);
-			}).not.toThrow();
-		});
-
-		it("should narrow type after successful assertion", () => {
-			const unknownUserData: unknown = validData.user;
-			assertSchema<typeof validData.user>(
-				unknownUserData,
-				sampleSchemas.userSchema,
-			);
-
-			expect(unknownUserData.email).toBe("user@example.com");
-			expect(unknownUserData.name).toBe("John Doe");
 		});
 	});
 

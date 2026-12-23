@@ -995,10 +995,3 @@ export class ForgeSchemaDiffer implements SchemaDiffer {
 		return differences;
 	}
 }
-
-/**
- * Create schema differ instance
- */
-export function createSchemaDiffer(): SchemaDiffer {
-	return new ForgeSchemaDiffer();
-}

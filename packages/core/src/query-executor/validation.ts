@@ -13,7 +13,6 @@ import {
 	SchemaDefinition,
 	RESERVED_FIELDS,
 } from "../types/core/schema";
-import { getDefaultValue } from "../schema/inference";
 import { validatePartial, validateSchema } from "../validator";
 import { throwReservedFieldError } from "./error-helper";
 import { QueryRelations } from "../types/core/query-builder";
@@ -174,7 +173,7 @@ function applyDefaults<T extends DatrixEntry>(
 		) {
 			continue;
 		}
-		const defaultValue = getDefaultValue(field);
+		const defaultValue = field.default;
 		if (defaultValue === undefined) continue;
 		const current = (result ?? data) as Record<string, unknown> | undefined;
 		if (current?.[fieldName] !== undefined) continue;

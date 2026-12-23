@@ -4,7 +4,6 @@
  * Shared utility functions for handlers
  */
 
-import { ParserError } from "@datrix/core";
 import { DatrixError, DatrixValidationError } from "@datrix/core";
 import { DatrixApiError } from "../errors/api-error";
 
@@ -44,26 +43,6 @@ export function datrixErrorResponse(
 		},
 		status,
 	);
-}
-
-/**
- * Create error response (Legacy support - will be phased out)
- * Use ApiError/datrixErrorResponse for new code
- */
-export function errorResponse(
-	message: string,
-	code: string,
-	status = 500,
-): Response {
-	return jsonResponse({ error: { message, code } }, status);
-}
-
-/**
- * Create detailed parser error response
- * @deprecated Use datrixErrorResponse instead
- */
-export function parserErrorResponse(error: ParserError): Response {
-	return datrixErrorResponse(error);
 }
 
 /**
