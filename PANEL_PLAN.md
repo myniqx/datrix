@@ -272,9 +272,6 @@ Known and not fixed:
 
 - Limits of a file field are not checked when the link is written from the side
   of the file, i.e. the hidden foreign key of a `multiple` field in `media`.
-- Linking a missing id on `hasOne` / `hasMany` is not refused: nothing is linked,
-  and `set` still removes the old links. `belongsTo` and `manyToMany` refuse it.
-- `delete` and `update` in a relation reach records of other parents as well.
 
 Count on one million rows through Datrix, median of 5 runs, data in memory (a
 cold disk is slower):

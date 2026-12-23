@@ -89,6 +89,10 @@ await datrix.update("post", 1, {
 
 For `belongsTo` / `hasOne` (singular), only one ID is allowed.
 
+Linking a record that does not exist fails with
+`ADAPTER_FOREIGN_KEY_CONSTRAINT` for every kind of relation, with `set` and the
+shortcuts as well, and nothing is written.
+
 ### disconnect
 
 Remove a link without deleting the record.
@@ -130,7 +134,8 @@ await datrix.update("post", 1, {
 ### delete
 
 Delete the related record entirely. `true` stands for the linked record of a
-`belongsTo` / `hasOne` relation.
+`belongsTo` / `hasOne` relation. Only [linked records](#only-linked-records) can
+be deleted.
 
 ```typescript
 await datrix.update("user", 1, {
@@ -173,7 +178,7 @@ an existing record instead.
 ### update — nested update
 
 Update a related record in the same operation. Requires a `where` clause to
-identify which record to update.
+identify which record to update, among the [linked records](#only-linked-records).
 
 ```typescript
 await datrix.update("post", 1, {
@@ -196,6 +201,24 @@ await datrix.update("post", 1, {
 })
 ```
 
+### Only linked records
+
+Nested `update` and `delete` reach the records that are linked to the record you
+write, and those the same write links with `connect`, `set` or `create`. With
+`updateMany`, being linked to one of the matched records is enough.
+
+```typescript
+// Comment 10 belongs to post 1, comment 20 to post 2
+await datrix.update("post", 1, {
+  comments: { delete: [10, 20] },
+})
+// RECORD_NOT_FOUND, and nothing is written: comment 10 is still there
+```
+
+An id that is not linked fails with `RECORD_NOT_FOUND`, whether the record
+belongs to another parent or does not exist. A `where` without an id changes the
+linked records that match, which can be none.
+
 ---
 
 ## Combining operations
@@ -211,6 +234,9 @@ await datrix.update("post", 1, {
   },
 })
 ```
+
+The order of the keys does not matter. `update` and `delete` can name records
+that the same write unlinks. A record that is both linked and deleted is deleted.
 
 ---
 

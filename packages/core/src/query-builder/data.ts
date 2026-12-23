@@ -516,8 +516,13 @@ export function processData<T extends DatrixEntry>(
 				normalized.set !== undefined || normalized.disconnect !== undefined;
 			const inlinedId = linkedId ?? (clears ? null : undefined);
 
-			// deleteLinked needs the link as it was before
-			if (inlinedId !== undefined && !normalized.deleteLinked) {
+			// These need the link as it was before. Clearing a required one is
+			// refused anyway, by the validation of the foreign key.
+			const needsOldLink =
+				normalized.deleteLinked ||
+				((normalized.delete || normalized.update) &&
+					!(inlinedId === null && field.required));
+			if (inlinedId !== undefined && !needsOldLink) {
 				// Inline FK into scalars
 				scalars[foreignKey] = inlinedId;
 
@@ -529,8 +534,12 @@ export function processData<T extends DatrixEntry>(
 				}
 				// Otherwise, skip (FK already inlined, no async work needed)
 			} else {
-				// Cannot inline (e.g., only create/update/delete), keep as async relation
-				normalizedRelations[key] = normalized;
+				// Cannot inline (e.g., only create/update/delete), keep as async relation.
+				// `disconnect: true` has no id, an empty set clears the link as well.
+				normalizedRelations[key] =
+					inlinedId === null && !normalized.deleteLinked
+						? { ...normalized, set: [] }
+						: normalized;
 			}
 		} else if (field.kind === "hasOne") {
 			// hasOne: FK is on TARGET table
