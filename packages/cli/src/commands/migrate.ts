@@ -158,6 +158,21 @@ function displayPlan(plan: MigrationPlan, verbose: boolean): void {
 		logger.log("");
 	}
 
+	const renames = plan.operations
+		.flatMap(describeOperation)
+		.flatMap((change) =>
+			change.type === "renameTable"
+				? [`${change.from} → ${change.to}`]
+				: change.type === "renameColumn"
+					? [`${change.table}.${change.from} → ${change.to}`]
+					: [],
+		);
+	if (renames.length > 0) {
+		logger.log(yellow("To RENAME:"));
+		for (const rename of renames) logger.log(`  ~ ${rename}`);
+		logger.log("");
+	}
+
 	if (plan.tablesToDrop.length > 0) {
 		logger.log(red("Tables to DROP:"));
 		for (const tableName of plan.tablesToDrop) {
@@ -249,7 +264,13 @@ async function resolveAmbiguousChanges(
 	);
 	logger.log("");
 
-	for (const change of ambiguous) {
+	const asked = new Set<string>();
+	for (;;) {
+		// Some answers settle other questions, and some raise new ones
+		const open = session.ambiguous.filter(({ id }) => !asked.has(id));
+		const change = open.find(({ follows }) => !follows) ?? open[0];
+		if (!change) break;
+		asked.add(change.id);
 		logger.log(cyan(`${change.id}`));
 
 		if (change.warning) {
@@ -263,6 +284,7 @@ async function resolveAmbiguousChanges(
 
 		logger.log(green(`  → Resolved as: ${selectedAction.description}`));
 		logger.log("");
+		answers.applyToAmbiguous(session);
 	}
 }
 
@@ -387,6 +409,12 @@ async function warnAboutUnenforcedUnique(
 ): Promise<void> {
 	const unenforced = await session.findUnenforcedUnique();
 	if (unenforced.length === 0) return;
+	const list = (title: string, refusesEmpty: boolean): readonly string[] => {
+		const lines = unenforced
+			.filter((item) => (item.refusesEmpty ?? false) === refusesEmpty)
+			.map(({ table, columns }) => `    ${table}: ${columns.join(" + ")}`);
+		return lines.length > 0 ? [title, ...lines] : [];
+	};
 	logger.warn(
 		[
 			...list(
@@ -413,12 +441,6 @@ async function runPendingMigrations(
 
 	if (!session.hasChanges()) {
 		logger.log("");
-	const list = (title: string, refusesEmpty: boolean): readonly string[] => {
-		const lines = unenforced
-			.filter((item) => (item.refusesEmpty ?? false) === refusesEmpty)
-			.map(({ table, columns }) => `    ${table}: ${columns.join(" + ")}`);
-		return lines.length > 0 ? [title, ...lines] : [];
-	};
 		logger.info("No pending migrations - database is up to date");
 		await warnAboutUnenforcedUnique(session);
 		logger.log("");

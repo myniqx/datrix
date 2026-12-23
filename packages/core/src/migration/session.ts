@@ -56,8 +56,15 @@ import {
 	getColumnName,
 	getFieldReference,
 	getIndexName,
+	isSameReference,
 	isUniqueColumn,
 } from "./structure";
+import {
+	findForeignKeyRenames,
+	matchJunctionTables,
+	renameStoredTables,
+	type TableRename,
+} from "./renames";
 import {
 	IdTypeChange,
 	IdTypeMigrationResult,
@@ -107,6 +114,11 @@ export interface AmbiguousChange {
 	readonly possibleActions: readonly AmbiguousAction[];
 	readonly warning?: string;
 	readonly affectedRows?: number;
+	/**
+	 * Once these tables are renamed, the answer is certain and given
+	 * automatically. Ask about them first; an answer given before is kept.
+	 */
+	readonly follows?: readonly TableRename[];
 	resolved: boolean;
 	resolvedAction?: AmbiguousAction;
 }
@@ -150,6 +162,13 @@ export class MigrationSession {
 	private differences: SchemaDiff[] = [];
 	private _ambiguous: AmbiguousChange[] = [];
 	private _idTypeChange: IdTypeChange | null = null;
+	private renamedTablesCompared = false;
+	private readonly columnRenames: {
+		readonly tableName: string;
+		readonly to: string;
+		readonly oldDefinition: FieldDefinition;
+		readonly newDefinition: FieldDefinition;
+	}[] = [];
 	private conflictResolutions: Map<string, IdValue | null> = new Map();
 	private initialized = false;
 
@@ -302,7 +321,19 @@ export class MigrationSession {
 			handledDiffs,
 		);
 
-		// 2. Detect junction table renames (through name change) - must run before drops
+		// 2. Detect junction table renames (through name change, or a model was
+		// renamed) - must run before drops
+		const possibleRenames = this.findPossibleTableRenames(
+			removedTables,
+			addedTables,
+			handledDiffs,
+		);
+		this.detectJunctionsOfRenamedModels(
+			removedTables,
+			addedTables,
+			possibleRenames,
+			handledDiffs,
+		);
 		this.detectJunctionTableRenames(removedTables, addedTables, handledDiffs);
 
 		// 3. Detect junction table drops (manyToMany removal)
@@ -312,6 +343,11 @@ export class MigrationSession {
 		this.detectRelationDirectionFlips(removedFields, addedFields, handledDiffs);
 
 		// 5. Detect FK column changes (rename or drop)
+		this.detectForeignKeyRenames(
+			new Set(addedFields.keys()),
+			possibleRenames,
+			handledDiffs,
+		);
 		this.detectFkColumnChanges(removedFields, addedFields, handledDiffs);
 
 		// 6. Detect column renames (generic, non-FK columns)
@@ -321,7 +357,180 @@ export class MigrationSession {
 		this.detectTableRenames(removedTables, addedTables, handledDiffs);
 
 		// 8. Detect FK model changes (belongsTo pointing to different model)
-		this.detectFkModelChanges(modifiedFields, handledDiffs);
+		this.detectFkModelChanges(modifiedFields, possibleRenames, handledDiffs);
+
+		// Certain renames may already be all there is
+		this.settle();
+	}
+
+	/** Tables that could be renames of each other, before anything is asked */
+	private findPossibleTableRenames(
+		removedTables: readonly SchemaDiff[],
+		addedTables: readonly SchemaDiff[],
+		handledDiffs: ReadonlySet<string>,
+	): readonly TableRename[] {
+		const renames: TableRename[] = [];
+		for (const removed of removedTables) {
+			if (removed.type !== "tableRemoved") continue;
+			const from = removed.tableName;
+			if (handledDiffs.has(`table:${from}`) || this.isJunctionTable(from)) {
+				continue;
+			}
+			const added = addedTables.find((diff) => {
+				if (diff.type !== "tableAdded" || diff.schema._isJunctionTable) {
+					return false;
+				}
+				const to = diff.schema.tableName ?? diff.schema.name;
+				return (
+					!handledDiffs.has(`table:${to}`) &&
+					!renames.some((rename) => rename.to === to) &&
+					this.couldBeTableRename(from, diff.schema)
+				);
+			});
+			if (added?.type !== "tableAdded") continue;
+			renames.push({
+				from,
+				to: added.schema.tableName ?? added.schema.name,
+			});
+		}
+		return renames;
+	}
+
+	private isJunctionTable(tableName: string): boolean {
+		return this.databaseSchemas.get(tableName)?._isJunctionTable === true;
+	}
+
+	/**
+	 * Junction tables are named after their models. Compared by what they link:
+	 * if both models are renamed, the names have nothing in common.
+	 */
+	private detectJunctionsOfRenamedModels(
+		removedTables: readonly SchemaDiff[],
+		addedTables: readonly SchemaDiff[],
+		possibleRenames: readonly TableRename[],
+		handledDiffs: Set<string>,
+	): void {
+		for (const removed of removedTables) {
+			if (removed.type !== "tableRemoved") continue;
+			const from = removed.tableName;
+			const oldSchema = this.databaseSchemas.get(from);
+			if (!oldSchema?._isJunctionTable || handledDiffs.has(`table:${from}`)) {
+				continue;
+			}
+			for (const added of addedTables) {
+				if (added.type !== "tableAdded" || !added.schema._isJunctionTable) {
+					continue;
+				}
+				const to = added.schema.tableName ?? added.schema.name;
+				if (handledDiffs.has(`table:${to}`)) continue;
+				const follows = matchJunctionTables(
+					oldSchema,
+					added.schema,
+					possibleRenames,
+				);
+				if (!follows || follows.length === 0) continue;
+				handledDiffs.add(`table:${from}`);
+				handledDiffs.add(`table:${to}`);
+				this.addJunctionRename(from, to, follows);
+				break;
+			}
+		}
+	}
+
+	/**
+	 * Columns that carry the name of a renamed model. Nothing is asked when it
+	 * is certain, i.e. they point at the same table under its new name.
+	 */
+	private detectForeignKeyRenames(
+		tables: ReadonlySet<string>,
+		possibleRenames: readonly TableRename[],
+		handledDiffs: Set<string>,
+	): void {
+		const newSchemas = [...this.currentSchemas.values()];
+		for (const tableName of tables) {
+			const oldSchema = this.databaseSchemas.get(tableName);
+			const newSchema = this.findSchemaByTable(tableName);
+			if (!oldSchema || !newSchema) continue;
+			for (const { from, to, follows } of findForeignKeyRenames(
+				oldSchema,
+				newSchema,
+				this.databaseSchemas,
+				newSchemas,
+				possibleRenames,
+			)) {
+				const keys = [`${tableName}.${from}`, `${tableName}.${to}`];
+				if (keys.some((key) => handledDiffs.has(key))) continue;
+				keys.forEach((key) => handledDiffs.add(key));
+				if (follows) {
+					this.addColumnRename(tableName, from, to, newSchema.fields[to]!, [
+						follows,
+					]);
+				} else {
+					this.applyColumnRename({
+						tableName,
+						removedName: from,
+						addedName: to,
+					});
+				}
+			}
+		}
+	}
+
+	private addColumnRename(
+		tableName: string,
+		removedName: string,
+		addedName: string,
+		addedDefinition: FieldDefinition,
+		follows?: readonly TableRename[],
+	): void {
+		this._ambiguous.push({
+			id: `${tableName}.${removedName}->${addedName}`,
+			tableName,
+			type: "column_rename_or_replace",
+			removedName,
+			addedName,
+			addedDefinition,
+			possibleActions: [
+				{
+					type: "rename",
+					description: `Rename column '${removedName}' to '${addedName}' (preserves data)`,
+				},
+				{
+					type: "drop_and_add",
+					description: `Drop '${removedName}' and add '${addedName}' (data loss)`,
+				},
+			],
+			resolved: false,
+			...(follows && { follows }),
+		});
+	}
+
+	private addJunctionRename(
+		oldName: string,
+		newName: string,
+		follows?: readonly TableRename[],
+	): void {
+		this._ambiguous.push({
+			id: `junction_rename:${oldName}->${newName}`,
+			tableName: oldName,
+			type: "junction_table_rename_or_replace",
+			removedName: oldName,
+			addedName: newName,
+			warning:
+				"Renaming junction tables may cause issues if referenced elsewhere.",
+			possibleActions: [
+				{
+					type: "rename",
+					description: `Rename junction table '${oldName}' to '${newName}' (preserves data)`,
+				},
+				{
+					type: "drop_and_recreate",
+					description: `Drop '${oldName}' and create '${newName}' (data loss)`,
+				},
+			],
+			resolved: false,
+			...(follows && { follows }),
+		});
 	}
 
 	/**
@@ -538,26 +747,7 @@ export class MigrationSession {
 					handledDiffs.add(oldDiffKey);
 					handledDiffs.add(newDiffKey);
 
-					this._ambiguous.push({
-						id: `junction_rename:${oldName}->${newName}`,
-						tableName: oldName,
-						type: "junction_table_rename_or_replace",
-						removedName: oldName,
-						addedName: newName,
-						warning:
-							"Renaming junction tables may cause issues if referenced elsewhere.",
-						possibleActions: [
-							{
-								type: "rename",
-								description: `Rename junction table '${oldName}' to '${newName}' (preserves data)`,
-							},
-							{
-								type: "drop_and_recreate",
-								description: `Drop '${oldName}' and create '${newName}' (data loss)`,
-							},
-						],
-						resolved: false,
-					});
+					this.addJunctionRename(oldName, newName);
 				}
 			}
 		}
@@ -606,25 +796,12 @@ export class MigrationSession {
 						handledDiffs.add(removedKey);
 						handledDiffs.add(addedKey);
 
-						this._ambiguous.push({
-							id: `${tableName}.${removedDiff.fieldName}->${addedDiff.fieldName}`,
+						this.addColumnRename(
 							tableName,
-							type: "column_rename_or_replace",
-							removedName: removedDiff.fieldName,
-							addedName: addedDiff.fieldName,
-							addedDefinition: addedDiff.definition,
-							possibleActions: [
-								{
-									type: "rename",
-									description: `Rename column '${removedDiff.fieldName}' to '${addedDiff.fieldName}' (preserves data)`,
-								},
-								{
-									type: "drop_and_add",
-									description: `Drop '${removedDiff.fieldName}' and add '${addedDiff.fieldName}' (data loss)`,
-								},
-							],
-							resolved: false,
-						});
+							removedDiff.fieldName,
+							addedDiff.fieldName,
+							addedDiff.definition,
+						);
 
 						continue;
 					}
@@ -666,6 +843,8 @@ export class MigrationSession {
 
 			for (const removedDiff of removed) {
 				if (removedDiff.type !== "fieldRemoved") continue;
+				// Has no column that could be renamed, its links are elsewhere
+				if (removedDiff.definition.type === "relation") continue;
 
 				const removedKey = `${tableName}.${removedDiff.fieldName}`;
 				if (handledDiffs.has(removedKey)) continue;
@@ -683,25 +862,12 @@ export class MigrationSession {
 						handledDiffs.add(removedKey);
 						handledDiffs.add(addedKey);
 
-						this._ambiguous.push({
-							id: `${tableName}.${removedDiff.fieldName}->${addedDiff.fieldName}`,
+						this.addColumnRename(
 							tableName,
-							type: "column_rename_or_replace",
-							removedName: removedDiff.fieldName,
-							addedName: addedDiff.fieldName,
-							addedDefinition: addedDiff.definition,
-							possibleActions: [
-								{
-									type: "rename",
-									description: `Rename column '${removedDiff.fieldName}' to '${addedDiff.fieldName}' (preserves data)`,
-								},
-								{
-									type: "drop_and_add",
-									description: `Drop '${removedDiff.fieldName}' and add '${addedDiff.fieldName}' (data loss)`,
-								},
-							],
-							resolved: false,
-						});
+							removedDiff.fieldName,
+							addedDiff.fieldName,
+							addedDiff.definition,
+						);
 
 						// Only match one pair per removed field
 						break;
@@ -766,9 +932,11 @@ export class MigrationSession {
 	 */
 	private detectFkModelChanges(
 		modifiedFields: Map<string, SchemaDiff[]>,
+		possibleRenames: readonly TableRename[],
 		handledDiffs: Set<string>,
 	): void {
 		for (const [tableName, modified] of modifiedFields) {
+			const storedFields = this.databaseSchemas.get(tableName)?.fields;
 			for (const diff of modified) {
 				if (diff.type !== "fieldModified") continue;
 
@@ -785,6 +953,18 @@ export class MigrationSession {
 				handledDiffs.add(diffKey);
 
 				const fkColumn = newDef.foreignKey ?? `${newDef.model}Id`;
+
+				// The model may just have a new name
+				const oldTarget = getFieldReference(
+					storedFields?.[oldDef.foreignKey ?? fkColumn],
+				)?.table;
+				const newTarget = getFieldReference(
+					this.findSchemaByTable(tableName)?.fields[fkColumn],
+				)?.table;
+				if (oldTarget !== undefined && oldTarget === newTarget) continue;
+				const rename = possibleRenames.find(
+					({ from, to }) => from === oldTarget && to === newTarget,
+				);
 
 				this._ambiguous.push({
 					id: `fk_model_change:${tableName}.${diff.fieldName}`,
@@ -804,6 +984,7 @@ export class MigrationSession {
 						},
 					],
 					resolved: false,
+					...(rename && { follows: [rename] }),
 				});
 			}
 		}
@@ -1120,11 +1301,131 @@ export class MigrationSession {
 			);
 		}
 
+		if (ambiguous.resolved) {
+			if (ambiguous.resolvedAction?.type === action) return;
+			throw new MigrationSystemError(
+				`Ambiguous change '${id}' is already resolved as '${ambiguous.resolvedAction?.type}'`,
+				"MIGRATION_ERROR",
+			);
+		}
+
 		ambiguous.resolved = true;
 		ambiguous.resolvedAction = selectedAction;
 
 		// Update differences based on resolution
 		this.applyResolution(ambiguous, action);
+		this.settle();
+	}
+
+	/**
+	 * Draw the conclusions from the answers so far: changes that follow from a
+	 * renamed table, and, once everything is answered, what else is different in
+	 * the renamed tables. The latter can raise new questions.
+	 */
+	private settle(): void {
+		for (const change of this._ambiguous) {
+			if (change.resolved || !change.follows) continue;
+			const isCertain = change.follows.every(({ from, to }) =>
+				this.differences.some(
+					(d) => d.type === "tableRenamed" && d.from === from && d.to === to,
+				),
+			);
+			if (!isCertain) continue;
+			this.resolveAmbiguous(
+				change.id,
+				change.type === "fk_model_change" ? "keep_column" : "rename",
+			);
+			return;
+		}
+		if (this.hasUnresolvedAmbiguous()) return;
+		this.compareRenamedTables();
+		if (this.hasUnresolvedAmbiguous()) return;
+		this.compareRenamedColumns();
+	}
+
+	/** Until now, renamed tables were only compared by name */
+	private compareRenamedTables(): void {
+		if (this.renamedTablesCompared) return;
+		this.renamedTablesCompared = true;
+		const renames = this.differences.filter((d) => d.type === "tableRenamed");
+		if (renames.length === 0) return;
+
+		const stored = renameStoredTables(this.databaseSchemas, renames);
+		const { differences } = this.differ.compare(
+			Object.fromEntries(stored),
+			Object.fromEntries(
+				[...this.currentSchemas.values()].map((schema) => [
+					schema.tableName ?? schema.name,
+					schema,
+				]),
+			),
+		);
+		const removed = new Map<string, SchemaDiff[]>();
+		const added = new Map<string, SchemaDiff[]>();
+		const modified = new Map<string, SchemaDiff[]>();
+		const groups = {
+			fieldRemoved: removed,
+			fieldAdded: added,
+			fieldModified: modified,
+		};
+		for (const { to } of renames) {
+			this.databaseSchemas.set(to, stored.get(to)!);
+			for (const diff of differences) {
+				if (
+					!("tableName" in diff) ||
+					diff.type === "tableRemoved" ||
+					diff.tableName !== to
+				) {
+					continue;
+				}
+				this.differences.push(diff);
+				const group = groups[diff.type as keyof typeof groups];
+				group?.set(to, [...(group.get(to) ?? []), diff]);
+			}
+		}
+
+		const handledDiffs = new Set<string>();
+		this.detectForeignKeyRenames(new Set(added.keys()), [], handledDiffs);
+		this.detectFkColumnChanges(removed, added, handledDiffs);
+		this.detectColumnRenames(removed, added, handledDiffs);
+		this.detectFkModelChanges(modified, [], handledDiffs);
+	}
+
+	/**
+	 * A foreign key that was renamed can point at another table than before.
+	 * Other changes of a renamed column are left to the next migration.
+	 */
+	private compareRenamedColumns(): void {
+		const renames = this.differences.filter((d) => d.type === "tableRenamed");
+		for (const {
+			tableName,
+			to,
+			oldDefinition,
+			newDefinition,
+		} of this.columnRenames.splice(0)) {
+			const references = getFieldReference(oldDefinition);
+			const target = renames.find((d) => d.from === references?.table)?.to;
+			const current = (
+				target === undefined
+					? oldDefinition
+					: { ...oldDefinition, references: { ...references, table: target } }
+			) as FieldDefinition;
+			if (
+				isSameReference(
+					getFieldReference(current),
+					getFieldReference(newDefinition),
+				)
+			) {
+				continue;
+			}
+			this.differences.push({
+				type: "fieldModified",
+				tableName,
+				fieldName: to,
+				oldDefinition: current,
+				newDefinition,
+			});
+		}
 	}
 
 	/**
@@ -1150,7 +1451,12 @@ export class MigrationSession {
 				await this.findForeignKeyConflict(diff),
 				await this.findUniqueConflict(diff),
 			];
-			for (const conflict of found) if (conflict) conflicts.push(conflict);
+			for (const conflict of found) {
+				// A renamed column can be modified as well
+				if (conflict && !conflicts.some(({ id }) => id === conflict.id)) {
+					conflicts.push(conflict);
+				}
+			}
 		}
 		return conflicts;
 	}
@@ -1192,6 +1498,10 @@ export class MigrationSession {
 		return findDataConflict(this.adapter, {
 			tableName: diff.tableName,
 			column: diff.fieldName,
+			currentTable: this.currentTableName(diff.tableName),
+			currentColumn:
+				this.currentColumnName(diff.tableName, diff.fieldName) ??
+				diff.fieldName,
 			...(diff.type === "fieldModified" && {
 				oldDefinition: diff.oldDefinition,
 			}),
@@ -1209,6 +1519,7 @@ export class MigrationSession {
 				? findDefaultConflict(
 						this.adapter,
 						diff.tableName,
+						this.currentTableName(diff.tableName),
 						diff.fieldName,
 						diff.definition,
 					)
@@ -1242,6 +1553,7 @@ export class MigrationSession {
 		if (currentColumns.includes(null)) return null;
 		return findDuplicateConflict(this.adapter, {
 			tableName: diff.tableName,
+			currentTable: this.currentTableName(diff.tableName),
 			columns,
 			currentColumns: currentColumns as string[],
 			schema,
@@ -1392,7 +1704,23 @@ export class MigrationSession {
 	/**
 	 * Apply column rename - replace drop+add with rename
 	 */
-	private applyColumnRename(ambiguous: AmbiguousChange): void {
+	private applyColumnRename(
+		ambiguous: Pick<AmbiguousChange, "tableName" | "removedName" | "addedName">,
+	): void {
+		const { tableName, removedName: from, addedName: to } = ambiguous;
+		const find = (type: "fieldRemoved" | "fieldAdded", fieldName: string) =>
+			this.differences.find(
+				(d): d is Extract<SchemaDiff, { definition: FieldDefinition }> =>
+					d.type === type &&
+					d.tableName === tableName &&
+					d.fieldName === fieldName,
+			)?.definition;
+		const oldDefinition = find("fieldRemoved", from);
+		const newDefinition = find("fieldAdded", to);
+		if (oldDefinition && newDefinition) {
+			this.columnRenames.push({ tableName, to, oldDefinition, newDefinition });
+		}
+
 		// Remove the fieldRemoved, fieldAdded, and related fieldModified diffs
 		this.differences = this.differences.filter((d) => {
 			if (
@@ -1427,12 +1755,16 @@ export class MigrationSession {
 			return true;
 		});
 
-		// Add fieldRenamed diff
-		this.differences.push({
+		// Other changes, e.g. a new index, use the new name. The table may have to
+		// be renamed first.
+		const position = this.differences.filter(
+			(d) => d.type === "tableRenamed",
+		).length;
+		this.differences.splice(position, 0, {
 			type: "fieldRenamed",
-			tableName: ambiguous.tableName,
-			from: ambiguous.removedName,
-			to: ambiguous.addedName,
+			tableName,
+			from,
+			to,
 		});
 	}
 

@@ -173,8 +173,12 @@ export class ForgeMigrationGenerator implements MigrationGenerator {
 			case "fieldModified": {
 				const operations = [];
 
-				// Relation FK rename: foreignKey changed → rename the actual DB column
+				// Relation FK rename: foreignKey changed → rename the actual DB column.
+				// Only belongsTo has it in this table; for the others, the related
+				// table has a difference of its own.
 				if (
+					diff.newDefinition.type === "relation" &&
+					diff.newDefinition.kind === "belongsTo" &&
 					diff.oldDefinition.type === "relation" &&
 					diff.newDefinition.type === "relation" &&
 					diff.oldDefinition.foreignKey !== diff.newDefinition.foreignKey

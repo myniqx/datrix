@@ -40,7 +40,7 @@ import {
 } from "@datrix/core";
 import { JsonTransaction } from "./transaction";
 import { DATRIX_META_MODEL, DATRIX_META_KEY_PREFIX } from "@datrix/core";
-import { applyMetaIndexOperation } from "@datrix/core";
+import { applyMetaIndexOperation, pinIndexNames } from "@datrix/core";
 import {
 	createMetaTable,
 	normalizeStoredId,
@@ -1396,7 +1396,13 @@ export class JsonAdapter implements DatabaseAdapter<JsonAdapterConfig> {
 
 				if (key === oldKey) {
 					record["key"] = newKey;
-					schema = { ...schema, tableName: to };
+					schema = {
+						...schema,
+						tableName: to,
+						...(schema.indexes && {
+							indexes: pinIndexNames(from, schema.indexes),
+						}),
+					};
 					schemaChanged = true;
 				}
 

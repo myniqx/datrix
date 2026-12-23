@@ -40,7 +40,10 @@ export function autoResolveAmbiguous(
 	session: MigrationSession,
 	strategy: "rename" | "drop_and_add" | "migrate" | "fresh_start",
 ): void {
-	for (const change of session.ambiguous) {
+	// Answers can settle other questions or raise new ones
+	for (;;) {
+		const change = session.ambiguous[0];
+		if (!change) return;
 		let action: string;
 
 		switch (change.type) {
@@ -105,10 +108,7 @@ export function resolveAmbiguousById(
 export async function applyMigration(
 	session: MigrationSession,
 	ambiguousStrategy:
-		| "rename"
-		| "drop_and_add"
-		| "migrate"
-		| "fresh_start" = "drop_and_add",
+		"rename" | "drop_and_add" | "migrate" | "fresh_start" = "drop_and_add",
 ): Promise<void> {
 	// Resolve any ambiguous changes
 	if (session.ambiguous.length > 0) {

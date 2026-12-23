@@ -95,12 +95,17 @@ export class Answers {
 	}
 
 	applyToAmbiguous(session: MigrationSession): void {
-		for (const change of session.ambiguous) {
-			const answer = this.take(change.id);
-			if (answer === undefined) continue;
-			if (!answerAmbiguous(session, change, answer)) {
-				throw invalidAnswer(answer, ambiguousQuestion(change));
+		// Answers can raise further questions
+		for (let open = session.ambiguous; open.length > 0;) {
+			for (const change of open) {
+				const answer = this.take(change.id);
+				if (answer === undefined) continue;
+				if (!answerAmbiguous(session, change, answer)) {
+					throw invalidAnswer(answer, ambiguousQuestion(change));
+				}
 			}
+			const seen = new Set(open);
+			open = session.ambiguous.filter((change) => !seen.has(change));
 		}
 	}
 

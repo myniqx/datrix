@@ -99,6 +99,7 @@ export async function findDuplicateConflict(
 	change: {
 		readonly tableName: string;
 		/** Current names, which a pending rename may change */
+		readonly currentTable: string;
 		readonly currentColumns: readonly string[];
 		readonly columns: readonly string[];
 		readonly schema: SchemaDefinition | undefined;
@@ -106,7 +107,7 @@ export async function findDuplicateConflict(
 ): Promise<DuplicateConflict | null> {
 	const { tableName, columns, schema } = change;
 	const found = await adapter.findDuplicates!(
-		tableName,
+		change.currentTable,
 		change.currentColumns,
 		ROW_SAMPLE_SIZE,
 	);
@@ -126,6 +127,7 @@ export async function findDuplicateConflict(
 export async function findDefaultConflict(
 	adapter: DatabaseAdapter,
 	tableName: string,
+	currentTable: string,
 	column: string,
 	definition: FieldDefinition,
 ): Promise<DuplicateConflict | null> {
@@ -135,14 +137,14 @@ export async function findDefaultConflict(
 	}
 	const counted = await adapter.executeQuery({
 		type: "count",
-		table: tableName,
+		table: currentTable,
 	});
 	const count = counted.metadata.count ?? 0;
 	if (count < 2) return null;
 
 	const { rows } = await adapter.executeQuery({
 		type: "select",
-		table: tableName,
+		table: currentTable,
 		select: ["id"],
 		orderBy: [{ field: "id", direction: "asc" }],
 		limit: ROW_SAMPLE_SIZE,
@@ -216,6 +218,9 @@ export async function findDataConflict(
 	change: {
 		readonly tableName: string;
 		readonly column: string;
+		/** Current names, which a pending rename may change */
+		readonly currentTable: string;
+		readonly currentColumn: string;
 		/** Absent when the column is being added */
 		readonly oldDefinition?: FieldDefinition;
 		readonly newDefinition: FieldDefinition;
@@ -226,6 +231,7 @@ export async function findDataConflict(
 	},
 ): Promise<ForeignKeyConflict | null> {
 	const { tableName, column, oldDefinition, newDefinition, schema } = change;
+	const { currentTable, currentColumn } = change;
 	const references = getFieldReference(newDefinition);
 	if (!references) return null;
 
@@ -236,7 +242,7 @@ export async function findDataConflict(
 	if (!oldDefinition) {
 		if (required) {
 			emptyRows = await adapter.findRows!(
-				tableName,
+				currentTable,
 				{ kind: "all" },
 				ROW_SAMPLE_SIZE,
 			);
@@ -244,19 +250,19 @@ export async function findDataConflict(
 	} else {
 		if (required && !oldDefinition.required) {
 			emptyRows = await adapter.findRows!(
-				tableName,
-				{ kind: "null", column },
+				currentTable,
+				{ kind: "null", column: currentColumn },
 				ROW_SAMPLE_SIZE,
 			);
 		}
 		if (!isSameReference(getFieldReference(oldDefinition), references)) {
 			orphanedRows = await adapter.findRows!(
-				tableName,
+				currentTable,
 				change.currentTarget === null
-					? { kind: "notNull", column }
+					? { kind: "notNull", column: currentColumn }
 					: {
 							kind: "orphan",
-							column,
+							column: currentColumn,
 							references: { ...references, table: change.currentTarget },
 						},
 				ROW_SAMPLE_SIZE,

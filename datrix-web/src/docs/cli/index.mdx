@@ -72,6 +72,8 @@ Choose option (1-2):
 
 To answer without a prompt, use [`--resolve`](#answering-without-a-terminal), or `session.resolveAmbiguous(id, type)` in code.
 
+**New (Unreleased): renaming a model.** Datrix names junction tables and some foreign keys after the model: `customer_tag.customerId` belongs to `customer`. If you answer that the table was renamed, these follow in the same migration and all links are kept; nothing else is asked. Names you chose yourself, with `through`, `foreignKey` or as the name of a field, stay as they are. Other changes to the renamed model are applied together with it, which can raise further questions.
+
 ### Existing data that does not fit
 
 **New in 0.3.2.** Some changes are valid as a schema but not for the rows a table already holds. Before touching the database, `migrate` checks every relation that is new, points somewhere else or becomes required, on every database:
@@ -225,9 +227,9 @@ datrix doctor --fix --null-orphans   # also clear foreign keys that point at mis
 | Column records | A column that exists but is not recorded, or the reverse (e.g. a migration that failed halfway on MySQL) | Records the column as the schema declares it, or removes the record |
 | Index records | An index that exists but is not recorded, or the reverse | Corrects the record; the index itself is not touched |
 | Unique fields | A `unique` field the database does not enforce | Creates the unique index; if there are duplicates, only lists them |
+| Unique fields (MongoDB) | A unique index that allows only one document without a value (New in Unreleased) | Creates the index again |
 | Foreign key constraints | A relation without a constraint, or with a different target / `onDelete` / `onUpdate` | Creates or replaces the constraint |
 | Foreign key constraints (MongoDB, JSON) | Rows pointing at missing records, as there are no constraints (New in Unreleased) | See below |
-| Unique fields (MongoDB) | A unique index that allows only one document without a value (New in Unreleased) | Creates the index again |
 
 - **Rows pointing at missing records** prevent a foreign key from being created; on MongoDB and JSON, nothing else reports them. `doctor` lists their count and sample ids and leaves them alone. With `--null-orphans`, the column is set to `NULL` on those rows, only for optional `onDelete: "setNull"` relations. Other relations have to be corrected manually.
 - **Your own indexes and columns** (ones not declared in a schema) are never changed.

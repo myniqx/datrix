@@ -306,15 +306,28 @@ export class Migrations {
 			});
 		};
 
-		for (const change of [...session.ambiguous]) {
-			await ask(
-				ambiguousQuestion(change),
-				{
-					title: ambiguousTitle(change),
-					schema: schemaOfTable(this.datrix, change.tableName)?.name ?? null,
-				},
-				(answer) => answerAmbiguous(session, change, answer),
-			);
+		// Answers can raise further questions
+		const asked = new Set<AmbiguousChange>();
+		for (let open = session.ambiguous; open.length > 0;) {
+			for (const change of open) {
+				asked.add(change);
+				await ask(
+					ambiguousQuestion(change),
+					{
+						title: ambiguousTitle(change),
+						schema: schemaOfTable(this.datrix, change.tableName)?.name ?? null,
+					},
+					(answer) => answerAmbiguous(session, change, answer),
+				);
+			}
+			open = session.ambiguous.filter((change) => !asked.has(change));
+		}
+		// ... or settle others, which then need none
+		for (const { id, resolved } of asked) {
+			const index = questions.findIndex((question) => question.id === id);
+			if (resolved && questions[index]?.answer === null) {
+				questions.splice(index, 1);
+			}
 		}
 
 		// The rest depends on what happens to these

@@ -118,6 +118,54 @@ const rows = async (model: string) =>
 		orderBy: [{ field: "id", direction: "asc" }],
 	})) as DatrixRecord[];
 
+it("shows everything that follows from a renamed model", async () => {
+	const models = (name: string): SchemaDefinition[] => [
+		{
+			name,
+			fields: {
+				title: text,
+				email: text,
+				phone: text,
+				city: text,
+				tags: { type: "relation", kind: "manyToMany", model: "tag" },
+			},
+		},
+		{ name: "tag", fields: { label: text } },
+	];
+	await setup(...models("customer"));
+	const tag = await create("tag", { label: "a" });
+	await create("customer", { title: "ann", tags: [tag] });
+	await open(models("client"));
+
+	const first = await plan();
+	const table = first.questions.find(({ id }) => id.startsWith("table:"))!;
+	const junction = "junction_rename:customer_tag->client_tag";
+	expect(first.questions.map(({ id }) => id)).toContain(junction);
+
+	// The links follow without an answer of their own
+	const second = await resolve(first.id, { [table.id]: "rename" });
+	expect(second.questions.map(({ id }) => id)).toEqual([table.id]);
+	expect(second.ready).toBe(true);
+	expect(second.changes!.map(({ type }) => type)).toEqual(
+		expect.arrayContaining(["renameTable", "renameColumn"]),
+	);
+	expect(second.changes!.map(({ type }) => type)).not.toContain("dropColumn");
+
+	// Until the first answer changes
+	const third = await resolve(second.id, { [table.id]: "drop_and_add" });
+	expect(third.questions.map(({ id, answer }) => [id, answer])).toContainEqual([
+		junction,
+		null,
+	]);
+
+	const last = await resolve(third.id, { [table.id]: "rename" });
+	expect((await apply(last.id)).ok).toBe(true);
+	expect((await plan()).pending).toBe(false);
+	expect(
+		await datrix!.findMany("client", { populate: { tags: true } }),
+	).toMatchObject([{ title: "ann", tags: [{ label: "a" }] }]);
+});
+
 describe("status", () => {
 	it("knows a new database without writing to it", async () => {
 		const instance = await open([item(), owner], {}, true);

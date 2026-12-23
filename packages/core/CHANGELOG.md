@@ -6,6 +6,10 @@
 
 - **Fixed:** the foreign key column of a relation depended on the order of the schemas. A `hasMany` defined before a required `belongsTo` made the column optional with `onDelete: "setNull"` instead of required with `"cascade"`, and a `hasOne` could lack its unique constraint. Existing projects can get a migration from this.
 - **Fixed:** schemas whose foreign keys form a circle could not be created or dropped on SQL databases, e.g. a schema with both a single and a multiple file field.
+- **Fixed:** renaming a model left the foreign key of its junction tables with the old name, and the next migration failed or offered to drop it. Junction tables, their columns and foreign keys named after a model for `hasMany` / `hasOne` are now renamed with it, and projects left halfway are completed. An `AmbiguousChange` that follows from another one names the tables in `follows` and is answered with it.
+- **Fixed:** renaming both models of a `manyToMany` relation, or one related to itself, dropped the junction table.
+- Other changes of a renamed table are part of the same migration instead of the next one. They can add to `session.ambiguous` after an answer was given.
+- **Fixed:** on SQL databases, renaming a relation field along with its foreign key failed with "column does not exist".
 - **Fixed:** new tables can refer to a table that is renamed in the same migration.
 - **Fixed:** tables are dropped in the order their foreign keys allow. A drop that fails now fails the migration instead of being ignored.
 - **Fixed:** `disconnect` on `hasOne` and `hasMany` also unlinked records that belong to another parent. `set` and `connect` no longer clear links that stay, which failed for required relations.
@@ -14,11 +18,11 @@
 - Migrations look for duplicates before a field or index becomes unique, on every database, and stop with the values and their rows. New conflict kind `"duplicate"` in `findDataConflicts()`.
 - `findDataConflicts()` finds rows that do not fit a new or changed relation on MongoDB and json too. Before, a relation could become required there while rows had no value, and `apply()` and `migration.auto` went through; now they throw until the conflict is resolved.
 - `diagnose()` finds unique fields the database does not enforce, and `fixIssues()` creates the index. On MongoDB and json it finds links to missing records.
+- `diagnose()` finds unique indexes that let only one row have no value (`PhysicalIndex.emptyAsValue`), and `fixIssues()` creates them again. `findUnenforcedUnique()` marks them with `refusesEmpty`.
 - Added `MigrationSession.findUnenforcedUnique()`: unique fields and indexes the database does not enforce, found without reading any rows. For tools that would otherwise report a database as up to date.
 - `apply()` throws a `MigrationFailedError` with the result of each operation when the database refuses a change. Results of successful migrations have `operations` too.
 - `getPlan()` includes the data transfers between foreign keys and junction tables.
 - Added the field option `sensitive`, which tools that show data use to mask a value. It never causes a migration.
-- `diagnose()` finds unique indexes that let only one row have no value (`PhysicalIndex.emptyAsValue`), and `fixIssues()` creates them again. `findUnenforcedUnique()` marks them with `refusesEmpty`.
 - Added `ambiguousQuestion`, `conflictQuestion`, `answerAmbiguous`, `answerConflict`, `describeOperation` and `suggestsStructureMismatch` for tools that run migrations.
 - Adapter contract: `migrationLevel` 3. Adapters enforce `unique` in every operation that creates or changes a column, handle `setUnique` and `fillForeignKey`, and implement `findDuplicates` and `findRows` (moved from `inspector.foreignKeys`). `beginMigrate()` and `diagnose()` refuse older adapters; queries still work.
 
