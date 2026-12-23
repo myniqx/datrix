@@ -7,6 +7,7 @@
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import type { Datrix } from "@datrix/core";
+import { imageOrigins } from "./display";
 import { PanelError } from "./errors";
 import { getPanelInfo, getSecrets } from "./info";
 import { Jobs } from "./jobs";
@@ -74,7 +75,7 @@ export async function startPanel(
 		}),
 		files: await loadStaticFiles(options.webRoot ?? join(__dirname, "web")),
 		secrets,
-		imageOrigin: media.origin(),
+		imageOrigins: imageOrigins(datrix, media),
 	});
 
 	const first = options.port ?? DEFAULT_PANEL_PORT;

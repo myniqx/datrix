@@ -7,7 +7,8 @@ export function CopyButton({
 	label = "Copy",
 	className,
 }: {
-	text: string;
+	/** A function when it takes time to make the text */
+	text: string | (() => string);
 	label?: string;
 	className?: string;
 }) {
@@ -24,10 +25,12 @@ export function CopyButton({
 			aria-label={copied ? "Copied" : label}
 			title={label}
 			onClick={() => {
-				navigator.clipboard.writeText(text).then(
-					() => setCopied(true),
-					() => undefined,
-				);
+				navigator.clipboard
+					.writeText(typeof text === "string" ? text : text())
+					.then(
+						() => setCopied(true),
+						() => undefined,
+					);
 			}}
 			className={cn(
 				"inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/40",

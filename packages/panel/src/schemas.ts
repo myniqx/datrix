@@ -11,6 +11,7 @@ import {
 	type SchemaDefinition,
 } from "@datrix/core";
 import type { SchemaAccess } from "./access";
+import { describeImage, describeLabel } from "./display";
 import type { MediaFiles } from "./media";
 import type {
 	PanelField,
@@ -19,8 +20,6 @@ import type {
 	PanelRelation,
 	PanelSchema,
 } from "./shared/protocol";
-
-const LABEL_FIELDS = ["name", "title", "email", "slug"];
 
 /** Drops undefined entries, which `exactOptionalPropertyTypes` rejects */
 function compact<T extends object>(value: {
@@ -129,20 +128,6 @@ function describeField(
 	};
 }
 
-function findLabelField(
-	schema: SchemaDefinition,
-	sensitive: ReadonlySet<string>,
-): string {
-	const label = LABEL_FIELDS.find((name) => {
-		const type = schema.fields[name]?.type;
-		return (
-			(type === "string" || type === "number" || type === "enum") &&
-			!sensitive.has(name)
-		);
-	});
-	return label ?? "id";
-}
-
 function findReferences(
 	schema: SchemaDefinition,
 	all: readonly SchemaDefinition[],
@@ -168,6 +153,7 @@ export function describeSchema(
 	all: readonly SchemaDefinition[],
 	access: SchemaAccess,
 	media: MediaFiles,
+	origins: readonly string[],
 ): PanelSchema {
 	const sensitive = access.sensitiveFields(schema);
 	return {
@@ -176,7 +162,8 @@ export function describeSchema(
 		source: access.source(schema),
 		readOnly: access.isReadOnly(schema),
 		media: media.isMedia(schema),
-		labelField: findLabelField(schema, sensitive),
+		label: describeLabel(schema, access, media),
+		image: describeImage(schema, access, media, origins),
 		fields: Object.entries(schema.fields).map(([name, field]) =>
 			describeField(name, field, sensitive.has(name), access),
 		),

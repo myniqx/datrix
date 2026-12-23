@@ -5,7 +5,6 @@ import type {
 	PanelFieldType,
 	PanelSchema,
 } from "../../../src/shared/protocol";
-import { formatDate, truncate } from "./format";
 
 export type Row = Readonly<Record<string, unknown>>;
 export type RecordId = number | string;
@@ -56,20 +55,11 @@ export function recordId(row: Row): RecordId | undefined {
 	return typeof id === "number" || typeof id === "string" ? id : undefined;
 }
 
-/** Name of a record in links: its label field, or the id when that is empty */
-export function recordLabel(schema: PanelSchema, row: Row): string {
-	const value = row[schema.labelField];
-	if (schema.labelField !== "id" && value !== null && value !== undefined) {
-		const text = value instanceof Date ? formatDate(value) : String(value);
-		if (text.trim() !== "") return truncate(text);
-	}
-	return `#${String(row["id"])}`;
-}
-
-/** Fields that have to be selected to show a link to a record */
-export function linkFields(schema: PanelSchema): string[] {
-	const names = schema.media
-		? ["originalName", "mimeType", "key", "variants"]
-		: [schema.labelField];
-	return ["id", ...names.filter((name) => name !== "id")];
+export function isRow(value: unknown): value is Row {
+	return (
+		typeof value === "object" &&
+		value !== null &&
+		!Array.isArray(value) &&
+		!(value instanceof Date)
+	);
 }

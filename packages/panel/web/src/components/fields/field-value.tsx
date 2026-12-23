@@ -3,25 +3,21 @@ import {
 	type PanelSchema,
 	SENSITIVE_MASK,
 } from "../../../../src/shared/protocol";
+import { cn } from "../../lib/cn";
 import { formatDate, toJson } from "../../lib/format";
-import { findSchema } from "../../lib/schema";
+import { isSimpleItem } from "../../lib/json";
+import { findSchema, isRow } from "../../lib/schema";
 import { CopyButton } from "../copy-button";
 import { Badge } from "../ui/badge";
 import { FieldCell } from "./field-cell";
-import { FileLink, isRow, Placeholder, RecordLink } from "./parts";
+import { JsonTree, jsonColors } from "./json-view";
+import { Placeholder, RecordLink } from "./parts";
 
 const blockClass =
 	"max-h-96 w-full min-w-0 overflow-auto rounded-md border bg-muted/50 px-3 py-2";
 
-function JsonBlock({ value }: { value: unknown }) {
-	const text = toJson(value, 2);
-	return (
-		<div className="flex w-full min-w-0 items-start gap-1">
-			<pre className={`${blockClass} font-mono text-xs leading-5`}>{text}</pre>
-			<CopyButton text={text} />
-		</div>
-	);
-}
+/** Longer lists are shown page by page */
+const MAX_BADGES = 50;
 
 function TextValue({ text }: { text: string }) {
 	if (text === "") return <Placeholder>empty</Placeholder>;
@@ -62,15 +58,11 @@ export function FieldValue({
 		if (target && isRow(value)) {
 			return (
 				<span className="flex min-w-0 flex-wrap items-center gap-2">
-					{target.media ? (
-						<FileLink schema={target} row={value} />
-					) : (
-						<RecordLink
-							schema={target}
-							row={value}
-							className="max-w-full whitespace-normal break-words"
-						/>
-					)}
+					<RecordLink
+						schema={target}
+						row={value}
+						className="max-w-full whitespace-normal break-words"
+					/>
 					<span className="text-muted-foreground text-xs">
 						{target.name} #{String(value["id"])}
 					</span>
@@ -88,17 +80,23 @@ export function FieldValue({
 			);
 		}
 		if (Array.isArray(value) && field.type === "array") {
-			const simple = value.every(
-				(item) => typeof item === "string" || typeof item === "number",
-			);
-			if (value.length > 0 && simple) {
+			if (
+				value.length > 0 &&
+				value.length <= MAX_BADGES &&
+				value.every(isSimpleItem)
+			) {
 				return (
 					<span className="flex min-w-0 flex-wrap gap-1.5">
 						{value.map((item, index) => (
 							<Badge
 								key={index}
 								variant="outline"
-								className="max-w-full shrink whitespace-pre-wrap break-all"
+								className={cn(
+									"max-w-full shrink whitespace-pre-wrap break-all",
+									typeof item === "string"
+										? jsonColors.string
+										: jsonColors.number,
+								)}
 							>
 								{String(item)}
 							</Badge>
@@ -108,7 +106,7 @@ export function FieldValue({
 			}
 		}
 		if (field.type === "json" || (typeof value === "object" && value)) {
-			return <JsonBlock value={value} />;
+			return <JsonTree value={value} />;
 		}
 		if (field.type === "uuid" && typeof value === "string") {
 			return (

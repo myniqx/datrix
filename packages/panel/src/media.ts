@@ -3,7 +3,12 @@
  * storage provider of the upload plugin turns it into a URL.
  */
 
-import type { Datrix, IUpload, SchemaDefinition } from "@datrix/core";
+import {
+	type Datrix,
+	getTemplateOrigin,
+	type IUpload,
+	type SchemaDefinition,
+} from "@datrix/core";
 
 type PlainObject = Record<string, unknown>;
 
@@ -36,9 +41,7 @@ export class MediaFiles {
 	/** Where the browser loads the files from, null when it is not absolute */
 	origin(): string | null {
 		const url = this.url("file");
-		if (url === undefined || !URL.canParse(url)) return null;
-		const { origin, protocol } = new URL(url);
-		return protocol === "http:" || protocol === "https:" ? origin : null;
+		return (url !== undefined && getTemplateOrigin([url])) || null;
 	}
 
 	/**

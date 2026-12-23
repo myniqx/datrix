@@ -48,6 +48,7 @@ Every schema automatically gets these fields — you cannot define them manually
   tableName: 'users',     // Optional — defaults to pluralized name ('user' → 'users')
   fields: { ... },
   indexes: [ ... ],       // Optional — database indexes
+  display: { ... },       // Optional — how the panel shows a record
 }
 ```
 
@@ -63,6 +64,45 @@ By default Datrix pluralizes the schema name for the table name (`user` → `use
   fields: { ... },
 }
 ```
+
+### `display`
+
+**New (Unreleased).** Says how the [panel](/docs/cli/panel) shows a record in links, tables and pickers, instead of just `#12`. It is presentation only: queries, API responses and migrations are not affected, and adding or changing it never needs a migration.
+
+```typescript
+export const companySchema = defineSchema({
+  name: 'company',
+  fields: {
+    legalName: { type: 'string' },
+    logoKey:   { type: 'string' },
+  },
+  display: {
+    label: 'legalName',
+    image: 'https://cdn.example.com/{logoKey}',
+  },
+})
+```
+
+**`label`** is a field, or a template with several: `'{kind} · {amount}'`.
+
+- Allowed are `string`, `number`, `boolean`, `date`, `enum`, `json` and `uuid` fields, plus `id`, `createdAt` and `updatedAt`.
+- A field without a value is left out together with the text next to it. If nothing is left, the id is shown.
+- Of a `json` field with translations (`{ en: '…', nl: '…' }`), the language of the browser is shown, then English, then the first text.
+- Without a `label`, the panel uses the first of `name`, `title`, `email`, `slug`, `label`, `key` and `code`, then a `string` field with `unique: true`, then the id.
+
+**`image`** adds a small preview. It can be:
+
+| Value | Example |
+| --- | --- |
+| A template with a fixed host | `'https://cdn.example.com/{key}'` |
+| A file field, or a relation to a single record that has an image itself | `'avatar'` |
+| A `string` field with a full address | `'photoUrl'` |
+
+Values in a template are encoded; the slashes of a storage key stay. Uploaded files (`media`) have a preview without this option.
+
+A field with full addresses is only loaded from hosts the panel knows: those of other templates and of your file storage. To allow its host, name it in the template: with `'https://images.example.com/{photoUrl}'`, a value that is already an address on that host is used as it is.
+
+`display` is checked when Datrix starts. Unknown fields, unsupported types, broken templates and [`sensitive`](#sensitive-fields) fields are an error. With `defineSchema`, most mistakes are already shown by TypeScript.
 
 ## Field types
 

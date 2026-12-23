@@ -5,6 +5,7 @@
 
 import type { WhereClause } from "@datrix/core";
 import type { PanelField, PanelSchema } from "../../../src/shared/protocol";
+import { labelFields } from "./display";
 import { findField, findSchema, isToMany, parseId } from "./schema";
 
 export const OPERATORS = {
@@ -66,11 +67,8 @@ export function operatorsFor(
 			const target =
 				field.relation && findSchema(schemas, field.relation.model);
 			if (!target) return [];
-			const label = findField(target, target.labelField)?.type;
 			return [
-				...(label === "string" || label === "enum"
-					? (["contains"] as const)
-					: []),
+				...(labelTextFields(target).length > 0 ? (["contains"] as const) : []),
 				"is",
 				// "Has none" is only defined for a relation to a single record
 				...(!isToMany(field) ? (["null", "notNull"] as const) : []),
@@ -125,6 +123,61 @@ function parseValue(field: PanelField, text: string): unknown {
 	}
 }
 
+/** Parts of the label that a text can be searched in */
+export function labelTextFields(target: PanelSchema): readonly PanelField[] {
+	return labelFields(target)
+		.map((name) => findField(target, name))
+		.filter((field) => field?.type === "string" || field?.type === "enum")
+		.filter((field) => field !== undefined);
+}
+
+const MAX_WORDS = 5;
+
+function splitWords(text: string): string[] {
+	return text.match(/[\p{L}\p{N}](\S*[\p{L}\p{N}])?/gu) ?? [];
+}
+
+/**
+ * The parts of a search that each have to be found. A label made of several
+ * parts is not stored anywhere as a whole, so there every word is searched on
+ * its own, without the fixed text of the label.
+ */
+function searchParts(target: PanelSchema, text: string): readonly string[] {
+	const words = target.label.length > 1 ? splitWords(text) : [];
+	if (words.length === 0) return [text];
+	const fixed = target.label
+		.flatMap((part) => (typeof part === "string" ? splitWords(part) : []))
+		.map((word) => word.toLowerCase());
+	const rest = words.filter((word) => !fixed.includes(word.toLowerCase()));
+	return (rest.length > 0 ? rest : words).slice(0, MAX_WORDS);
+}
+
+/** Records with the text in `fields`, undefined when no record can have it */
+export function textCondition(
+	target: PanelSchema,
+	fields: readonly PanelField[],
+	text: string,
+): WhereClause | undefined {
+	const search = text.trim();
+	if (search === "") return undefined;
+	const conditions: WhereClause[] = [];
+	for (const part of searchParts(target, search)) {
+		const matches = fields.flatMap((field): WhereClause[] => {
+			if (field.type !== "number") {
+				return [{ [field.name]: { $icontains: part } }];
+			}
+			const value = Number(part);
+			return Number.isFinite(value) ? [{ [field.name]: { $eq: value } }] : [];
+		});
+		const [first] = matches;
+		if (!first) return undefined;
+		conditions.push(
+			matches.length === 1 ? first : ({ $or: matches } as WhereClause),
+		);
+	}
+	return toWhere(conditions);
+}
+
 function relationCondition(
 	field: PanelField,
 	operator: Operator,
@@ -134,9 +187,7 @@ function relationCondition(
 	const target = field.relation && findSchema(schemas, field.relation.model);
 	if (!target) return undefined;
 	if (operator === "contains") {
-		return text === ""
-			? undefined
-			: { [target.labelField]: { $icontains: text } };
+		return textCondition(target, labelTextFields(target), text);
 	}
 	const id = parseId(target, text);
 	if (id === undefined) return undefined;

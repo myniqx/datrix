@@ -8,8 +8,9 @@ import type {
 import { cn } from "../../lib/cn";
 import { truncate } from "../../lib/format";
 import { detailField, PICKER_SIZE, pickerQuery } from "../../lib/picker";
-import { recordLabel, type Row } from "../../lib/schema";
-import { fileName, Thumbnail } from "../fields/parts";
+import { recordLabel } from "../../lib/display";
+import type { Row } from "../../lib/schema";
+import { Thumbnail } from "../fields/parts";
 import { DataErrorText } from "../mismatch";
 import { Input } from "../ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
@@ -27,11 +28,13 @@ export function RecordSummary({
 }) {
 	const detail = detailField(target);
 	const extra = detail === undefined ? undefined : row[detail];
-	const label = target.media ? fileName(row) : recordLabel(target, row);
+	const label = recordLabel(target, row);
 	const id = `#${String(row["id"])}`;
 	return (
 		<span className="flex min-w-0 flex-1 items-center gap-2">
-			{target.media && <Thumbnail row={row} size={32} className="size-8" />}
+			{target.image && (
+				<Thumbnail schema={target} row={row} size={32} className="size-8" />
+			)}
 			<span className="grid min-w-0">
 				<span className="truncate">{label}</span>
 				<span className="truncate text-muted-foreground text-xs">

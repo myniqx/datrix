@@ -17,7 +17,8 @@ import {
 	operatorsFor,
 	toCondition,
 } from "../web/src/lib/filters";
-import { parseId, recordLabel } from "../web/src/lib/schema";
+import { recordLabel } from "../web/src/lib/display";
+import { parseId } from "../web/src/lib/schema";
 import {
 	defaultColumns,
 	type FilterParam,
@@ -70,7 +71,8 @@ function schema(
 		source: "user",
 		readOnly: false,
 		media: false,
-		labelField,
+		label: labelField === "id" ? [] : [{ field: labelField }],
+		image: null,
 		referencedBy: [],
 		fields: [field("id", "number", { generated: true }), ...fields],
 		...rest,

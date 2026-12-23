@@ -54,3 +54,10 @@ export {
 	getSchemaIdKind,
 	generateUuidV7,
 } from "./schema/id";
+
+// The `display` option of schemas, for tools that show data
+export {
+	type DisplayTemplate,
+	getTemplateOrigin,
+	parseDisplayTemplate,
+} from "./schema/display";

@@ -24,7 +24,7 @@ datrix panel [--config <path>] [--port <n>] [--no-open]
 | Vite | Build time only. Users get prebuilt static files. |
 | UI language | English. |
 | Secret fields | `sensitive?: boolean` on field definitions, never a migration diff. The API plugin sets it on `password`, `passwordSalt` and `resetToken`. In user schemas such fields are masked on read but can be written. |
-| Label of a related record | The first of `name`, `title`, `email`, `slug` that exists, otherwise `id`. A schema option may come later. |
+| Label of a related record | `display.label` of the schema, otherwise the first of `name`, `title`, `email`, `slug`, `label`, `key`, `code`, then a unique text field, then `id`. |
 | First release | Data screens, migrate and doctor (phases 1–4). |
 
 Consequences of running hooks: there is no signed-in user, so hooks that need
@@ -131,8 +131,8 @@ including the junction tables of `manyToMany` relations.
 | `boolean` | badge | switch |
 | `date` | formatted | date-time picker |
 | `enum` | badge | select |
-| `json` | short preview | code editor with validation |
-| `array` | count or chips | repeatable inputs |
+| `json` | colored line; a tree on the record page | code editor with validation |
+| `array` | chips or a colored line | repeatable inputs |
 | `uuid` | shortened, copyable | input with "generate" |
 | `relation` | linked label | searchable picker, multi-select for `hasMany` / `manyToMany` |
 | `file` | thumbnail | pick from existing media |
@@ -205,8 +205,9 @@ Where things are, in `packages/panel/web/src`:
   `tests/view.test.ts`.
 - `lib/records.ts` — queries. Every key starts with `["records", model]`:
   invalidate `recordsKey(model)` after a write, and the models related to it.
-- `lib/schema.ts` — `recordLabel`, `parseId`, `linkFields` (what to select for a
-  link to a record; reuse it for the relation picker).
+- `lib/schema.ts` — `parseId` and other questions about schemas.
+  `lib/display.ts` — `recordLabel`, `recordImage` and `linkOptions` (what to load
+  for a link to a record).
 - `components/fields/` — `field-cell.tsx` (list), `field-value.tsx` (record
   page). The form inputs belong next to them.
 - `components/records/` — table, filters, column menu, paging, related records.
@@ -385,6 +386,40 @@ Checked with hand-written browser scripts (not in the repository) on json,
 PostgreSQL 17, MySQL 8.0 and MongoDB 8, with integer and UUID ids. The databases
 were compared with those the CLI makes for the same changes and are the same.
 There is still no automated browser test.
+
+### Notes on `display` and JSON
+
+Where things are:
+
+- core: `schema/display.ts` — validation, called by `finalizeRegistry`, and the
+  template parser. Nothing else validates the option.
+- `packages/panel/src/display.ts` — turns it into `PanelSchema.label` and `image`,
+  has the fallback order and collects the image origins for the CSP.
+- `web/src/lib/display.ts` — name and image address of a record. `Thumbnail`,
+  `RecordLink` and `RecordTitle` in `components/fields/parts.tsx` show them.
+- `web/src/lib/json.ts` and `components/fields/json-view.tsx` — colored JSON.
+
+Decisions:
+
+- **No migration:** the differ and the doctor do not look at the option. A table's
+  entry in `_datrix` keeps the `display` it was created with; nothing reads it.
+- **Queries:** the fields come with the same `populate`. An image in another table
+  is one nested level. An image that is itself reached through two relations is
+  refused by core.
+- **Image origins** come from the config only: file storage and the fixed host of
+  templates. A field with full addresses is loaded from these origins, otherwise an
+  icon says which host is missing. Taking hosts from the data would let anyone who
+  can write a record make the browser of the developer contact any server,
+  including ones in the local network, and a proxy would do the same from Node.
+- **Empty fields** take the fixed text next to them along, so that a template
+  never leaves a lone separator.
+- **Search:** a label made of several parts is searched word by word, without its
+  fixed text. Numbers have to match exactly. Dates and `json` are not searched.
+- **Large JSON:** a list cell reads only what it shows. The tree opens about 200
+  lines, 100 entries and 2,000 characters at a time.
+
+Known limit: the delete dialog of a table knows only the loaded columns, so the
+name of a record can be incomplete there.
 
 ### Release checklist
 

@@ -2,6 +2,7 @@ import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { PanelSchema } from "../../../src/shared/protocol";
 import { RecordForm } from "../components/form/record-form";
+import { RecordTitle } from "../components/fields/parts";
 import { DataError, RequireStructure } from "../components/mismatch";
 import { PageHeader } from "../components/page-header";
 import { Button } from "../components/ui/button";
@@ -9,7 +10,7 @@ import { Skeleton } from "../components/ui/skeleton";
 import { lastSearch } from "../lib/last-search";
 import { schemasQuery } from "../lib/queries";
 import { recordQuery } from "../lib/records";
-import { findSchema, parseId, type RecordId, recordLabel } from "../lib/schema";
+import { findSchema, parseId, type RecordId } from "../lib/schema";
 import { NotFound, SchemaNotFound } from "./not-found";
 import { BackLink, RecordNotFound } from "./record";
 
@@ -95,7 +96,13 @@ function EditRecord({
 	return (
 		<>
 			<PageHeader
-				title={row ? `Edit ${recordLabel(schema, row)}` : `Edit #${id}`}
+				title={
+					row ? (
+						<RecordTitle schema={schema} row={row} prefix="Edit " />
+					) : (
+						`Edit #${id}`
+					)
+				}
 				description={
 					<span className="break-all">
 						{schema.name} #{id}

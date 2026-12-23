@@ -1,11 +1,12 @@
 /** Pieces shared by the table cell and the detail view of a field */
 
 import { Link } from "@tanstack/react-router";
-import { File as FileIcon, Lock } from "lucide-react";
+import { File as FileIcon, Image as ImageIcon, Lock } from "lucide-react";
 import * as React from "react";
 import type { PanelSchema } from "../../../../src/shared/protocol";
 import { cn } from "../../lib/cn";
-import { recordId, recordLabel, type Row } from "../../lib/schema";
+import { recordImage, recordLabel } from "../../lib/display";
+import { recordId, type Row } from "../../lib/schema";
 import { Badge } from "../ui/badge";
 
 export const linkClass =
@@ -39,75 +40,33 @@ export function BooleanBadge({ value }: { value: boolean }) {
 	);
 }
 
-export function isRow(value: unknown): value is Row {
-	return (
-		typeof value === "object" &&
-		value !== null &&
-		!Array.isArray(value) &&
-		!(value instanceof Date)
-	);
-}
-
-export function RecordLink({
-	schema,
-	row,
-	className,
-}: {
-	schema: PanelSchema;
-	row: Row;
-	className?: string;
-}) {
-	const id = recordId(row);
-	const label = recordLabel(schema, row);
-	if (id === undefined) return label;
-	return (
-		<Link
-			to="/data/$model/$id"
-			params={{ model: schema.name, id: String(id) }}
-			title={`${schema.name} #${id}`}
-			className={cn(
-				linkClass,
-				"inline-block max-w-60 truncate align-middle",
-				className,
-			)}
-		>
-			{label}
-		</Link>
-	);
-}
-
-/** Address the browser can open; a relative one belongs to the user's app */
-export function fileUrl(value: Row): string | undefined {
-	const { url } = value;
-	return typeof url === "string" && /^https?:\/\//i.test(url) ? url : undefined;
-}
-
-/** Smallest variant that is still sharp at `width`, otherwise the original */
-function imageUrl(row: Row, width: number): string | undefined {
-	const variants = isRow(row["variants"]) ? Object.values(row["variants"]) : [];
-	const [variant] = variants
-		.filter(isRow)
-		.filter((item) => Number(item["width"]) >= width && fileUrl(item))
-		.sort((a, b) => Number(a["width"]) - Number(b["width"]));
-	return fileUrl(variant ?? row);
-}
-
-/** Image of a media record, an icon for other files and unreachable images */
+/**
+ * Image of a record in a box of a fixed size, or an icon without one: a file
+ * that is no image, no value, an address that cannot be loaded.
+ */
 export function Thumbnail({
+	schema,
 	row,
 	size,
 	className,
 }: {
+	schema: PanelSchema;
 	row: Row;
 	/** Width in pixels the image is shown with */
 	size: number;
 	className?: string;
 }) {
-	const isImage = String(row["mimeType"]).startsWith("image/");
-	const url = isImage ? imageUrl(row, size * 2) : undefined;
+	const { url, refused } = recordImage(schema, row, size * 2);
 	const [failedUrl, setFailedUrl] = React.useState<string>();
+	const Icon = schema.media ? FileIcon : ImageIcon;
 	return (
 		<span
+			data-testid="thumbnail"
+			title={
+				refused === undefined
+					? undefined
+					: `Images from ${refused} are not loaded. Name the host in display.image of the schema.`
+			}
 			className={cn(
 				"flex shrink-0 items-center justify-center overflow-hidden rounded-md border bg-muted text-muted-foreground",
 				className,
@@ -118,38 +77,75 @@ export function Thumbnail({
 					src={url}
 					alt=""
 					loading="lazy"
+					decoding="async"
+					referrerPolicy="no-referrer"
 					className="size-full object-cover"
 					onError={() => setFailedUrl(url)}
 				/>
 			) : (
-				<FileIcon className="size-4" />
+				<Icon className="size-4" />
 			)}
 		</span>
 	);
 }
 
-export function fileName(row: Row): string {
-	const name = row["originalName"] ?? row["filename"];
-	return typeof name === "string" && name !== ""
-		? name
-		: `#${String(row["id"])}`;
+/** Title of the page of a record */
+export function RecordTitle({
+	schema,
+	row,
+	prefix,
+}: {
+	schema: PanelSchema;
+	row: Row;
+	prefix?: string;
+}) {
+	return (
+		<span className="flex min-w-0 items-center gap-2">
+			{schema.image && (
+				<Thumbnail schema={schema} row={row} size={28} className="size-7" />
+			)}
+			<span className="truncate">
+				{prefix}
+				{recordLabel(schema, row)}
+			</span>
+		</span>
+	);
 }
 
-export function FileLink({ schema, row }: { schema: PanelSchema; row: Row }) {
+/** Name of a related record, with its image if the schema has one */
+export function RecordLink({
+	schema,
+	row,
+	className,
+}: {
+	schema: PanelSchema;
+	row: Row;
+	/** For the name */
+	className?: string;
+}) {
 	const id = recordId(row);
-	const content = (
-		<>
-			<Thumbnail row={row} size={28} className="size-7" />
-			<span className="max-w-40 truncate">{fileName(row)}</span>
-		</>
+	const label = (
+		<span className={cn("max-w-60 truncate", className)}>
+			{recordLabel(schema, row)}
+		</span>
 	);
-	const className = "inline-flex items-center gap-2 align-middle";
-	if (id === undefined) return <span className={className}>{content}</span>;
+	const content = schema.image ? (
+		<>
+			<Thumbnail schema={schema} row={row} size={28} className="size-7" />
+			{label}
+		</>
+	) : (
+		label
+	);
+	const layout =
+		"inline-flex min-w-0 max-w-full items-center gap-2 align-middle";
+	if (id === undefined) return <span className={layout}>{content}</span>;
 	return (
 		<Link
 			to="/data/$model/$id"
 			params={{ model: schema.name, id: String(id) }}
-			className={cn(linkClass, className)}
+			title={`${schema.name} #${id}`}
+			className={cn(linkClass, layout)}
 		>
 			{content}
 		</Link>

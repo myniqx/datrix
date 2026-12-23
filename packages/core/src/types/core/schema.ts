@@ -499,6 +499,55 @@ export interface IndexDefinition {
 export type { LifecycleHooks } from "./hooks";
 
 /**
+ * How tools that show data (`datrix panel`) present a record. It has no effect
+ * on queries, API responses or migrations. Fields marked `sensitive` cannot be
+ * used.
+ */
+export interface SchemaDisplay {
+	/**
+	 * Name of a record: a field (`"legalName"`) or a template of fields
+	 * (`"{kind} · {amount}"`).
+	 */
+	readonly label?: string;
+	/**
+	 * Small preview next to the name:
+	 * - a relation to a single uploaded file, or to a schema with an image
+	 * - a template with a fixed host (`"https://cdn.example.com/{key}"`)
+	 * - a field with a full address. `datrix panel` only loads it when the host
+	 *   is known from a template or from the storage of uploaded files.
+	 */
+	readonly image?: string;
+}
+
+/** Fields that `display` accepts. Types that are not known exactly pass. */
+type DisplayField<TFields, TUnsupported> = {
+	[K in keyof TFields & string]: TFields[K] extends
+		| { readonly type: TUnsupported }
+		| { readonly sensitive: true }
+		| { readonly kind: "hasMany" | "manyToMany" }
+		| { readonly multiple: true }
+		? never
+		: K;
+}[keyof TFields & string];
+
+type LabelField<TFields> =
+	DisplayField<TFields, "array" | "relation" | "file"> | ReservedFieldName;
+
+/** `display` with the field names of the schema, for `defineSchema` */
+type DisplayOf<TFields> = {
+	readonly label?:
+		LabelField<TFields> | `${string}{${LabelField<TFields>}}${string}`;
+	readonly image?:
+		| DisplayField<TFields, Exclude<FieldType, "string" | "relation" | "file">>
+		| `http${"s" | ""}://${string}{${
+				| DisplayField<
+						TFields,
+						"boolean" | "date" | "json" | "array" | "relation" | "file"
+				  >
+				| "id"}}${string}`;
+};
+
+/**
  * Schema definition
  *
  * @template TRoles - Union type of valid role names for permission checks
@@ -543,6 +592,8 @@ export interface SchemaDefinition<
 	 * Defines who can perform CRUD operations on this schema
 	 */
 	readonly permission?: SchemaPermission<TRoles>;
+	/** How tools such as `datrix panel` present a record of this schema */
+	readonly display?: SchemaDisplay;
 	/**
 	 * Internal flag - marks auto-generated junction tables for manyToMany relations
 	 * @internal
@@ -576,7 +627,9 @@ export interface SchemaDefinition<
  * });
  * ```
  */
-export function defineSchema<const T extends SchemaDefinition>(schema: T): T {
+export function defineSchema<const T extends SchemaDefinition>(
+	schema: T & { readonly display?: DisplayOf<T["fields"]> },
+): T {
 	return schema;
 }
 

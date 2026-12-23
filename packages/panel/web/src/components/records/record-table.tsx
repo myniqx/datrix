@@ -7,7 +7,7 @@ import { isSortable } from "../../lib/filters";
 import { findField, type RecordId, recordId, type Row } from "../../lib/schema";
 import type { Sort } from "../../lib/view";
 import { FieldCell } from "../fields/field-cell";
-import { linkClass } from "../fields/parts";
+import { linkClass, Thumbnail } from "../fields/parts";
 import { Checkbox } from "../ui/checkbox";
 import { Skeleton } from "../ui/skeleton";
 import {
@@ -105,6 +105,7 @@ export function RecordTable({
 	sort,
 	onSort,
 	selection,
+	previews = false,
 }: {
 	schema: PanelSchema;
 	schemas: readonly PanelSchema[];
@@ -116,6 +117,8 @@ export function RecordTable({
 	onSort?: (field: string) => void;
 	/** Adds a column of checkboxes */
 	selection?: Selection | undefined;
+	/** Shows the image of the records, which has to be loaded with them */
+	previews?: boolean;
 }) {
 	const navigate = useNavigate();
 	const idField = findField(schema, "id");
@@ -231,9 +234,20 @@ export function RecordTable({
 											<Link
 												to="/data/$model/$id"
 												params={{ model: schema.name, id: String(id) }}
-												className={linkClass}
+												className={cn(
+													linkClass,
+													"inline-flex items-center gap-2",
+												)}
 												title={String(id)}
 											>
+												{previews && schema.image && (
+													<Thumbnail
+														schema={schema}
+														row={row}
+														size={28}
+														className="size-7"
+													/>
+												)}
 												{/* The end of a UUID v7 is random, its start is the time */}
 												{isUuid ? `…${String(id).slice(-8)}` : id}
 											</Link>

@@ -284,6 +284,18 @@ await datrix.findMany("post", {
 })
 ```
 
+## Display
+
+`display` says how `datrix panel` shows a record: a field or a template as its name, and optionally an image. It never causes a migration.
+
+```typescript
+defineSchema({
+  name: "payment",
+  fields: { ... },
+  display: { label: "{kind} · {amount}", image: "receipt" },
+})
+```
+
 ## Lifecycle hooks
 
 Hooks run on every non-raw query. They fire after plugin hooks. Every `before` hook must return the (optionally modified) value.

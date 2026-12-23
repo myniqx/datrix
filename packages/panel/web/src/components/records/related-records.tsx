@@ -8,7 +8,7 @@ import { relatedQuery } from "../../lib/records";
 import type { RecordId } from "../../lib/schema";
 import { defaultColumns } from "../../lib/view";
 import { DataError } from "../mismatch";
-import { FileLink, MaskedValue } from "../fields/parts";
+import { MaskedValue, RecordLink } from "../fields/parts";
 import { Card, CardDescription, CardHeader, CardTitle } from "../ui/card";
 import { Skeleton } from "../ui/skeleton";
 import { PageButton } from "./pagination";
@@ -71,7 +71,7 @@ export function RelatedRecords({
 			<div className="flex flex-wrap gap-x-6 gap-y-3 border-t px-5 py-4">
 				{rows ? (
 					rows.map((row) => (
-						<FileLink key={String(row["id"])} schema={target} row={row} />
+						<RecordLink key={String(row["id"])} schema={target} row={row} />
 					))
 				) : (
 					<Skeleton className="h-7 w-48" />
@@ -87,6 +87,7 @@ export function RelatedRecords({
 					columns={columns}
 					rows={rows}
 					loadingRows={3}
+					previews
 				/>
 			</div>
 		);

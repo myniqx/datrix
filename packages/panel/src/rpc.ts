@@ -5,6 +5,7 @@
 
 import type { Datrix } from "@datrix/core";
 import { SchemaAccess } from "./access";
+import { imageOrigins } from "./display";
 import { PanelError } from "./errors";
 import { Doctor } from "./doctor";
 import { Guard } from "./guard";
@@ -43,7 +44,10 @@ export function createRpcHandler(
 		"meta.info": () => getPanelInfo(datrix.getAdapter()),
 		"meta.schemas": () => {
 			const all = datrix.getAllSchemas();
-			return all.map((schema) => describeSchema(schema, all, access, media));
+			const origins = imageOrigins(datrix, media);
+			return all.map((schema) =>
+				describeSchema(schema, all, access, media, origins),
+			);
 		},
 	};
 

@@ -11,7 +11,8 @@ import {
 } from "@tanstack/react-query";
 import type { PanelField, PanelSchema } from "../../../src/shared/protocol";
 import { datrix } from "./client";
-import { isToMany, linkFields, type RecordId, type Row } from "./schema";
+import { linkOptions } from "./display";
+import { isToMany, type RecordId, type Row } from "./schema";
 import { columnOptions, type ListOptions } from "./view";
 
 export const recordsKey = (model: string) => ["records", model] as const;
@@ -85,9 +86,10 @@ export function relatedQuery(
 	columns: readonly PanelField[],
 	page: { readonly limit: number; readonly offset: number },
 ) {
+	const link = linkOptions(target);
 	const select = [
 		...new Set([
-			...linkFields(target),
+			...link.select,
 			...columns.filter((c) => !c.relation).map((column) => column.name),
 		]),
 	];
@@ -108,6 +110,7 @@ export function relatedQuery(
 					select: ["id"],
 					populate: {
 						[field.name]: {
+							...link,
 							select,
 							orderBy: [{ field: "id", direction: "asc" }],
 							limit: page.limit + 1,
