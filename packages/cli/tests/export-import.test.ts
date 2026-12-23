@@ -243,6 +243,9 @@ async function setupTables(datrix: Datrix): Promise<void> {
 // Data generators
 // ============================================================================
 
+/** Strings that look like other JSON values, and values without an object */
+const JSON_VALUES = ["text", "1", "true", "null", "", '{"a":1}', 1, 0, false];
+
 function makeAllFieldsRows(count: number) {
 	const statuses = ["draft", "published", "archived"] as const;
 	return Array.from({ length: count }, (_, i) => ({
@@ -250,7 +253,12 @@ function makeAllFieldsRows(count: number) {
 		description: i % 3 === 0 ? null : `Description for record ${i}`,
 		score: i % 10000,
 		isActive: i % 2 === 0,
-		metadata: i % 4 === 0 ? null : { index: i, nested: { value: `val-${i}` } },
+		metadata:
+			i % 4 === 0
+				? null
+				: i % 4 === 1
+					? JSON_VALUES[i % JSON_VALUES.length]
+					: { index: i, nested: { value: `val-${i}` } },
 		tags: i % 5 === 0 ? [] : [`tag-a-${i}`, `tag-b-${i}`],
 		status: statuses[i % statuses.length],
 	}));

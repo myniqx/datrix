@@ -10,8 +10,9 @@
  *   returned as strings by `pg` to avoid silent precision loss; this adapter
  *   accepts the precision loss (see README "Known Limitations") and coerces
  *   them back to `number`.
- * - json/array fields can arrive as unparsed JSON strings depending on the
- *   driver/aggregation path.
+ *
+ * json/array fields need nothing: drivers return parsed values, and a string
+ * among them is the stored value (see `PgRunner`).
  *
  * `convertRowTypes` walks a schema's fields and coerces string values on a
  * single row (non-recursive — the caller is responsible for recursing into
@@ -31,17 +32,12 @@ import type { FieldDefinition, SchemaDefinition } from "@datrix/core";
 const needsConversionCache = new WeakMap<SchemaDefinition, boolean>();
 
 function fieldNeedsConversion(field: FieldDefinition): boolean {
-	return (
-		field.type === "date" ||
-		field.type === "number" ||
-		field.type === "json" ||
-		field.type === "array"
-	);
+	return field.type === "date" || field.type === "number";
 }
 
 /**
  * Whether `schema` has at least one field that `convertRowTypes` would ever
- * touch (date, number, json, or array). Result is cached per schema object.
+ * touch (date or number). Result is cached per schema object.
  */
 export function schemaNeedsConversion(schema: SchemaDefinition): boolean {
 	const cached = needsConversionCache.get(schema);
@@ -72,8 +68,6 @@ export function schemaNeedsConversion(schema: SchemaDefinition): boolean {
  * - `number` field, string value -> `Number(value)`. Precision loss beyond
  *   2^53 for NUMERIC/BIGINT-backed fields is accepted (documented in README).
  *   An unparseable string (`NaN`) is left as the original string.
- * - `json` / `array` field, string value -> `JSON.parse(value)`. Invalid JSON
- *   is left as the original string.
  * - Any other case (already correct type, null, undefined) passes through
  *   unchanged.
  */
@@ -92,14 +86,6 @@ function convertFieldValue(field: FieldDefinition, value: unknown): unknown {
 		return Number.isNaN(converted) ? value : converted;
 	}
 
-	if (field.type === "json" || field.type === "array") {
-		try {
-			return JSON.parse(value);
-		} catch {
-			return value;
-		}
-	}
-
 	return value;
 }
 
@@ -112,7 +98,7 @@ function convertFieldValue(field: FieldDefinition, value: unknown): unknown {
  * with their own target schema separately).
  *
  * Callers should guard with `schemaNeedsConversion(schema)` first to skip the
- * pass entirely for schemas with no date/number/json/array fields.
+ * pass entirely for schemas with no date/number fields.
  */
 export function convertRowTypes<T extends Record<string, unknown>>(
 	row: T,

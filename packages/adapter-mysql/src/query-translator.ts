@@ -166,14 +166,8 @@ export class MySQLQueryTranslator implements QueryTranslator {
 
 			case "json":
 			case "array": {
-				// Convert to JSON string for MySQL JSON type
-				if (
-					Array.isArray(value) ||
-					(typeof value === "object" && !(value instanceof Date))
-				) {
-					return JSON.stringify(value);
-				}
-				return value;
+				// Any value, also a string: "1" and 1 are different JSON values
+				return JSON.stringify(value);
 			}
 
 			case "enum": {

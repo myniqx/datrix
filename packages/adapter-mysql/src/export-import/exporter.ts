@@ -45,15 +45,12 @@ export class MySQLExporter {
 	): Promise<void> {
 		const escapedTable = escapeIdentifier(tableName);
 
-		// Collect bool and json field names once from schema
+		// Collect bool field names once from schema
 		const boolFields: string[] = [];
-		const jsonFields: string[] = [];
 		if (schema) {
 			for (const [fieldName, field] of Object.entries(schema.fields)) {
 				if (field.type === "boolean") {
 					boolFields.push(fieldName);
-				} else if (field.type === "json" || field.type === "array") {
-					jsonFields.push(fieldName);
 				}
 			}
 		}
@@ -75,7 +72,6 @@ export class MySQLExporter {
 			const converted = this.convertChunk(
 				rows as Record<string, unknown>[],
 				boolFields,
-				jsonFields,
 			);
 
 			await writer.writeChunk(tableName, converted);
@@ -90,9 +86,8 @@ export class MySQLExporter {
 	private convertChunk(
 		rows: Record<string, unknown>[],
 		boolFields: string[],
-		jsonFields: string[],
 	): Record<string, unknown>[] {
-		if (boolFields.length === 0 && jsonFields.length === 0) {
+		if (boolFields.length === 0) {
 			return rows;
 		}
 
@@ -101,16 +96,6 @@ export class MySQLExporter {
 				const value = row[field];
 				if (value === 1 || value === 0) {
 					row[field] = value === 1;
-				}
-			}
-			for (const field of jsonFields) {
-				const value = row[field];
-				if (typeof value === "string") {
-					try {
-						row[field] = JSON.parse(value);
-					} catch {
-						// keep original string if not valid JSON
-					}
 				}
 			}
 		}

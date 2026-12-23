@@ -26,6 +26,7 @@
 - `findRows` moved from `inspector.foreignKeys` to the adapter, next to the new `findDuplicates`.
 - Declares `migrationLevel: 3`; the new `@datrix/core` refuses to migrate with older versions of this package.
 - Added `inspector.getNullableColumns()` for `datrix doctor`.
+- **Fixed:** `json` fields take every JSON value. MySQL refused numbers, booleans and strings, and on MariaDB `"1"` came back as `1` and `true` as `1`.
 
 ## 0.3.2
 

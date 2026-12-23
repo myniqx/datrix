@@ -14,6 +14,7 @@
 import fs from "node:fs/promises";
 import fsSync from "node:fs";
 import path from "node:path";
+import { getJsonFields } from "@datrix/core";
 import archiver from "archiver";
 import type { ExportWriter, ExportMeta } from "@datrix/core";
 import type { SchemaDefinition } from "@datrix/core";
@@ -93,9 +94,16 @@ export class ZipExportWriter implements ExportWriter {
 		}
 		this.metadata.chunks[tableName]!.push(fileName);
 
+		const jsonFields = getJsonFields(schema);
 		const lines = [encodeHeader(fields)];
 		for (const row of rows) {
-			lines.push(encodeRow(fields, row));
+			const encoded = { ...row };
+			// Without quotes of its own, the string "1" would be read as a number
+			for (const name of jsonFields) {
+				const value = row[name];
+				if (typeof value === "string") encoded[name] = JSON.stringify(value);
+			}
+			lines.push(encodeRow(fields, encoded));
 		}
 
 		await fs.writeFile(

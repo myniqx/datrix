@@ -133,3 +133,14 @@ export function isSameReference(
 		a.onUpdate === b.onUpdate
 	);
 }
+
+/** Fields whose values are stored as JSON; no schema, no fields */
+export function getJsonFields(
+	schema: SchemaDefinition | undefined,
+): ReadonlySet<string> {
+	return new Set(
+		Object.entries(schema?.fields ?? {})
+			.filter(([, { type }]) => type === "json" || type === "array")
+			.map(([name]) => name),
+	);
+}

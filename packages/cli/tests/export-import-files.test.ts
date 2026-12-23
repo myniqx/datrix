@@ -36,8 +36,12 @@ import AdmZip from "adm-zip";
 // ============================================================================
 import { ApiPlugin } from "@datrix/api";
 import { Upload, LocalStorageProvider } from "@datrix/api-upload";
-import { JsonAdapter } from "../../adapter-json/src/index";
-import { getRunId, getTestIdType } from "../../api/tests/data/adapter";
+import {
+	getAdapter,
+	getRunId,
+	getTestAdapterType,
+	getTestIdType,
+} from "../../api/tests/data/adapter";
 import type { DatrixConfig } from "@datrix/core";
 import { defineConfig } from "@datrix/core";
 import { IApiPlugin } from "@datrix/core";
@@ -130,13 +134,7 @@ async function createDatrixWithUpload(
 		permission: { create: true, read: true, update: true, delete: true },
 	});
 
-	const adapter = new JsonAdapter({
-		root: dbDir,
-		cache: true,
-		readLock: false,
-		lockTimeout: 5000,
-		staleTimeout: 10000,
-	});
+	const adapter = await getAdapter(getTestAdapterType(), dbDir);
 
 	const getDatrix = defineConfig(() => {
 		const config: DatrixConfig = {

@@ -17,6 +17,7 @@ export interface PgQueryResult<T = Record<string, unknown>> {
 /**
  * Anything that can run a parameterized SQL query.
  * Satisfied by pg's Pool, PoolClient, or any compatible wrapper.
+ * Values of `json` and `jsonb` columns must be parsed, as these drivers do.
  */
 export interface PgRunner {
 	query<T = Record<string, unknown>>(
@@ -32,4 +33,3 @@ export interface PgRunner {
 export interface PgConnection extends PgRunner {
 	release(): void | Promise<void>;
 }
-

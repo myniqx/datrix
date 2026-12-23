@@ -1687,17 +1687,15 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 		const schema = this._schemas!.get(modelName);
 		if (!schema) return rows;
 
-		// Collect fields that need conversion
+		// Collect fields that need conversion. The driver parses JSON columns: a
+		// string among their values is the stored value.
 		const booleanFields: string[] = [];
-		const jsonFields: string[] = [];
 		const dateFields: string[] = [];
 		const numberFields: string[] = [];
 		const relationFields: Array<{ name: string; model: string }> = [];
 		for (const [fieldName, field] of Object.entries(schema.fields)) {
 			if (field.type === "boolean") {
 				booleanFields.push(fieldName);
-			} else if (field.type === "json" || field.type === "array") {
-				jsonFields.push(fieldName);
 			} else if (field.type === "date") {
 				dateFields.push(fieldName);
 			} else if (field.type === "number") {
@@ -1715,16 +1713,6 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 				const value = (row as Record<string, unknown>)[field];
 				if (value === 1 || value === 0) {
 					(row as Record<string, unknown>)[field] = value === 1;
-				}
-			}
-			for (const field of jsonFields) {
-				const value = (row as Record<string, unknown>)[field];
-				if (typeof value === "string") {
-					try {
-						(row as Record<string, unknown>)[field] = JSON.parse(value);
-					} catch {
-						// keep original string if not valid JSON
-					}
 				}
 			}
 			// Dates inside JSON_OBJECT/JSON_ARRAYAGG populate results arrive as
@@ -1825,9 +1813,8 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 			// syntax (MySQL 8.0.13+, MariaDB 10.2+) around a plain JSON string
 			// literal — MariaDB has no `CAST(... AS JSON)`.
 			const isJsonValue =
-				typeof field.default === "object" &&
-				field.default !== null &&
-				!(field.default instanceof Date);
+				(field.type === "json" || field.type === "array") &&
+				field.default !== null;
 			defaultValue = isJsonValue
 				? ` DEFAULT (${escapeValue(JSON.stringify(field.default))})`
 				: ` DEFAULT ${escapeValue(field.default)}`;

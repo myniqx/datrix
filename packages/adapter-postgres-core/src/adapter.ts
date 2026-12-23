@@ -1333,7 +1333,7 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 		const nullable = field.required ? " NOT NULL" : "";
 		const defaultValue =
 			field.default !== undefined && typeof field.default !== "function"
-				? ` DEFAULT ${this.getTranslator().escapeValue(field.default)}`
+				? ` DEFAULT ${this.escapeDefault(field)}`
 				: "";
 
 		// Named UNIQUE constraint (uq_<table>_<column>) so modifyColumn can
@@ -1349,6 +1349,13 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 				: "";
 
 		return `${columnName} ${pgType}${nullable}${defaultValue}${unique}${enumCheck}`;
+	}
+
+	private escapeDefault(field: FieldDefinition): string {
+		const translator = this.getTranslator();
+		return field.type === "json" || field.type === "array"
+			? translator.escapeJson(field.default)
+			: translator.escapeValue(field.default);
 	}
 
 	/**
@@ -1428,12 +1435,12 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 		const newDefault =
 			newDefinition.default !== undefined &&
 			typeof newDefinition.default !== "function"
-				? translator.escapeValue(newDefinition.default)
+				? this.escapeDefault(newDefinition)
 				: undefined;
 		const oldDefault =
 			oldDefinition?.default !== undefined &&
 			typeof oldDefinition.default !== "function"
-				? translator.escapeValue(oldDefinition.default)
+				? this.escapeDefault(oldDefinition)
 				: undefined;
 		if (newDefault !== undefined) {
 			if (typeChanged || oldDefault !== newDefault) {
