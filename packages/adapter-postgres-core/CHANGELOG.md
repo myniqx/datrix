@@ -28,6 +28,7 @@
 - **Fixed:** `datrix import` into an empty database failed with `relation "_datrix" does not exist`.
 - **Fixed:** after an enum field or its table was renamed, a changed list of values kept the old constraint, so that new values were refused.
 - **Fixed:** a shorter `maxLength` cut existing values that are longer. The migration fails now, as on MySQL.
+- **Fixed:** indexes and constraints of tables and fields with long names could not be created, because their generated names were longer than 63 characters.
 
 ## 0.3.2
 

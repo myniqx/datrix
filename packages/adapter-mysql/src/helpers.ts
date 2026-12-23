@@ -4,7 +4,7 @@
  * Standalone utilities that don't depend on Datrix singleton or class state.
  */
 
-import { throwQueryError } from "@datrix/core";
+import { shortenIdentifier, throwQueryError } from "@datrix/core";
 import type {
 	DatrixEntry,
 	ForeignKeyReference,
@@ -129,15 +129,7 @@ export function buildForeignKeyClause(
  * limit, keeping it deterministic via a short hash suffix.
  */
 export function clampGeneratedIdentifier(name: string): string {
-	if (name.length <= MAX_IDENTIFIER_LENGTH) {
-		return name;
-	}
-	let hash = 5381;
-	for (let i = 0; i < name.length; i++) {
-		hash = ((hash << 5) + hash + name.charCodeAt(i)) >>> 0;
-	}
-	const suffix = `_${hash.toString(16)}`;
-	return name.slice(0, MAX_IDENTIFIER_LENGTH - suffix.length) + suffix;
+	return shortenIdentifier(name, MAX_IDENTIFIER_LENGTH);
 }
 
 /**

@@ -52,6 +52,9 @@
 - `diagnose()` finds rows without a value in required fields and relations. They have to be corrected by hand; `emptyField` of the issue names the field.
 - Adapters can offer `inspector.getNullableColumns()`, so that columns with NOT NULL are not searched for empty rows.
 - **Fixed:** `$and`, `$or` and `$not` with something else than condition objects, e.g. `{ $not: null }`, fail with `INVALID_VALUE` instead of a `TypeError`.
+- **Fixed:** `limit` and `offset` that are negative or no whole number are refused on every database. The json adapter and MongoDB took them.
+- **Fixed:** `populate` with 6 levels was refused by the database adapters only, not by json; the limit of 5 now applies everywhere.
+- A missing filter in `findOne`, `updateMany` and `deleteMany` is refused with an error that says so.
 
 ## 0.3.2
 

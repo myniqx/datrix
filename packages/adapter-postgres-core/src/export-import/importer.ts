@@ -7,6 +7,7 @@ import {
 	getFieldReference,
 	getJsonFields,
 	getSchemaIdKind,
+	shortenIdentifier,
 } from "@datrix/core";
 import { buildForeignKeyClause } from "../foreign-key";
 
@@ -155,7 +156,7 @@ export class PostgresImporter {
 			if (!references) continue;
 
 			const constraintName = translator.escapeIdentifier(
-				`fk_${tableName}_${fieldName}`,
+				shortenIdentifier(`fk_${tableName}_${fieldName}`, 63),
 			);
 			await connection.query(
 				`ALTER TABLE ${escapedTable} ADD CONSTRAINT ${constraintName} ${buildForeignKeyClause(translator, fieldName, references)}`,

@@ -28,6 +28,20 @@ export function getIndexName(tableName: string, index: IndexLike): string {
 }
 
 /**
+ * Fit a generated name into the limit of a database. The hash keeps names
+ * apart that differ at the end only, and is the same every time.
+ */
+export function shortenIdentifier(name: string, maxLength: number): string {
+	if (name.length <= maxLength) return name;
+	let hash = 5381;
+	for (let i = 0; i < name.length; i++) {
+		hash = ((hash << 5) + hash + name.charCodeAt(i)) >>> 0;
+	}
+	const suffix = `_${hash.toString(16)}`;
+	return name.slice(0, maxLength - suffix.length) + suffix;
+}
+
+/**
  * Identity of an index for schema comparison (name and field order excluded).
  */
 export function getIndexSignature(index: IndexLike): string {

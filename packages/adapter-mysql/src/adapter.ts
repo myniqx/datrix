@@ -1211,7 +1211,9 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 			[this.config.database, tableName, column],
 		);
 		const declared = new Set(
-			(schema.indexes ?? []).map((index) => getIndexName(tableName, index)),
+			(schema.indexes ?? []).map((index) =>
+				clampGeneratedIdentifier(getIndexName(tableName, index)),
+			),
 		);
 		return (rows as RowDataPacket[])
 			.map((row) => row["name"] as string)
@@ -1245,7 +1247,9 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 		client: MySQLClient,
 	): Promise<void> {
 		const escapedTable = escapeIdentifier(tableName);
-		const escapedIndexName = escapeIdentifier(indexName);
+		const escapedIndexName = escapeIdentifier(
+			clampGeneratedIdentifier(indexName),
+		);
 		try {
 			await client.execute(`DROP INDEX ${escapedIndexName} ON ${escapedTable}`);
 		} catch (error) {
@@ -1334,7 +1338,9 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 		try {
 			const tableName = tableNameParam;
 			const escapedTable = escapeIdentifier(tableName);
-			const indexName = getIndexName(tableName, index);
+			const indexName = clampGeneratedIdentifier(
+				getIndexName(tableName, index),
+			);
 			const escapedIndexName = escapeIdentifier(indexName);
 
 			const mappedFields = index.fields.map((fieldName) => {

@@ -50,6 +50,7 @@ import {
 	getColumnName,
 	getFieldReference,
 	getIndexName,
+	shortenIdentifier,
 	isSameReference,
 	pinIndexNames,
 } from "@datrix/core";
@@ -889,7 +890,7 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 				continue;
 			}
 			const name = this.getTranslator().escapeIdentifier(
-				getIndexName(tableName, index),
+				this.shorten(getIndexName(tableName, index)),
 			);
 			await queryRunner.query(`DROP INDEX IF EXISTS ${name}`);
 			await this.createIndex(tableName, index, schema, queryRunner);
@@ -908,7 +909,7 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 		try {
 			const tableName = tableNameParam;
 			const escapedTable = this.getTranslator().escapeIdentifier(tableName);
-			const indexName = getIndexName(tableName, index);
+			const indexName = this.shorten(getIndexName(tableName, index));
 			const escapedIndexName = this.getTranslator().escapeIdentifier(indexName);
 
 			const mappedFields = index.fields.map((fieldName) => {
@@ -962,7 +963,9 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 		}
 
 		try {
-			const escapedIndexName = this.getTranslator().escapeIdentifier(indexName);
+			const escapedIndexName = this.getTranslator().escapeIdentifier(
+				this.shorten(indexName),
+			);
 			await queryRunner!.query(`DROP INDEX IF EXISTS ${escapedIndexName}`);
 
 			if (tableName !== DATRIX_META_MODEL) {
@@ -1286,12 +1289,16 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 		await new PostgresImporter(this.config.runner, this).import(reader);
 	}
 
+	/** PostgreSQL allows 63 characters, generated names can be longer */
+	private shorten(name: string): string {
+		return shortenIdentifier(name, 63);
+	}
+
 	/**
-	 * Build a stable constraint name, truncated to PostgreSQL's 63-char
-	 * identifier limit so DROP/ADD pairs always resolve the same name.
+	 * Name for a new constraint; existing ones are found by their column
 	 */
 	private constraintName(...parts: string[]): string {
-		return parts.join("_").slice(0, 63);
+		return this.shorten(parts.join("_"));
 	}
 
 	/**
