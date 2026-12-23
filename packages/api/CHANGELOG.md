@@ -7,7 +7,6 @@
 - Query strings accept `$istartsWith`, `$iendsWith` and `$icontains`. `$startsWith` and `$endsWith` are case-sensitive on every database now (**breaking** on PostgreSQL and MongoDB).
 - Calls the new `checkLinks` of `upload` before every write, which checks linked files against `allowedTypes` and `maxSize` of the field.
 - The `password`, `passwordSalt` and `resetToken` fields of the authentication schema are marked `sensitive`, so tools such as `datrix panel` mask them. No migration is needed.
-- **Breaking:** the authentication schema has no CRUD routes any more, as if it were listed in `excludeSchemas`. To change a role, use `datrix.update("authentication", ...)` in your own code.
 - **Behavior change:** emails of accounts are stored in lower case, and register, login and forgot-password accept them in any case. Existing accounts with capitals open with their exact spelling only, until the script in the auth docs lowers them.
 - **Fixed:** of two registrations with the same email at the same moment, one was answered with 400 instead of 409.
 - **Fixed:** `toWebRequest`, `sendWebResponse` and the types `SessionStore`, `SessionData`, `SessionConfig`, `JwtConfig` and `AuthConfig` were documented but not exported.
@@ -16,8 +15,14 @@
 - **Fixed:** `forgot-password` answered with an error when `onForgotPassword` failed. The error is logged now, and the answer is the same as always.
 - **Fixed:** the auth endpoints answered 500 instead of 400 to a body that is not a JSON object.
 - **Fixed:** some invalid filters were answered with 500 instead of 400: two values for the same field, an index such as `[00]`, a logical operator without conditions, and very deep nesting.
-- **Fixed:** relation names in `populate` are validated before the query string is parsed further.
 - `page` and `pageSize` have to be whole numbers. `page=2abc` was read as `2` and is a 400 now.
+
+## 0.3.3
+
+### Patch Changes
+
+- **Security:** the authentication schema has no CRUD routes anymore; `/api/authentications` answers 404. Accounts are managed by the auth endpoints. To change a role, use `datrix.update("authentication", ...)` in your own code.
+- **Security:** relation names in `populate` query parameters are validated before they are used; invalid ones answer 400.
 
 ## 0.3.2
 
