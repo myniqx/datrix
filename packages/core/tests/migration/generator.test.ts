@@ -81,7 +81,7 @@ describe("MigrationGenerator - Happy Path", () => {
 			]);
 		});
 
-		it("keeps the order of drops without a circle", () => {
+		it("drops referencing tables first", () => {
 			const parent = table("a", "a");
 			const child = table("b", "a");
 			expect(
@@ -93,8 +93,8 @@ describe("MigrationGenerator - Happy Path", () => {
 					})),
 				),
 			).toEqual([
-				{ type: "dropTable", tableName: "a" },
 				{ type: "dropTable", tableName: "b" },
+				{ type: "dropTable", tableName: "a" },
 			]);
 		});
 	});

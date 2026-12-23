@@ -16,6 +16,8 @@ import type {
 import { MigrationSystemError } from "../types/core/migration";
 import { DatabaseAdapter, Transaction } from "../types/adapter";
 
+type DropTable = Extract<MigrationOperation, { type: "dropTable" }>;
+
 /**
  * Migration runner implementation
  */
@@ -148,6 +150,9 @@ export class ForgeMigrationRunner implements MigrationRunner {
 	 * DDL operations (create/drop collection) inside a multi-document transaction.
 	 * For SQL adapters this is harmless since DDL is transaction-safe anyway.
 	 *
+	 * A table that cannot be dropped fails the migration, but the committed
+	 * changes stay; the next migration only has the drop left to do.
+	 *
 	 * NOTE: On failure during phase 2, tables created in phase 1 may remain
 	 * as empty leftovers. This is acceptable — no data loss occurs.
 	 */
@@ -201,22 +206,32 @@ export class ForgeMigrationRunner implements MigrationRunner {
 				return { migration, status: "failed", executionTime, error: err };
 			}
 
-			// Phase 3: dropTable operations (after successful commit).
-			// Drop failures after successful commit are warnings, not failures —
-			// data is already safely migrated. Keep going so one failed drop
-			// doesn't leave more leftovers than necessary.
-			const warnings: string[] = [];
+			// Phase 3: dropTable operations (after successful commit). Keep going
+			// so one failed drop doesn't leave more leftovers than necessary.
+			const failedDrops: { table: string; message: string }[] = [];
 			for (const operation of postOps) {
 				try {
 					await this.executeOperationDirect(operation);
 				} catch (error) {
-					warnings.push(
-						`Post-commit dropTable failed: ${(error as Error).message}`,
-					);
+					failedDrops.push({
+						table: operation.tableName,
+						message: error instanceof Error ? error.message : String(error),
+					});
 				}
 			}
 
 			const executionTime = Date.now() - startTime;
+			if (failedDrops.length > 0) {
+				const tables = failedDrops.map(({ table }) => `'${table}'`).join(", ");
+				const reasons = failedDrops.map(({ message }) => message).join("; ");
+				const error = new Error(
+					`All other changes were applied, but ${tables} could not be dropped: ${reasons}`,
+				);
+				await this.recordSafe(migration, executionTime, "failed", error);
+				return { migration, status: "failed", executionTime, error };
+			}
+
+			const warnings: string[] = [];
 			try {
 				await this.history.record(migration, executionTime, "completed");
 			} catch (error) {
@@ -252,11 +267,11 @@ export class ForgeMigrationRunner implements MigrationRunner {
 	private splitOperationsByPhase(operations: readonly MigrationOperation[]): {
 		readonly preOps: readonly MigrationOperation[];
 		readonly txOps: readonly MigrationOperation[];
-		readonly postOps: readonly MigrationOperation[];
+		readonly postOps: readonly DropTable[];
 	} {
 		const preOps: MigrationOperation[] = [];
 		const txOps: MigrationOperation[] = [];
-		const postOps: MigrationOperation[] = [];
+		const postOps: DropTable[] = [];
 
 		for (const op of operations) {
 			if (op.type === "createTable") {

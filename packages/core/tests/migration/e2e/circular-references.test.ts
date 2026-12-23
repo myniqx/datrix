@@ -334,13 +334,7 @@ describe("Circular foreign keys", () => {
 					);
 				}
 				const restore = failAt(instance, step, 1);
-				if (step === "alterTable") {
-					await expect(session.apply()).rejects.toThrow(/connection lost/);
-				} else {
-					// A failed drop is only a warning: nothing depends on the table
-					const [result] = await session.apply();
-					expect(result!.warnings?.join()).toMatch(/connection lost/);
-				}
+				await expect(session.apply()).rejects.toThrow(/connection lost/);
 				restore();
 
 				await migrate([schema("other")]);

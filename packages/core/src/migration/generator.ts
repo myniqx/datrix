@@ -12,7 +12,7 @@ import {
 	MigrationSystemError,
 	SchemaDiff,
 } from "../types/core/migration";
-import { breakCreateCircles, breakDropCircles } from "./circular-references";
+import { breakCreateCircles, orderDrops } from "./circular-references";
 
 /**
  * Migration generator implementation
@@ -76,7 +76,7 @@ export class ForgeMigrationGenerator implements MigrationGenerator {
 				operations.push(op);
 			}
 
-			return breakDropCircles(breakCreateCircles(operations), differences);
+			return orderDrops(breakCreateCircles(operations), differences);
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			throw new MigrationSystemError(

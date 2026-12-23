@@ -1,5 +1,6 @@
 /**
- * Foreign keys that form a circle.
+ * Order in which tables are created and dropped, and foreign keys that form a
+ * circle.
  *
  * No table of a circle can be created with all its foreign keys, nor dropped
  * while the others still point at it. The references that close a circle are
@@ -111,20 +112,20 @@ export function breakCreateCircles(
 }
 
 /**
- * Remove the references that close a circle among dropped tables, then drop
- * referencing tables before the ones they reference.
+ * Drop referencing tables before the ones they reference. References that
+ * close a circle among the dropped tables are removed first.
  */
-export function breakDropCircles(
+export function orderDrops(
 	operations: readonly MigrationOperation[],
 	differences: readonly SchemaDiff[],
 ): readonly MigrationOperation[] {
 	const removed = differences.flatMap((diff) =>
 		diff.type === "tableRemoved" && diff.schema ? [diff.schema] : [],
 	);
+	if (removed.length < 2) return operations;
+
 	const ordered = sortSchemasByDependency(removed);
 	const closing = findForwardReferences(ordered);
-	if (closing.length === 0) return operations;
-
 	const referenceOps = closing.map(({ tableName, column, definition }) =>
 		modifyColumn(tableName, column, withoutReference(definition)),
 	);
