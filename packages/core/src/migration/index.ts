@@ -26,6 +26,15 @@ export type {
 	AmbiguousActionType,
 	MigrationPlan,
 } from "./session";
+export {
+	ambiguousQuestion,
+	answerAmbiguous,
+	answerConflict,
+	conflictQuestion,
+} from "./questions";
+export type { MigrationQuestion, MigrationQuestionOption } from "./questions";
+export { describeOperation, suggestsStructureMismatch } from "./describe";
+export type { OperationDescription } from "./describe";
 
 // Internal - used by Datrix class only
 export {

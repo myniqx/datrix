@@ -1,14 +1,20 @@
 /**
- * Questions a migration may raise (ambiguous changes, data conflicts), in a
- * form that can be answered without a terminal.
+ * Answers to the questions of a migration, given with `--resolve`.
  *
  * Every option carries the exact `--resolve` value that selects it, so the
  * output of `--dry-run --json` and of a refused run can be copied back.
  */
 
+import {
+	ambiguousQuestion as describeAmbiguous,
+	answerAmbiguous,
+	answerConflict,
+	conflictQuestion as describeConflict,
+} from "@datrix/core";
 import type {
 	AmbiguousChange,
 	DataConflict,
+	MigrationQuestion,
 	MigrationSession,
 } from "@datrix/core";
 import { CLIError } from "../types";
@@ -20,73 +26,26 @@ export interface QuestionOption {
 	readonly description: string;
 }
 
-export interface Question {
-	readonly id: string;
-	readonly kind: "ambiguous_change" | "data_conflict";
-	readonly message: string;
-	/** Affected rows, for data conflicts */
-	readonly rows?: {
-		readonly count: number;
-		readonly sampleIds: readonly (string | number)[];
-	};
-	/** Values that are not unique, for fields that have to be */
-	readonly duplicates?: readonly {
-		readonly values: readonly unknown[];
-		readonly count: number;
-		readonly sampleIds: readonly (string | number)[];
-	}[];
+export type Question = Omit<MigrationQuestion, "options"> & {
 	/** Empty when the rows can only be corrected by hand */
 	readonly options: readonly QuestionOption[];
-}
+};
 
-export function ambiguousQuestion(change: AmbiguousChange): Question {
+function withResolve(question: MigrationQuestion): Question {
 	return {
-		id: change.id,
-		kind: "ambiguous_change",
-		message: change.warning ?? "",
-		options: change.possibleActions.map((action) => ({
-			resolve: `${change.id}=${action.type}`,
-			description: action.description,
+		...question,
+		options: question.options.map(({ answer, description }) => ({
+			resolve: `${question.id}=${answer}`,
+			description,
 		})),
 	};
 }
 
-export function conflictQuestion(conflict: DataConflict): Question {
-	if (conflict.kind === "duplicate") {
-		return {
-			id: conflict.id,
-			kind: "data_conflict",
-			message: conflict.message,
-			duplicates: conflict.duplicates.samples.map(({ values, rows }) => ({
-				values,
-				...rows,
-			})),
-			options: [],
-		};
-	}
-	const { id, column, targetTable, emptyRows, orphanedRows } = conflict;
-	const count = emptyRows.count + orphanedRows.count;
-	return {
-		id,
-		kind: "data_conflict",
-		message: conflict.message,
-		rows: {
-			count,
-			sampleIds: [...emptyRows.sampleIds, ...orphanedRows.sampleIds],
-		},
-		options: conflict.possibleActions.map((action) =>
-			action === "set_null"
-				? {
-						resolve: `${id}=set_null`,
-						description: `Set '${column}' to NULL on these ${count} row(s)`,
-					}
-				: {
-						resolve: `${id}=assign:<id>`,
-						description: `Use one existing '${targetTable}' record for these ${count} row(s)`,
-					},
-		),
-	};
-}
+export const ambiguousQuestion = (change: AmbiguousChange): Question =>
+	withResolve(describeAmbiguous(change));
+
+export const conflictQuestion = (conflict: DataConflict): Question =>
+	withResolve(describeConflict(conflict));
 
 /** Plain-text list for error messages */
 export function formatQuestions(questions: readonly Question[]): string {
@@ -139,9 +98,9 @@ export class Answers {
 		for (const change of session.ambiguous) {
 			const answer = this.take(change.id);
 			if (answer === undefined) continue;
-			const action = change.possibleActions.find((a) => a.type === answer);
-			if (!action) throw invalidAnswer(answer, ambiguousQuestion(change));
-			session.resolveAmbiguous(change.id, action.type);
+			if (!answerAmbiguous(session, change, answer)) {
+				throw invalidAnswer(answer, ambiguousQuestion(change));
+			}
 		}
 	}
 
@@ -157,20 +116,9 @@ export class Answers {
 				open.push(conflict);
 				continue;
 			}
-			const recordId = /^assign:(.+)$/.exec(answer)?.[1];
-			const action = recordId === undefined ? answer : "assign";
-			if (
-				(action !== "set_null" && recordId === undefined) ||
-				!conflict.possibleActions.some((a) => a === action)
-			) {
-				throw invalidAnswer(answer, conflictQuestion(conflict));
-			}
+			let valid: boolean;
 			try {
-				if (recordId === undefined) {
-					await session.resolveDataConflict(conflict, "set_null");
-				} else {
-					await session.resolveDataConflict(conflict, "assign", recordId);
-				}
+				valid = await answerConflict(session, conflict, answer);
 			} catch (error) {
 				throw new CLIError(
 					`Invalid answer for '${conflict.id}': ${formatError(error)}. Nothing was changed.`,
@@ -178,6 +126,7 @@ export class Answers {
 					error,
 				);
 			}
+			if (!valid) throw invalidAnswer(answer, conflictQuestion(conflict));
 		}
 		return open;
 	}

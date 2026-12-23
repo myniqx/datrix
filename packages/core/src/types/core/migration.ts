@@ -296,6 +296,25 @@ export interface MigrationExecutionResult {
 	readonly executionTime: number;
 	readonly error?: Error;
 	readonly warnings?: readonly string[];
+	/** What happened to each operation, in the order they run. */
+	readonly operations?: readonly OperationResult[];
+}
+
+/**
+ * - `completed`: applied, also when a later operation failed
+ * - `rolled_back`: applied and undone
+ * - `uncertain`: applied, but undoing it was incomplete. MySQL commits
+ *   structure changes right away, so these usually remain.
+ * - `not_run`: a failure came first
+ */
+export type OperationStatus =
+	"completed" | "failed" | "rolled_back" | "uncertain" | "not_run";
+
+export interface OperationResult {
+	readonly operation: MigrationOperation;
+	readonly status: OperationStatus;
+	/** Only for `failed` */
+	readonly error?: string;
 }
 
 /**
@@ -321,6 +340,19 @@ export class MigrationSystemError extends Error {
 	) {
 		super(message);
 		this.name = "MigrationSystemError";
+	}
+}
+
+/**
+ * A migration that stopped halfway. `result.operations` tells what was applied.
+ */
+export class MigrationFailedError extends MigrationSystemError {
+	constructor(
+		message: string,
+		public readonly result: MigrationExecutionResult,
+	) {
+		super(message, "MIGRATION_ERROR", result.error);
+		this.name = "MigrationFailedError";
 	}
 }
 

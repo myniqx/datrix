@@ -12,11 +12,16 @@ import type {
 	MigrationExecutionResult,
 	MigrationOperation,
 	MigrationFilePlan,
+	OperationResult,
+	OperationStatus,
 } from "../types/core/migration";
 import { MigrationSystemError } from "../types/core/migration";
 import { DatabaseAdapter, Transaction } from "../types/adapter";
 
 type DropTable = Extract<MigrationOperation, { type: "dropTable" }>;
+
+const toError = (error: unknown): Error =>
+	error instanceof Error ? error : new Error(String(error));
 
 /**
  * Migration runner implementation
@@ -163,47 +168,69 @@ export class ForgeMigrationRunner implements MigrationRunner {
 		const { preOps, txOps, postOps } = this.splitOperationsByPhase(
 			migration.operations,
 		);
+		const outcomes = new Map<
+			MigrationOperation,
+			{ readonly status: OperationStatus; readonly error?: string }
+		>();
+		const operationResults = (): readonly OperationResult[] =>
+			[...preOps, ...txOps, ...postOps].map((operation) => ({
+				operation,
+				...(outcomes.get(operation) ?? { status: "not_run" }),
+			}));
+		const setApplied = (status: OperationStatus): void => {
+			for (const operation of txOps) {
+				if (outcomes.get(operation)?.status === "completed") {
+					outcomes.set(operation, { status });
+				}
+			}
+		};
+		const fail = async (error: Error): Promise<MigrationExecutionResult> => {
+			const executionTime = Date.now() - startTime;
+			await this.recordSafe(migration, executionTime, "failed", error);
+			return {
+				migration,
+				status: "failed",
+				executionTime,
+				error,
+				operations: operationResults(),
+			};
+		};
 
 		try {
 			// Phase 1: createTable operations (outside transaction)
 			for (const operation of preOps) {
 				try {
 					await this.executeOperationDirect(operation);
+					outcomes.set(operation, { status: "completed" });
 				} catch (error) {
-					const executionTime = Date.now() - startTime;
-					const err = error instanceof Error ? error : new Error(String(error));
-					await this.recordSafe(migration, executionTime, "failed", err);
-					return { migration, status: "failed", executionTime, error: err };
+					const err = toError(error);
+					outcomes.set(operation, { status: "failed", error: err.message });
+					return await fail(err);
 				}
 			}
 
 			// Phase 2: DML and non-DDL operations (inside transaction)
 			const tx = await this.adapter.beginTransaction();
-			try {
-				for (const operation of txOps) {
-					try {
-						await this.executeOperation(tx, operation);
-					} catch (error) {
-						const err = await this.rollbackSafe(tx, error);
-						const executionTime = Date.now() - startTime;
-						await this.recordSafe(migration, executionTime, "failed", err);
-						return { migration, status: "failed", executionTime, error: err };
-					}
-				}
-
+			for (const operation of txOps) {
 				try {
-					await tx.commit();
+					await this.executeOperation(tx, operation);
+					outcomes.set(operation, { status: "completed" });
 				} catch (error) {
-					const executionTime = Date.now() - startTime;
-					const err = error instanceof Error ? error : new Error(String(error));
-					await this.recordSafe(migration, executionTime, "failed", err);
-					return { migration, status: "failed", executionTime, error: err };
+					outcomes.set(operation, {
+						status: "failed",
+						error: toError(error).message,
+					});
+					const { error: err, undone } = await this.rollbackSafe(tx, error);
+					setApplied(undone ? "rolled_back" : "uncertain");
+					return await fail(err);
 				}
+			}
+
+			try {
+				await tx.commit();
 			} catch (error) {
-				const err = await this.rollbackSafe(tx, error);
-				const executionTime = Date.now() - startTime;
-				await this.recordSafe(migration, executionTime, "failed", err);
-				return { migration, status: "failed", executionTime, error: err };
+				setApplied("uncertain");
+				return await fail(toError(error));
 			}
 
 			// Phase 3: dropTable operations (after successful commit). Keep going
@@ -212,25 +239,25 @@ export class ForgeMigrationRunner implements MigrationRunner {
 			for (const operation of postOps) {
 				try {
 					await this.executeOperationDirect(operation);
+					outcomes.set(operation, { status: "completed" });
 				} catch (error) {
-					failedDrops.push({
-						table: operation.tableName,
-						message: error instanceof Error ? error.message : String(error),
-					});
+					const { message } = toError(error);
+					outcomes.set(operation, { status: "failed", error: message });
+					failedDrops.push({ table: operation.tableName, message });
 				}
 			}
 
-			const executionTime = Date.now() - startTime;
 			if (failedDrops.length > 0) {
 				const tables = failedDrops.map(({ table }) => `'${table}'`).join(", ");
 				const reasons = failedDrops.map(({ message }) => message).join("; ");
-				const error = new Error(
-					`All other changes were applied, but ${tables} could not be dropped: ${reasons}`,
+				return await fail(
+					new Error(
+						`All other changes were applied, but ${tables} could not be dropped: ${reasons}`,
+					),
 				);
-				await this.recordSafe(migration, executionTime, "failed", error);
-				return { migration, status: "failed", executionTime, error };
 			}
 
+			const executionTime = Date.now() - startTime;
 			const warnings: string[] = [];
 			try {
 				await this.history.record(migration, executionTime, "completed");
@@ -245,6 +272,7 @@ export class ForgeMigrationRunner implements MigrationRunner {
 				status: "completed",
 				executionTime,
 				...(warnings.length > 0 && { warnings }),
+				operations: operationResults(),
 			};
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
@@ -328,17 +356,22 @@ export class ForgeMigrationRunner implements MigrationRunner {
 	 * Roll back without letting a rollback problem hide the original error
 	 * (e.g. MySQL reports that its implicitly committed DDL cannot be undone).
 	 */
-	private async rollbackSafe(tx: Transaction, cause: unknown): Promise<Error> {
-		const original = cause instanceof Error ? cause : new Error(String(cause));
+	private async rollbackSafe(
+		tx: Transaction,
+		cause: unknown,
+	): Promise<{ readonly error: Error; readonly undone: boolean }> {
+		const original = toError(cause);
 		try {
 			await tx.rollback();
-			return original;
+			return { error: original, undone: true };
 		} catch (rollbackError) {
-			const detail =
-				rollbackError instanceof Error
-					? rollbackError.message
-					: String(rollbackError);
-			return new Error(`${original.message} (${detail})`, { cause: original });
+			const detail = toError(rollbackError).message;
+			return {
+				error: new Error(`${original.message} (${detail})`, {
+					cause: original,
+				}),
+				undone: false,
+			};
 		}
 	}
 

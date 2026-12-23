@@ -26,6 +26,7 @@ import {
 	Migration,
 	MigrationOperation,
 	DataTransferOperation,
+	MigrationFailedError,
 	MigrationSystemError,
 	SchemaDiff,
 	FieldAddedDiff,
@@ -1622,9 +1623,11 @@ export class MigrationSession {
 			);
 		}
 
-		const operations = applyConflictResolutions(
-			this.generator.generateOperations(this.differences),
-			this.conflictResolutions,
+		const operations = this.injectDataTransferOperations(
+			applyConflictResolutions(
+				this.generator.generateOperations(this.differences),
+				this.conflictResolutions,
+			),
 		);
 
 		return {
@@ -1668,24 +1671,15 @@ export class MigrationSession {
 			);
 		}
 
-		// Generate migration
-		const baseMigration = this.generator.generate(this.differences, {
-			name: `migration_${Date.now()}`,
-			version: Date.now().toString(),
-			description: "Auto-generated migration",
-		});
-
-		// Inject data transfer operations for resolved migrate_to_junction / migrate_first
-		const enrichedOperations = this.injectDataTransferOperations(
-			applyConflictResolutions(
-				baseMigration.operations,
-				this.conflictResolutions,
-			),
-		);
-
+		const timestamp = Date.now();
 		const migration: Migration = {
-			...baseMigration,
-			operations: enrichedOperations,
+			metadata: {
+				name: `migration_${timestamp}`,
+				version: timestamp.toString(),
+				description: "Auto-generated migration",
+				timestamp,
+			},
+			operations: this.getPlan().operations,
 		};
 
 		// Create runner and execute
@@ -1702,10 +1696,9 @@ export class MigrationSession {
 				failed.error instanceof Error
 					? failed.error.message
 					: String(failed.error ?? "Unknown migration error");
-			throw new MigrationSystemError(
+			throw new MigrationFailedError(
 				`Migration failed: ${errorMessage}`,
-				"MIGRATION_ERROR",
-				failed.error,
+				failed,
 			);
 		}
 

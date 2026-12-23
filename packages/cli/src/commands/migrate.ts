@@ -15,8 +15,8 @@ import type {
 	ForeignKeyConflict,
 	MigrationSession,
 	MigrationPlan,
-	MigrationOperation,
 } from "@datrix/core";
+import { describeOperation, suggestsStructureMismatch } from "@datrix/core";
 import type { MigrateCommandOptions } from "../types";
 import { CLIError } from "../types";
 import {
@@ -401,9 +401,7 @@ async function askRecordId(
  * have the structure recorded there.
  */
 function mismatchHint(error: unknown): string {
-	return /already exists|does not exist|duplicate (key|column) name|unknown column|can't drop/i.test(
-		formatError(error),
-	)
+	return suggestsStructureMismatch(formatError(error))
 		? ". The database may not match datrix's records — run 'datrix doctor' to check"
 		: "";
 }
@@ -543,53 +541,6 @@ async function printJsonPreview(
 			resolve(),
 		);
 	});
-}
-
-/** One flat entry per database change; `_datrix` bookkeeping is left out */
-function describeOperation(
-	operation: MigrationOperation,
-): Record<string, unknown>[] {
-	const { type } = operation;
-	switch (operation.type) {
-		case "createTable":
-			return [
-				{ type, table: operation.schema.tableName ?? operation.schema.name },
-			];
-		case "dropTable":
-			return [{ type, table: operation.tableName }];
-		case "renameTable":
-			return [{ type, from: operation.from, to: operation.to }];
-		case "createIndex":
-			return [
-				{
-					type,
-					table: operation.tableName,
-					fields: operation.index.fields,
-				},
-			];
-		case "dropIndex":
-			return [{ type, table: operation.tableName, index: operation.indexName }];
-		case "alterTable":
-			return operation.operations.flatMap((op): Record<string, unknown>[] => {
-				const table = operation.tableName;
-				switch (op.type) {
-					case "addColumn":
-					case "dropColumn":
-					case "modifyColumn":
-						return [{ type: op.type, table, column: op.column }];
-					case "renameColumn":
-						return [{ type: op.type, table, from: op.from, to: op.to }];
-					case "fillForeignKey":
-						return [
-							{ type: op.type, table, column: op.column, value: op.value },
-						];
-					default:
-						return [];
-				}
-			});
-		default:
-			return [{ type }];
-	}
 }
 
 /**
