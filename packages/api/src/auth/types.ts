@@ -95,15 +95,6 @@ export interface JwtConfig {
 }
 
 /**
- * JWT token parts
- */
-export interface JwtToken {
-	readonly header: JwtHeader;
-	readonly payload: JwtPayload;
-	readonly signature: string;
-}
-
-/**
  * JWT header
  */
 export interface JwtHeader {
@@ -221,22 +212,6 @@ export interface AuthConfig<
 }
 
 /**
- * Login credentials
- */
-export interface LoginCredentials {
-	readonly email: string;
-	readonly password: string;
-}
-
-/**
- * Password hash result
- */
-export interface PasswordHash {
-	readonly hash: string;
-	readonly salt: string;
-}
-
-/**
  * Type guard for JWT payload
  */
 export function isJwtPayload(value: unknown): value is JwtPayload {
@@ -257,81 +232,3 @@ export function isJwtPayload(value: unknown): value is JwtPayload {
 		typeof obj["exp"] === "number"
 	);
 }
-
-/**
- * Type guard for session data
- */
-export function isSessionData(value: unknown): value is SessionData {
-	if (typeof value !== "object" || value === null) {
-		return false;
-	}
-
-	const obj = value as Record<string, unknown>;
-
-	return (
-		"id" in obj &&
-		"userId" in obj &&
-		"role" in obj &&
-		"createdAt" in obj &&
-		"expiresAt" in obj &&
-		"lastAccessedAt" in obj &&
-		typeof obj["id"] === "string" &&
-		isIdValue(obj["userId"]) &&
-		typeof obj["role"] === "string" &&
-		obj["createdAt"] instanceof Date &&
-		obj["expiresAt"] instanceof Date &&
-		obj["lastAccessedAt"] instanceof Date
-	);
-}
-
-/**
- * Minimum JWT secret length (256 bits = 32 characters for HS256)
- */
-const MIN_JWT_SECRET_LENGTH = 32;
-
-/**
- * Type guard for auth config
- */
-export function isAuthConfig(value: unknown): value is AuthConfig<string> {
-	if (typeof value !== "object" || value === null) {
-		return false;
-	}
-
-	const opts = value as Record<string, unknown>;
-
-	// roles and defaultRole are required
-	if (!("roles" in opts) || !Array.isArray(opts["roles"])) {
-		return false;
-	}
-
-	if (!("defaultRole" in opts) || typeof opts["defaultRole"] !== "string") {
-		return false;
-	}
-
-	// At least one auth strategy must be configured
-	if (!("jwt" in opts) && !("session" in opts)) {
-		return false;
-	}
-
-	// Validate JWT config if present
-	if ("jwt" in opts && opts["jwt"] !== undefined) {
-		if (typeof opts["jwt"] !== "object" || opts["jwt"] === null) {
-			return false;
-		}
-		const jwt = opts["jwt"] as Record<string, unknown>;
-		if (
-			!("secret" in jwt) ||
-			typeof jwt["secret"] !== "string" ||
-			jwt["secret"].length < MIN_JWT_SECRET_LENGTH
-		) {
-			return false;
-		}
-	}
-
-	return true;
-}
-
-/**
- * @deprecated Use isAuthConfig instead
- */
-export const isAuthPluginOptions = isAuthConfig;

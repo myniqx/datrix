@@ -123,12 +123,3 @@ export class PasswordManager {
 		}
 	}
 }
-
-/**
- * Create password manager
- */
-export function createPasswordManager(
-	config?: PasswordConfig,
-): PasswordManager {
-	return new PasswordManager(config);
-}

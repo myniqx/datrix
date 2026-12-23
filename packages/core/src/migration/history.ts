@@ -270,13 +270,3 @@ export class ForgeMigrationHistory implements MigrationHistory {
 		return currentChecksum === record.checksum;
 	}
 }
-
-/**
- * Create migration history manager
- */
-export function createMigrationHistory(
-	datrix: IDatrix,
-	tableName?: string,
-): MigrationHistory {
-	return new ForgeMigrationHistory(datrix, tableName);
-}

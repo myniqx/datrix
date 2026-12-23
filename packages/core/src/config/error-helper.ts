@@ -11,24 +11,6 @@ import {
 } from "../types/errors";
 
 /**
- * Throw config not found error
- *
- * @param configPath - Path to config file
- *
- * @example
- * ```ts
- * throwConfigNotFound('./datrix.config.ts');
- * ```
- */
-export function throwConfigNotFound(configPath: string): never {
-	throw new DatrixConfigError(`Config file not found: ${configPath}`, {
-		code: "CONFIG_NOT_FOUND",
-		context: { configPath },
-		suggestion: `Create a config file at ${configPath} or specify a different path`,
-	});
-}
-
-/**
  * Throw config invalid type error
  *
  * @param field - Config field name
@@ -58,55 +40,6 @@ export function throwConfigInvalidType(
 			received,
 		},
 	);
-}
-
-/**
- * Throw config required field error
- *
- * @param field - Config field name
- *
- * @example
- * ```ts
- * throwConfigRequired('adapter');
- * ```
- */
-export function throwConfigRequired(field: string): never {
-	throw new DatrixConfigError(`Config must have "${field}" property`, {
-		code: "CONFIG_REQUIRED_FIELD",
-		field,
-		suggestion: `Add the "${field}" property to your config`,
-		expected: `Config.${field}`,
-	});
-}
-
-/**
- * Throw config invalid value error
- *
- * @param field - Config field name
- * @param message - Error message
- * @param received - Received value
- * @param validOptions - Valid options (optional)
- *
- * @example
- * ```ts
- * throwConfigInvalidValue('plugins[0]', 'must be a DatrixPlugin instance', obj);
- * ```
- */
-export function throwConfigInvalidValue(
-	field: string,
-	message: string,
-	received: unknown,
-	validOptions?: readonly string[],
-): never {
-	throw new DatrixConfigError(`Config.${field} ${message}`, {
-		code: "CONFIG_INVALID_VALUE",
-		field,
-		context: validOptions ? { validOptions } : undefined,
-		suggestion: validOptions
-			? `Use one of: ${validOptions.join(", ")}`
-			: `Fix the value for Config.${field}`,
-		received,
-	});
 }
 
 /**

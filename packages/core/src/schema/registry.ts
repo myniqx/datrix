@@ -1017,32 +1017,3 @@ export class SchemaRegistry implements ISchemaRegistry {
 		this.registerMany(schemas);
 	}
 }
-
-/**
- * Global schema registry instance
- */
-let globalRegistry: SchemaRegistry | undefined;
-
-/**
- * Get global registry instance
- */
-export function getGlobalRegistry(): SchemaRegistry {
-	if (!globalRegistry) {
-		globalRegistry = new SchemaRegistry();
-	}
-	return globalRegistry;
-}
-
-/**
- * Set global registry instance
- */
-export function setGlobalRegistry(registry: SchemaRegistry): void {
-	globalRegistry = registry;
-}
-
-/**
- * Reset global registry
- */
-export function resetGlobalRegistry(): void {
-	globalRegistry = undefined;
-}

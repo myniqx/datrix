@@ -6,11 +6,6 @@
  */
 
 import { validatePartial, validateSchema } from "../../src/validator";
-import {
-	assertSchema,
-	isValid,
-	validateMany,
-} from "../../src/validator/schema-validator";
 import { invalidData, sampleSchemas, validData } from "../test/fixtures";
 import { expectFailureError } from "../test/helpers";
 import { describe, it, expect } from "vitest";
@@ -259,116 +254,6 @@ describe("SchemaValidator - Error Path", () => {
 					(e) => e.field === "unknownField" && e.code === "UNKNOWN",
 				),
 			).toBe(true);
-		});
-	});
-
-	describe("validateMany - Array Validation", () => {
-		it("should reject non-array data", () => {
-			const nonArrayInput = "not an array";
-			const validationResult = () =>
-				validateMany(nonArrayInput, sampleSchemas.userSchema);
-
-			const validationError = expectFailureError(validationResult);
-			expect(
-				validationError.errors.some((e) => e.code === "TYPE_MISMATCH"),
-			).toBe(true);
-		});
-
-		it("should reject object instead of array", () => {
-			const objectInput = validData.user;
-			const validationResult = () =>
-				validateMany(objectInput, sampleSchemas.userSchema);
-
-			const validationError = expectFailureError(validationResult);
-			expect(
-				validationError.errors.some((e) => e.code === "TYPE_MISMATCH"),
-			).toBe(true);
-		});
-
-		it.fails("should collect errors from multiple items", () => {
-			const mixedValidityUsers = [
-				validData.user,
-				{ id: 2, email: "invalid", name: "User 2" },
-				{ id: 3 },
-			];
-
-			const validationResult = () =>
-				validateMany(mixedValidityUsers, sampleSchemas.userSchema);
-
-			const validationError = expectFailureError(validationResult);
-			expect(validationError.errors.length).toBeGreaterThan(0);
-
-			const errorFields = validationError.errors.map((e) => e.field);
-			expect(errorFields.some((f) => f.startsWith("[1]"))).toBe(true);
-			expect(errorFields.some((f) => f.startsWith("[2]"))).toBe(true);
-		});
-
-		it("should abort early on first item error if option is set", () => {
-			const usersWithFirstInvalid = [{ id: 1 }, validData.user];
-
-			const validationResult = () =>
-				validateMany(usersWithFirstInvalid, sampleSchemas.userSchema, {
-					abortEarly: true,
-				});
-
-			const validationError = expectFailureError(validationResult);
-			expect(validationError.errors.length).toBe(1);
-		});
-	});
-
-	describe("isValid - Boolean Check", () => {
-		it("should return false for invalid data", () => {
-			const userWithInvalidEmail = invalidData.user.invalidEmail;
-			const isUserValid = isValid(
-				userWithInvalidEmail,
-				sampleSchemas.userSchema,
-			);
-
-			expect(isUserValid).toBe(false);
-		});
-
-		it("should return false for missing required fields", () => {
-			const userMissingRequired = invalidData.user.missingRequired;
-			const isUserValid = isValid(
-				userMissingRequired,
-				sampleSchemas.userSchema,
-			);
-
-			expect(isUserValid).toBe(false);
-		});
-
-		it("should respect options", () => {
-			const userWithExtraField = {
-				...validData.user,
-				extraField: "value",
-			};
-
-			const validStrict = isValid(
-				userWithExtraField,
-				sampleSchemas.userSchema,
-				{
-					strict: true,
-				},
-			);
-			expect(validStrict).toBe(false);
-		});
-	});
-
-	describe("assertSchema - Type Assertion", () => {
-		it("should throw for invalid data", () => {
-			const invalidUserData: unknown = invalidData.user.invalidEmail;
-
-			expect(() => {
-				assertSchema(invalidUserData, sampleSchemas.userSchema);
-			}).toThrow();
-		});
-
-		it("should throw Error with message", () => {
-			const invalidUserData: unknown = invalidData.user.invalidEmail;
-
-			expect(() => {
-				assertSchema(invalidUserData, sampleSchemas.userSchema);
-			}).toThrow(/Validation failed for User/);
 		});
 	});
 

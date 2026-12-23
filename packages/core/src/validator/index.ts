@@ -8,29 +8,12 @@
 export { validateField } from "./field-validator";
 
 // Export schema validator
-export {
-	validateSchema,
-	validatePartial,
-	isValid,
-	assertSchema,
-} from "./schema-validator";
+export { validateSchema, validatePartial } from "./schema-validator";
 
 // Export validation errors
 export {
 	createValidationError,
-	validationError,
 	throwValidationMultiple,
 	throwValidationSingle,
 	throwValidationRequired,
-	throwValidationTypeMismatch,
-	throwValidationPattern,
-	throwValidationMinLength,
-	throwValidationMaxLength,
-	throwValidationMinValue,
-	throwValidationMaxValue,
-	throwValidationEnum,
-	throwValidationMinItems,
-	throwValidationMaxItems,
-	throwValidationDate,
-	throwValidationCustom,
 } from "./errors";

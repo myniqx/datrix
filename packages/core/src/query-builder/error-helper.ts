@@ -160,50 +160,6 @@ export function throwMaxDepthExceeded(
 }
 
 /**
- * Throw empty clause error
- *
- * @param component - Query builder component
- *
- * @example
- * ```ts
- * throwEmptyClause('select');
- * ```
- */
-export function throwEmptyClause(component: QueryBuilderComponent): never {
-	throw new DatrixQueryBuilderError(`Empty ${component} clause`, {
-		code: "EMPTY_CLAUSE",
-		component,
-		suggestion: `Provide at least one item in ${component} clause`,
-	});
-}
-
-/**
- * Throw duplicate field error
- *
- * @param component - Query builder component
- * @param field - Duplicate field name
- *
- * @example
- * ```ts
- * throwDuplicateField('select', 'email');
- * ```
- */
-export function throwDuplicateField(
-	component: QueryBuilderComponent,
-	field: string,
-): never {
-	throw new DatrixQueryBuilderError(
-		`Duplicate field '${field}' in ${component} clause`,
-		{
-			code: "DUPLICATE_FIELD",
-			component,
-			field,
-			suggestion: `Remove duplicate '${field}' field`,
-		},
-	);
-}
-
-/**
  * Throw missing table error
  *
  * @example

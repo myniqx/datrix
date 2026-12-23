@@ -454,14 +454,3 @@ export class ForgeMigrationRunner implements MigrationRunner {
 		}
 	}
 }
-
-/**
- * Create migration runner
- */
-export function createMigrationRunner(
-	adapter: DatabaseAdapter,
-	history: MigrationHistory,
-	migrations: readonly Migration[],
-): MigrationRunner {
-	return new ForgeMigrationRunner(adapter, history, migrations);
-}

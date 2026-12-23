@@ -302,10 +302,3 @@ export class JwtStrategy {
 		return value * multipliers[unit];
 	}
 }
-
-/**
- * Create a JWT strategy instance
- */
-export function createJwtStrategy(config: JwtConfig): JwtStrategy {
-	return new JwtStrategy(config);
-}
