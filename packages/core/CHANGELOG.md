@@ -5,6 +5,8 @@
 ### Patch Changes
 
 - **Breaking:** unlinking a `hasOne` / `hasMany` record whose foreign key is required fails with `VALIDATION_FAILED` on every database, and `disconnect: true` on `hasMany` / `manyToMany` is refused instead of ignored.
+- **Breaking:** nested `update` and `delete` only reach records that are linked to the written record, before or by the same write. Any other id fails with `RECORD_NOT_FOUND` instead of changing records of other parents.
+- **Breaking:** `connect`, `set` and the short forms with a missing id on `hasOne` / `hasMany` fail with `ADAPTER_FOREIGN_KEY_CONSTRAINT`, as on the other relations. Nothing was linked before, and `set` removed the old links.
 - **Fixed:** relation writes: `{ delete: true }` and `{ id }` were refused, the same id twice in a `manyToMany` list failed, `set` lost `connect`, `create` with `disconnect: [id]` on `belongsTo` lost the new record, and an empty `connect` cleared the link.
 - **Fixed:** required relations can be created together with the record, from both sides. A required parent can be replaced and deleted in one update without losing the record.
 - **Fixed:** `updateMany` that matches nothing no longer writes related records, and `upsert` writes relations to an existing record when they are the only fields to update.

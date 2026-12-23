@@ -12,6 +12,7 @@ import {
 	DatrixError,
 } from "../types/errors";
 import type { IdValue } from "../types/core/entry";
+import type { SchemaDefinition } from "../types/core/schema";
 
 /**
  * Options for throwing CRUD errors
@@ -192,42 +193,56 @@ export function throwRecordNotFound(
 }
 
 /**
- * Helper for relation target not found errors
- *
- * Thrown when connect/set references IDs that don't exist in the target table.
- *
- * @param parentModel - Parent model name (e.g., "Post")
- * @param relationField - Relation field name (e.g., "tags")
- * @param targetModel - Target model name (e.g., "Tag")
- * @param missingIds - Array of IDs that were not found
- *
- * @example
- * ```ts
- * throwRelationTargetNotFound('Post', 'tags', 'Tag', [999, 1000]);
- * // Error: Cannot connect Post.tags: Tag records with ids [999, 1000] not found
- * ```
+ * Thrown when connect/set names records that do not exist, for the kinds where
+ * no database notices: the foreign key would be in the missing record. The
+ * code is the one the databases use for the other kinds.
  */
 export function throwRelationTargetNotFound(
-	parentModel: string,
+	parent: SchemaDefinition,
 	relationField: string,
 	targetModel: string,
 	missingIds: readonly IdValue[],
 ): never {
-	const idsStr =
-		missingIds.length === 1
-			? `id ${missingIds[0]}`
-			: `ids [${missingIds.join(", ")}]`;
-
 	throwCrudError({
 		operation: "update",
-		model: parentModel,
-		code: "RECORD_NOT_FOUND",
-		message: `Cannot connect ${parentModel}.${relationField}: ${targetModel} records with ${idsStr} not found`,
+		model: parent.name,
+		code: "ADAPTER_FOREIGN_KEY_CONSTRAINT",
+		message: `Cannot link ${parent.name}.${relationField}: ${targetModel} with ${formatIds(missingIds)} does not exist`,
 		context: {
-			relationField,
+			table: parent.tableName,
+			field: relationField,
 			targetModel,
 			missingIds: [...missingIds],
 		},
-		suggestion: `Verify that all ${targetModel} IDs exist before connecting them to ${parentModel}.${relationField}`,
+		suggestion: `Ensure the ${targetModel} exists before linking it`,
 	});
+}
+
+/**
+ * Thrown when nested update/delete names a record that is not linked to the
+ * parent. Does not tell whether such a record exists: it may belong to someone
+ * else.
+ */
+export function throwRelatedRecordNotLinked(
+	operation: "update" | "delete",
+	relation: {
+		readonly parentModel: string;
+		readonly fieldName: string;
+		readonly schema: SchemaDefinition;
+	},
+	ids: readonly IdValue[],
+): never {
+	const { parentModel, fieldName, schema } = relation;
+	throwCrudError({
+		operation,
+		model: parentModel,
+		code: "RECORD_NOT_FOUND",
+		message: `Cannot ${operation} in ${parentModel}.${fieldName}: no linked ${schema.name} for ${ids.length > 1 ? "at least one of " : ""}${formatIds(ids)}`,
+		context: { field: fieldName, targetModel: schema.name, ids: [...ids] },
+		suggestion: `A nested ${operation} only reaches records that are linked to this ${parentModel}. Link the record in the same write, or ${operation} it directly`,
+	});
+}
+
+function formatIds(ids: readonly IdValue[]): string {
+	return ids.length === 1 ? `id ${ids[0]}` : `ids [${ids.join(", ")}]`;
 }

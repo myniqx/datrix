@@ -7,6 +7,8 @@
  * 3. Process only ID-based operations (connect/disconnect/set)
  * Related records are deleted first, except on belongsTo, see writeRelations
  *
+ * update/delete only reach records of the parents, see RelationReach
+ *
  * This prevents duplicate creation when updateMany targets multiple records.
  * create/update run ONCE, then each parent only does ID-based linking.
  */
@@ -20,6 +22,10 @@ import {
 import { validateData } from "./validation";
 import { assignIds } from "../schema/id";
 import { throwValidationRequired } from "../validator/errors";
+import {
+	throwRelatedRecordNotLinked,
+	throwRelationTargetNotFound,
+} from "./error-helper";
 import { DatrixEntry, DatrixRecord, IdValue } from "../types/core/entry";
 import { SchemaDefinition } from "../types";
 import { QueryRunner } from "../types/adapter";
@@ -38,6 +44,7 @@ interface ResolvedRelationOps {
 	set: IdValue[] | undefined;
 	deleteIds: IdValue[];
 	deleteLinked: boolean;
+	reach: RelationReach;
 }
 
 /**
@@ -75,25 +82,218 @@ export async function writeRelations<T extends DatrixEntry>(
 			schemaRegistry,
 		);
 	}
-	for (const [fieldName, { deleteIds }] of Object.entries(resolved)) {
+	for (const [fieldName, { deleteIds, reach }] of Object.entries(resolved)) {
 		const field = schema.fields[fieldName] as RelationField;
 		if (field.kind === "belongsTo") {
-			await deleteRecords(deleteIds, schemaRegistry.get(field.model)!, runner);
+			await deleteRelated(deleteIds, reach, runner);
 		}
 	}
 }
 
-async function deleteRecords(
+/**
+ * The related records nested `update` and `delete` may touch: those linked to
+ * one of the parents before this write, and those this write links.
+ *
+ * hasOne / hasMany need no extra query, the foreign key is part of the
+ * condition. For the other kinds the current links are read once, and only if
+ * the write does not name all records as new links itself.
+ */
+class RelationReach {
+	private linked: readonly IdValue[] = [];
+
+	private constructor(
+		readonly parentModel: string,
+		readonly fieldName: string,
+		readonly schema: SchemaDefinition,
+		private readonly ops: Pick<
+			ResolvedRelationOps,
+			"connect" | "disconnect" | "set"
+		>,
+		private readonly kind: RelationField["kind"],
+		private readonly parentLink: WhereClause<DatrixRecord> | undefined,
+	) {}
+
+	static async create(
+		fieldName: string,
+		relData: NormalizedRelationOperations<DatrixEntry>,
+		ops: Pick<ResolvedRelationOps, "connect" | "disconnect" | "set">,
+		parentIds: readonly IdValue[],
+		schema: SchemaDefinition,
+		runner: QueryRunner,
+		schemaRegistry: ISchemaRegistry,
+	): Promise<RelationReach> {
+		const field = schema.fields[fieldName] as RelationField;
+		const parents = { $in: [...parentIds] };
+		const isForeign = field.kind === "hasOne" || field.kind === "hasMany";
+		const reach = new RelationReach(
+			schema.name,
+			fieldName,
+			schemaRegistry.get(field.model)!,
+			ops,
+			field.kind,
+			isForeign ? { [field.foreignKey!]: parents } : undefined,
+		);
+		if (isForeign) return reach;
+
+		// `undefined`: any record, the filter names no ids
+		const wanted = [
+			...(relData.delete ?? []),
+			...(relData.update ?? []).flatMap(({ where }) => idsOf(where)),
+		];
+		const added = reach.added;
+		if (wanted.every((id) => id !== undefined && added.includes(id))) {
+			return reach;
+		}
+
+		let table = schema.tableName!;
+		let source = "id";
+		let target = field.foreignKey!;
+		if (field.kind === "manyToMany") {
+			table = field.through!;
+			({ sourceFK: source, targetFK: target } = resolveJunctionForeignKeys(
+				table,
+				schema.name,
+				field.model,
+				schemaRegistry,
+			));
+		}
+		const links = await runner.executeQuery<DatrixRecord>({
+			type: "select",
+			table,
+			select: [target],
+			where: {
+				[source]: parents,
+				...(!wanted.includes(undefined) && {
+					[target]: { $in: wanted as IdValue[] },
+				}),
+			},
+		});
+		reach.linked = links.rows
+			.map((row) => row[target] as IdValue | null)
+			.filter((id) => id !== null);
+		return reach;
+	}
+
+	/** Records this write links, including created ones as soon as they exist */
+	private get added(): readonly IdValue[] {
+		const { connect, disconnect, set } = this.ops;
+		if (set) return set;
+		return this.kind === "belongsTo"
+			? connect
+			: connect.filter((id) => !disconnect.includes(id));
+	}
+
+	/** Adds the limit to a condition */
+	limit(where: WhereClause<DatrixRecord>): WhereClause<DatrixRecord> {
+		const named = {
+			id: { $in: [...new Set([...this.linked, ...this.added])] },
+		};
+		const { parentLink } = this;
+		if (!parentLink) return { $and: [where, named] };
+		return {
+			$and: [
+				where,
+				this.added.length > 0 ? { $or: [parentLink, named] } : parentLink,
+			],
+		};
+	}
+}
+
+/** The ids a condition is about, `[undefined]` if it filters by something else */
+function idsOf(
+	where: WhereClause<DatrixEntry>,
+): readonly (IdValue | undefined)[] {
+	const id = (where as Record<string, unknown>)["id"];
+	const { $eq, $in } = (
+		typeof id === "object" && id !== null ? id : { $eq: id }
+	) as { $eq?: IdValue | null; $in?: readonly (IdValue | null)[] };
+	const ids = ($eq != null ? [$eq] : ($in ?? [])).filter((one) => one !== null);
+	return ids.length > 0 ? [...new Set(ids)] : [undefined];
+}
+
+/** Deletes records, refused unless all of them are in reach */
+async function deleteRelated(
 	ids: readonly IdValue[],
-	schema: SchemaDefinition,
+	reach: RelationReach,
 	runner: QueryRunner,
 ): Promise<void> {
 	if (ids.length === 0) return;
-	await runner.executeQuery<DatrixEntry>({
+	const { schema } = reach;
+	const table = schema.tableName!;
+	const where = reach.limit({ id: { $in: [...ids] } });
+
+	// One can take another one along, and MySQL does not count that one then
+	const cascades = Object.values(schema.fields).some(
+		(field) =>
+			"references" in field &&
+			field.references?.table === table &&
+			field.references?.onDelete === "cascade",
+	);
+	if (cascades && ids.length > 1) {
+		const found = await runner.executeQuery<DatrixRecord>({
+			type: "select",
+			table,
+			select: ["id"],
+			where,
+		});
+		if (found.rows.length < ids.length) {
+			throwRelatedRecordNotLinked("delete", reach, ids);
+		}
+		await runner.executeQuery<DatrixRecord>({ type: "delete", table, where });
+		return;
+	}
+
+	const { rows, metadata } = await runner.executeQuery<DatrixRecord>({
 		type: "delete",
-		table: schema.tableName!,
-		where: { id: { $in: [...ids] } },
+		table,
+		where,
 	});
+	// MySQL returns no rows, MongoDB does not count what a cascade deleted
+	if (Math.max(rows.length, metadata.affectedRows ?? 0) < ids.length) {
+		throwRelatedRecordNotLinked("delete", reach, ids);
+	}
+}
+
+/**
+ * Updates the records in reach that match. Refused if the condition names an id
+ * that is not in reach; any other condition may match nothing.
+ *
+ * @param deletedIds - Records the same write has deleted already
+ * @returns Ids of the updated records
+ */
+async function updateRelated(
+	where: WhereClause<DatrixEntry>,
+	data: Partial<DatrixEntry>,
+	reach: RelationReach,
+	deletedIds: readonly IdValue[],
+	runner: QueryRunner,
+): Promise<IdValue[]> {
+	const table = reach.schema.tableName!;
+	const { rows } = await runner.executeQuery<DatrixRecord>({
+		type: "update",
+		table,
+		data: data as Partial<DatrixRecord>,
+		where: reach.limit(where as WhereClause<DatrixRecord>),
+	});
+	const updated = rows.map((row) => row.id as IdValue);
+
+	const left = idsOf(where).filter(
+		(id) =>
+			id !== undefined && !updated.includes(id) && !deletedIds.includes(id),
+	) as IdValue[];
+	if (left.length === 0) return updated;
+
+	// The rest of the condition can have left them out
+	if (Object.keys(where).length > 1) {
+		const linked = await runner.executeQuery<DatrixRecord>({
+			type: "select",
+			table,
+			select: ["id"],
+			where: reach.limit({ id: { $in: left } }),
+		});
+		if (linked.rows.length === left.length) return updated;
+	}
+	throwRelatedRecordNotLinked("update", reach, left);
 }
 
 /**
@@ -123,7 +323,12 @@ export async function createParents<T extends DatrixEntry>(
 		const field = schema.fields[fieldName] as RelationField;
 		if (
 			field.kind !== "belongsTo" ||
-			(!relData.create && !relData.deleteLinked) ||
+			!(
+				relData.create ||
+				relData.connect ||
+				relData.set ||
+				relData.deleteLinked
+			) ||
 			(keepLinks && !field.required)
 		) {
 			left[fieldName] = relData;
@@ -345,17 +550,30 @@ async function resolveRelationCUD<T extends DatrixEntry>(
 		const relSchema = schemaRegistry.get(relatedModel)!;
 
 		// Start with existing ID-based ops (copy from readonly)
-		const ops: ResolvedRelationOps = {
+		const links = {
 			connect: relData.connect ? [...relData.connect] : [],
 			disconnect: relData.disconnect ? [...relData.disconnect] : [],
 			set: relData.set ? [...relData.set] : undefined,
+		};
+		const reach = await RelationReach.create(
+			fieldName,
+			relData,
+			links,
+			parentIds,
+			schema,
+			runner,
+			schemaRegistry,
+		);
+		const ops: ResolvedRelationOps = {
+			...links,
 			deleteIds: relData.delete ? [...relData.delete] : [],
 			deleteLinked: relData.deleteLinked ?? false,
+			reach,
 		};
 
 		// belongsTo deletes after linking, see writeRelations
 		if (field.kind !== "belongsTo") {
-			await deleteRecords(ops.deleteIds, relSchema, runner);
+			await deleteRelated(ops.deleteIds, reach, runner);
 		}
 
 		// --- Execute CREATE (once) and merge IDs ---
@@ -408,12 +626,13 @@ async function resolveRelationCUD<T extends DatrixEntry>(
 						isRawMode,
 					},
 				);
-				const updateResult = await runner.executeQuery<DatrixEntry>({
-					type: "update",
-					table: relSchema.tableName!,
-					data: validatedData,
-					where: where as WhereClause<DatrixEntry>,
-				});
+				const updatedIds = await updateRelated(
+					where,
+					validatedData,
+					reach,
+					field.kind === "belongsTo" ? [] : ops.deleteIds,
+					runner,
+				);
 
 				// Resolve nested relations ONCE, then link per updated row.
 				// Same contract as bulk insert: one shared nested-relation set is
@@ -421,7 +640,7 @@ async function resolveRelationCUD<T extends DatrixEntry>(
 				if (nestedRelations) {
 					await writeRelations(
 						nestedRelations,
-						updateResult.rows.map((row) => row.id),
+						updatedIds,
 						relSchema,
 						runner,
 						schemaRegistry,
@@ -507,8 +726,9 @@ async function processRelation({
 	if (relation.kind === "hasOne" || relation.kind === "hasMany") {
 		const reverseForeignKey = relation.foreignKey ?? `${parentModel}Id`;
 		const relationSchema = schemaRegistry.get(relation.model)!;
-		const newIds =
+		const linkedIds =
 			ops.set ?? ops.connect.filter((id) => !ops.disconnect.includes(id));
+		const newIds = linkedIds.filter((id) => !ops.deleteIds.includes(id));
 		const linkedOthers = {
 			[reverseForeignKey]: parentId,
 			...(newIds.length > 0 && { id: { $nin: newIds } }),
@@ -525,7 +745,7 @@ async function processRelation({
 		// 1. Unlink the current ones, unless they stay (their FK may be required)
 		if (
 			ops.set !== undefined ||
-			(relation.kind === "hasOne" && newIds.length > 0)
+			(relation.kind === "hasOne" && linkedIds.length > 0)
 		) {
 			await unlink(relationSchema, reverseForeignKey, linkedOthers, runner);
 		} else if (ops.disconnect.length > 0) {
@@ -540,12 +760,22 @@ async function processRelation({
 
 		// 2. Link the new ones
 		if (newIds.length > 0) {
-			await runner.executeQuery<DatrixRecord>({
+			const { rows } = await runner.executeQuery<DatrixRecord>({
 				table: relationSchema.tableName!,
 				type: "update",
 				data: { [reverseForeignKey]: parentId },
 				where: { id: { $in: newIds } },
 			});
+			// Every adapter returns the rows that matched, changed or not
+			if (rows.length < newIds.length) {
+				const found = new Set(rows.map((row) => row.id as IdValue));
+				throwRelationTargetNotFound(
+					schema,
+					fieldName,
+					relation.model,
+					newIds.filter((id) => !found.has(id)),
+				);
+			}
 		}
 	}
 
@@ -560,21 +790,24 @@ async function processRelation({
 			schemaRegistry,
 		);
 
+		const isLeft = (id: IdValue) => !ops.deleteIds.includes(id);
+		const connect = ops.connect.filter(isLeft);
+
 		// Connect → INSERT INTO junction table (skip existing)
-		if (ops.connect.length > 0) {
+		if (connect.length > 0) {
 			const existing = await runner.executeQuery({
 				table: junctionTable,
 				type: "select",
 				select: [targetFK],
 				where: {
 					[sourceFK]: parentId,
-					[targetFK]: { $in: ops.connect },
+					[targetFK]: { $in: connect },
 				},
 			});
 			const existingIds = new Set(
 				existing.rows.map((r) => r[targetFK as keyof DatrixEntry] as IdValue),
 			);
-			const newIds = ops.connect.filter((id) => !existingIds.has(id));
+			const newIds = connect.filter((id) => !existingIds.has(id));
 
 			if (newIds.length > 0) {
 				const rows = newIds.map((targetId) => ({
@@ -613,8 +846,9 @@ async function processRelation({
 			});
 
 			// 2. Insert new relations (bulk)
-			if (ops.set.length > 0) {
-				const rows = ops.set.map((targetId) => ({
+			const set = ops.set.filter(isLeft);
+			if (set.length > 0) {
+				const rows = set.map((targetId) => ({
 					[sourceFK]: parentId,
 					[targetFK]: targetId,
 				}));

@@ -122,6 +122,18 @@ const schemas = [
 				model: "leaf",
 				onDelete: "cascade",
 			},
+			on: {
+				type: "relation",
+				kind: "belongsTo",
+				model: "leaf",
+				foreignKey: "onId",
+			},
+			parts: {
+				type: "relation",
+				kind: "hasMany",
+				model: "leaf",
+				foreignKey: "onId",
+			},
 		},
 	}),
 	...(["bolt", "seal"] as const).map((name) =>
@@ -161,8 +173,13 @@ const NEWER = { name: "m" };
 const INVALID = "INVALID_VALUE";
 const NOT_VALID = "VALIDATION_FAILED";
 const FOREIGN_KEY = "ADAPTER_FOREIGN_KEY_CONSTRAINT";
+/** The same for a record of another owner and one that does not exist */
+const NOT_LINKED = "RECORD_NOT_FOUND";
 const missing = () => getMissingId();
-const change = (id: unknown) => ({ where: { id }, data: { text: "changed" } });
+const changeWhere = (where: unknown) => ({ where, data: { text: "changed" } });
+const change = (id: unknown) => changeWhere({ id });
+/** Matches every record */
+const ANY = { name: { $ne: "x" } };
 
 /** Links before the write */
 const BASE: Record<Kind, string> = {
@@ -202,13 +219,70 @@ const SINGLE: readonly Case[] = [
 		"update { id: missing }",
 		"one",
 		() => ({ update: change(missing()) }),
+		NOT_LINKED,
+	],
+	["update not linked", "one", (r) => ({ update: change(r[0]) }), NOT_LINKED],
+	["update, no link", "none", (r) => ({ update: change(r[0]) }), NOT_LINKED],
+	[
+		"update of another owner",
+		"one",
+		(r) => ({ update: change(r[2]) }),
+		NOT_LINKED,
+	],
+	[
+		"update by filter",
+		"one",
+		() => ({ update: changeWhere(ANY) }),
 		"-|1|2",
+		"01*23",
+	],
+	[
+		"update by filter, no link",
+		"none",
+		() => ({ update: changeWhere(ANY) }),
+		"-|1|2",
+	],
+	[
+		"update by id and filter without match",
+		"one",
+		(r) => ({ update: changeWhere({ id: r[1], name: "x" }) }),
+		"-|1|2",
+	],
+	[
+		"update of another owner by id and filter",
+		"one",
+		(r) => ({ update: changeWhere({ id: r[2], name: "x" }) }),
+		NOT_LINKED,
 	],
 	["update without where", "one", () => ({ update: { data: NEW } }), INVALID],
 	["delete", "one", (r) => ({ delete: r[1] }), "-|-|2", "023"],
 	["delete true", "one", () => ({ delete: true }), "-|-|2", "023"],
 	["delete true, no link", "none", () => ({ delete: true }), "-|1|2"],
-	["delete missing", "one", () => ({ delete: missing() }), "-|1|2"],
+	["delete missing", "one", () => ({ delete: missing() }), NOT_LINKED],
+	["delete not linked", "one", (r) => ({ delete: r[0] }), NOT_LINKED],
+	["delete, no link", "none", (r) => ({ delete: r[0] }), NOT_LINKED],
+	["delete of another owner", "one", (r) => ({ delete: r[2] }), NOT_LINKED],
+	[
+		"connect, delete the same",
+		"none",
+		(r) => ({ connect: r[0], delete: r[0] }),
+		"-|1|2",
+		"123",
+	],
+	[
+		"connect in place of another, delete the same",
+		"one",
+		(r) => ({ connect: r[0], delete: r[0] }),
+		"-|-|2",
+		"123",
+	],
+	[
+		"update, delete the same",
+		"one",
+		(r) => ({ update: change(r[1]), delete: r[1] }),
+		"-|-|2",
+		"023",
+	],
 	[
 		"connect and create",
 		"one",
@@ -261,6 +335,54 @@ const SINGLE: readonly Case[] = [
 		(r) => ({ connect: r[0], update: change(r[0]) }),
 		"-|0|2",
 		"0*123",
+	],
+	[
+		"connect, update, no link",
+		"none",
+		(r) => ({ connect: r[0], update: change(r[0]) }),
+		"0|1|2",
+		"0*123",
+	],
+	[
+		"connect, update the old one",
+		"one",
+		(r) => ({ connect: r[0], update: change(r[1]) }),
+		"-|0|2",
+		"01*23",
+	],
+	[
+		"set, update the old one",
+		"one",
+		(r) => ({ set: r[0], update: change(r[1]) }),
+		"-|0|2",
+		"01*23",
+	],
+	[
+		"disconnect, update",
+		"one",
+		(r) => ({ disconnect: true, update: change(r[1]) }),
+		"-|-|2",
+		"01*23",
+	],
+	[
+		"disconnect, delete",
+		"one",
+		(r) => ({ disconnect: true, delete: r[1] }),
+		"-|-|2",
+		"023",
+	],
+	[
+		"connect, update not linked",
+		"one",
+		(r) => ({ connect: r[0], update: change(r[3]) }),
+		NOT_LINKED,
+	],
+	[
+		"create, update by filter",
+		"none",
+		() => ({ create: NEW, update: changeWhere({ name: "n" }) }),
+		"n|1|2",
+		"0123n*",
 	],
 	[
 		"connect, disconnect [id], update",
@@ -340,9 +462,9 @@ const several = (L: string): readonly Case[] => [
 	[
 		"update two",
 		"many",
-		(r) => ({ update: [change(r[2]), change(r[1])] }),
+		(r) => ({ update: [...L].map((name) => change(r[name])) }),
 		`-|1|${L}`,
-		"01*2*3",
+		[...RECORDS].map((name) => name + (L.includes(name) ? "*" : "")).join(""),
 	],
 	[
 		"delete",
@@ -353,13 +475,146 @@ const several = (L: string): readonly Case[] => [
 	],
 	[
 		"delete one id",
-		"one",
+		"many",
 		(r) => ({ delete: r[2] }),
 		`-|1|${L.replace("2", "")}`,
 		"013",
 	],
 	["delete []", "many", () => ({ delete: [] }), `-|1|${L}`],
-	["delete missing", "many", () => ({ delete: [missing()] }), `-|1|${L}`],
+	[
+		"delete the same twice",
+		"many",
+		(r) => ({ delete: [r[2], r[2]] }),
+		`-|1|${L.replace("2", "")}`,
+		"013",
+	],
+	["delete missing", "many", () => ({ delete: [missing()] }), NOT_LINKED],
+	[
+		"delete, one missing",
+		"many",
+		(r) => ({ delete: [r[2], missing()] }),
+		NOT_LINKED,
+	],
+	[
+		"delete, one not linked",
+		"many",
+		(r) => ({ delete: [r[2], r[0]] }),
+		NOT_LINKED,
+	],
+	["delete of another owner", "one", (r) => ({ delete: r[2] }), NOT_LINKED],
+	["delete, no link", "none", (r) => ({ delete: r[1] }), NOT_LINKED],
+	[
+		"update { id: missing }",
+		"many",
+		() => ({ update: change(missing()) }),
+		NOT_LINKED,
+	],
+	[
+		"update of another owner",
+		"one",
+		(r) => ({ update: change(r[2]) }),
+		NOT_LINKED,
+	],
+	["update, no link", "none", (r) => ({ update: change(r[1]) }), NOT_LINKED],
+	[
+		"update two, one not linked",
+		"many",
+		(r) => ({ update: [change(r[2]), change(r[0])] }),
+		NOT_LINKED,
+	],
+	[
+		"update the same twice",
+		"many",
+		(r) => ({ update: [change(r[2]), change(r[2])] }),
+		`-|1|${L}`,
+		"012*3",
+	],
+	[
+		"update by list, one not linked",
+		"many",
+		(r) => ({ update: change({ $in: [r[2], r[0]] }) }),
+		NOT_LINKED,
+	],
+	[
+		"update by filter",
+		"one",
+		() => ({ update: changeWhere(ANY) }),
+		`-|1|${L}`,
+		"01*23",
+	],
+	[
+		"update by filter, no link",
+		"none",
+		() => ({ update: changeWhere(ANY) }),
+		`-|1|${L}`,
+	],
+	[
+		"update by list and filter",
+		"many",
+		(r) => ({
+			update: changeWhere({
+				id: { $in: [...L].map((name) => r[name]) },
+				name: "2",
+			}),
+		}),
+		`-|1|${L}`,
+		"012*3",
+	],
+	[
+		"connect, update, no link",
+		"none",
+		(r) => ({ connect: r[0], update: change(r[0]) }),
+		`0|1|${L}`,
+		"0*123",
+	],
+	[
+		"set, update one that is left out",
+		"one",
+		(r) => ({ set: [r[0]], update: change(r[1]) }),
+		`-|0|${L}`,
+		"01*23",
+	],
+	[
+		"disconnect, update",
+		"one",
+		(r) => ({ disconnect: r[1], update: change(r[1]) }),
+		`-|-|${L}`,
+		"01*23",
+	],
+	[
+		"connect, delete the same",
+		"none",
+		(r) => ({ connect: r[0], delete: r[0] }),
+		`-|1|${L}`,
+		"123",
+	],
+	[
+		"set, delete the same",
+		"one",
+		(r) => ({ set: [r[0], r[3]], delete: r[0] }),
+		`-|3|${L.replace("3", "")}`,
+		"123",
+	],
+	[
+		"connect missing, delete the same",
+		"one",
+		() => ({ connect: missing(), delete: missing() }),
+		NOT_LINKED,
+	],
+	[
+		"update, delete the same",
+		"one",
+		(r) => ({ update: change(r[1]), delete: r[1] }),
+		`-|-|${L.replace("1", "")}`,
+		"023",
+	],
+	[
+		"create, update by filter",
+		"none",
+		() => ({ create: NEW, update: changeWhere({ name: "n" }) }),
+		`n|1|${L}`,
+		"0123n*",
+	],
 	["delete true", "many", () => ({ delete: true }), INVALID],
 	[
 		"connect, disconnect",
@@ -419,39 +674,44 @@ const CASES: Record<Kind, readonly Case[]> = {
 		["id of another owner", "one", (r) => r[2], "-|2|2"],
 		["connect of another owner", "none", (r) => ({ connect: r[2] }), "2|1|2"],
 		["disconnect [other id]", "one", (r) => ({ disconnect: [r[3]] }), "-|-|2"],
+		["missing id", "one", missing, FOREIGN_KEY],
+		["connect missing", "one", () => ({ connect: missing() }), FOREIGN_KEY],
+		["set missing", "one", () => ({ set: missing() }), FOREIGN_KEY],
 		[
-			"delete of another owner",
+			"connect missing, delete the same",
 			"one",
-			(r) => ({ delete: r[2] }),
-			"-|1|-",
-			"013",
+			() => ({ connect: missing(), delete: missing() }),
+			FOREIGN_KEY,
+		],
+	],
+	hasOne: [
+		...SINGLE,
+		[
+			"connect missing, delete the same",
+			"one",
+			() => ({ connect: missing(), delete: missing() }),
+			NOT_LINKED,
 		],
 		["missing id", "one", missing, FOREIGN_KEY],
 		["connect missing", "one", () => ({ connect: missing() }), FOREIGN_KEY],
 		["set missing", "one", () => ({ set: missing() }), FOREIGN_KEY],
-	],
-	hasOne: [
-		...SINGLE,
-		// Not refused like on belongsTo: the foreign key is in the missing record
-		["missing id", "one", missing, "-|-|2"],
-		["connect missing", "one", () => ({ connect: missing() }), "-|-|2"],
+		["missing id, no link", "none", missing, FOREIGN_KEY],
 		["id of another owner", "one", (r) => r[2], "-|2|-"],
 		["connect of another owner", "none", (r) => ({ connect: r[2] }), "2|1|-"],
 		["set of another owner", "many", (r) => ({ set: r[1] }), "-|-|1"],
 		["disconnect [other id]", "one", (r) => ({ disconnect: [r[2]] }), "-|1|2"],
-		[
-			"delete of another owner",
-			"one",
-			(r) => ({ delete: r[2] }),
-			"-|1|-",
-			"013",
-		],
 	],
 	hasMany: [
 		...several("23"),
-		// Not refused like on manyToMany: the foreign key is in the missing record
-		["missing id", "one", () => [missing()], "-|-|23"],
-		["connect missing", "one", () => ({ connect: [missing()] }), "-|1|23"],
+		["missing id", "one", () => [missing()], FOREIGN_KEY],
+		["missing id, no link", "none", () => [missing()], FOREIGN_KEY],
+		[
+			"connect missing",
+			"one",
+			(r) => ({ connect: [r[0], missing()] }),
+			FOREIGN_KEY,
+		],
+		["set missing", "one", (r) => ({ set: [r[0], missing()] }), FOREIGN_KEY],
 		["ids of another owner", "none", (r) => [r[1], r[2]], "12|-|3"],
 		["connect of others", "one", (r) => ({ connect: [r[2], r[0]] }), "-|012|3"],
 		["set of others", "many", (r) => ({ set: [r[1], r[3]] }), "-|-|13"],
@@ -1015,6 +1275,18 @@ describe("Relation writes", () => {
 				(r) => ({ bolts: { delete: [r[2]] } }),
 				{ "item.bolts": "-|1|3", bolt: "13" },
 			],
+			[
+				"hasMany, delete of another owner",
+				"one",
+				(r) => ({ bolts: { delete: [r[2]] } }),
+				NOT_LINKED,
+			],
+			[
+				"hasMany, connect missing",
+				"one",
+				() => ({ bolts: { connect: [getMissingId()] } }),
+				FOREIGN_KEY,
+			],
 			["hasOne, null", "one", () => ({ seal: null }), NOT_VALID],
 			["hasOne, null without link", "none", () => ({ seal: null }), {}],
 			[
@@ -1097,6 +1369,10 @@ describe("Relation writes", () => {
 			["null", () => null],
 			["disconnect", () => ({ disconnect: true })],
 			["set none", () => ({ set: [] })],
+			[
+				"disconnect with update",
+				() => ({ disconnect: true, update: change(ids["item"]!["one"]) }),
+			],
 		] as const)("belongsTo, %s is refused", async (_title, value) => {
 			await expectChange(
 				() => update("1", { item: value() }, "bolt"),
@@ -1111,6 +1387,33 @@ describe("Relation writes", () => {
 				NOT_VALID,
 			);
 		});
+
+		it.each(["create", "upsert"] as const)(
+			"belongsTo, linked and changed: %s",
+			async (method) => {
+				const data = () =>
+					({
+						name: "n",
+						serial: "s",
+						item: {
+							connect: ids["item"]!["none"],
+							update: {
+								where: { id: ids["item"]!["none"] },
+								data: { team: ids["team"]![0] },
+							},
+						},
+					}) as never;
+				await expectChange(
+					() =>
+						method === "create"
+							? datrix.create("bolt", data())
+							: datrix.upsert("bolt", data(), {
+									conflictOn: ["serial"],
+								} as never),
+					{ "item.bolts": "n|1|23", "item.team": "0|1|2", bolt: "123n" },
+				);
+			},
+		);
 
 		it("belongsTo, created with the record", async () => {
 			await expectChange(
@@ -1271,6 +1574,44 @@ describe("Relation writes", () => {
 				{ "item.notes": "-|-|23" },
 			],
 			[
+				"belongsTo, update",
+				() => ({ team: { update: change(ids["team"]![1]) } }),
+				{ team: "01*23" },
+			],
+			[
+				"belongsTo, update of another owner",
+				() => ({ team: { update: change(ids["team"]![2]) } }),
+				NOT_LINKED,
+			],
+			[
+				"hasMany, update and delete",
+				() => ({
+					notes: { update: changeWhere(ANY), delete: [ids["note"]![1]] },
+					badge: { update: change(ids["badge"]![1]) },
+				}),
+				{ "item.notes": "-|-|23", note: "023", badge: "01*23" },
+			],
+			[
+				"hasMany, delete of another owner",
+				() => ({ notes: { delete: [ids["note"]![1], ids["note"]![2]] } }),
+				NOT_LINKED,
+			],
+			[
+				"hasMany, connect missing",
+				() => ({ notes: { connect: [ids["note"]![0], getMissingId()] } }),
+				FOREIGN_KEY,
+			],
+			[
+				"manyToMany, update",
+				() => ({ tags: { update: changeWhere(ANY) } }),
+				{ tag: "01*23" },
+			],
+			[
+				"manyToMany, delete of another owner",
+				() => ({ tags: { delete: [ids["tag"]![2]] } }),
+				NOT_LINKED,
+			],
+			[
 				"manyToMany",
 				() => ({ tags: [ids["tag"]![3]] }),
 				{ "item.tags": "3|3|12" },
@@ -1316,6 +1657,27 @@ describe("Relation writes", () => {
 				{},
 			);
 		});
+
+		it.each([
+			["of one of them", "1", { ...added(""), note: "01*23" }],
+			["of another owner", "2", NOT_LINKED],
+		] as const)(
+			"upsertMany, update of a record %s",
+			async (_title, name, changed) => {
+				await expectChange(
+					() =>
+						datrix.upsertMany(
+							"item",
+							["new", "one"].map((owner) => ({
+								name: owner,
+								notes: { update: change(ids["note"]![name]) },
+							})) as never[],
+							{ conflictOn: ["name"] } as never,
+						),
+					changed,
+				);
+			},
+		);
 
 		it("upsertMany links new and existing records", async () => {
 			await expectChange(
@@ -1435,6 +1797,122 @@ describe("Relation writes", () => {
 					"item.tags": "-|-|12",
 				},
 			);
+		});
+
+		/** Updates the owner of bolt 1 through the bolt */
+		const throughBolt = (data: () => unknown) => () =>
+			update(
+				"1",
+				{
+					text: "changed",
+					item: {
+						update: { where: { id: ids["item"]!["one"] }, data: data() },
+					},
+				},
+				"bolt",
+			);
+
+		it("reaches only records of the related record", async () => {
+			await expectChange(
+				throughBolt(() => ({
+					notes: { update: change(ids["note"]![1]) },
+					tags: { update: changeWhere(ANY), delete: [ids["tag"]![1]] },
+					team: { update: change(ids["team"]![1]) },
+				})),
+				{
+					"item.tags": "-|-|2",
+					bolt: "1*23",
+					note: "01*23",
+					tag: "023",
+					team: "01*23",
+				},
+			);
+		});
+
+		it.each([
+			["hasMany", "notes", "note"],
+			["hasOne", "badge", "badge"],
+			["manyToMany", "tags", "tag"],
+			["belongsTo", "team", "team"],
+		])("refuses records of others: %s", async (_kind, field, target) => {
+			for (const id of [ids[target]![2], getMissingId()]) {
+				for (const data of [{ update: change(id) }, { delete: [id] }]) {
+					await expectChange(
+						throughBolt(() => ({ text: "changed", [field]: data })),
+						NOT_LINKED,
+					);
+				}
+			}
+		});
+
+		it("undoes other operations of the same write", async () => {
+			await expectChange(
+				() =>
+					update("one", {
+						notes: { connect: ids["note"]![0] },
+						team: { create: NEW },
+						bolts: { create: NEW, delete: ids["bolt"]![2] },
+					}),
+				NOT_LINKED,
+			);
+		});
+
+		it("has the same error for a foreign and a missing record", async () => {
+			const errorOf = async (id: unknown, data: unknown) => {
+				try {
+					await update("one", { notes: data });
+				} catch (error) {
+					const { message, code, context, suggestion } = error as Row;
+					return JSON.stringify({
+						message,
+						code,
+						context,
+						suggestion,
+					}).replaceAll(String(id), "ID");
+				}
+				return "no error";
+			};
+			const missingId = getMissingId();
+			for (const build of [
+				(id: unknown) => ({ delete: [id] }),
+				(id: unknown) => ({ update: change(id) }),
+			]) {
+				const foreign = ids["note"]![2];
+				const error = await errorOf(foreign, build(foreign));
+				expect(error).toContain(NOT_LINKED);
+				expect(await errorOf(missingId, build(missingId))).toBe(error);
+			}
+		});
+
+		it("undoes the fields of the record as well", async () => {
+			dirty = true;
+			for (const data of [
+				{ notes: { delete: [ids["note"]![2]] } },
+				{ notes: { connect: [getMissingId()] } },
+				{ team: { update: change(ids["team"]![2]) } },
+			]) {
+				await codeOf(() => update("one", { text: "changed", ...data }));
+			}
+			const items = await stored("item");
+			expect(items.map((row) => row["text"] ?? null)).toEqual([
+				null,
+				null,
+				null,
+			]);
+			expect(await readState()).toEqual(START);
+		});
+
+		it("deletes records of which one takes the other along", async () => {
+			dirty = true;
+			const top = await create("leaf", { name: "top" });
+			const a = await create("leaf", { name: "a", up: top, on: top });
+			const b = await create("leaf", { name: "b", up: a, on: top });
+			await create("leaf", { name: "c", up: top, on: top });
+			await datrix.update("leaf", top, { parts: { delete: [a, b] } } as never);
+			expect((await stored("leaf")).map((row) => row["name"]).sort()).toEqual([
+				"c",
+				"top",
+			]);
 		});
 
 		it("undoes everything if a later step fails", async () => {
