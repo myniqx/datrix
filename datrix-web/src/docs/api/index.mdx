@@ -165,14 +165,14 @@ import datrix from "./datrix.config"
 import { handleRequest, toWebRequest, sendWebResponse } from "@datrix/api"
 
 const app = express()
-app.use(express.raw({ type: "*/*" }))  // preserve body as Buffer
-
-app.all("*", async (req, res) => {
+app.use(async (req, res) => {
   const request  = toWebRequest(req)
   const response = await handleRequest(await datrix(), request)
   await sendWebResponse(res, response)
 })
 ```
+
+Put this before body parsers such as `express.json()`: Datrix reads the body itself. Routes of your own go before it, because it answers every request that reaches it.
 
 The same `toWebRequest` / `sendWebResponse` pair works for Fastify, Koa, and raw `http.createServer` — anything that exposes a Node.js-style request and response.
 

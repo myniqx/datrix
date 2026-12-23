@@ -13,6 +13,14 @@ Authentication is built into `ApiPlugin`. Define an `auth` block in your config 
 ## Setup
 
 ```typescript
+import {
+	ApiPlugin,
+	type AuthConfig,
+	type JwtConfig,
+	type SessionConfig,
+} from "@datrix/api";
+import type { AuthenticatedUser } from "@datrix/core";
+
 const roles = ["admin", "editor", "user"] as const;
 type Role = (typeof roles)[number];
 

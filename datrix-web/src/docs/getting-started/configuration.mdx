@@ -63,9 +63,9 @@ schemas: [userSchema, postSchema, commentSchema]
 Plugin instances to register. Plugins are initialized in the order they appear.
 
 ```typescript
-import { SoftDeletePlugin } from '@datrix/plugin-soft-delete'
+import { ApiPlugin } from '@datrix/api'
 
-plugins: [new SoftDeletePlugin()]
+plugins: [new ApiPlugin()]
 ```
 
 ### `idType` (optional)

@@ -17,10 +17,13 @@ import { DatrixError } from "@datrix/core";
 // Duck-typed — no express/fastify dependency required.
 
 interface NodeIncomingRequest {
-	method: string;
-	url?: string;
+	method?: string | undefined;
+	url?: string | undefined;
 	headers: Record<string, string | string[] | undefined>;
+	/** Set by body parsers; without one, the request itself is read */
 	body?: unknown;
+	readonly readableEnded?: boolean;
+	[Symbol.asyncIterator]?(): AsyncIterator<unknown>;
 	socket?: { encrypted?: boolean };
 }
 
@@ -40,7 +43,7 @@ interface NodeOutgoingResponse {
  *
  * @example
  * ```ts
- * app.all("*", async (req, res) => {
+ * app.use(async (req, res) => {
  *   const request  = toWebRequest(req)
  *   const response = await handleRequest(await datrix(), request)
  *   await sendWebResponse(res, response)
@@ -62,8 +65,24 @@ export function toWebRequest(req: NodeIncomingRequest): Request {
 		}
 	}
 
+	const method = req.method ?? "GET";
 	const hasBody = req.body !== undefined && req.body !== null;
-	const methodAllowsBody = !["GET", "HEAD"].includes(req.method.toUpperCase());
+	const methodAllowsBody = !["GET", "HEAD"].includes(method.toUpperCase());
+
+	if (
+		!hasBody &&
+		methodAllowsBody &&
+		req[Symbol.asyncIterator] &&
+		!req.readableEnded
+	) {
+		// Node.js accepts any async iterable as a body, but needs `duplex` for it
+		return new Request(url, {
+			method,
+			headers,
+			body: req as unknown as ReadableStream,
+			duplex: "half",
+		} as RequestInit);
+	}
 
 	let body: RequestInit["body"] = undefined!;
 	if (hasBody && methodAllowsBody) {
@@ -77,7 +96,7 @@ export function toWebRequest(req: NodeIncomingRequest): Request {
 	}
 
 	return new Request(url, {
-		method: req.method,
+		method,
 		headers,
 		body,
 	});
@@ -89,7 +108,7 @@ export function toWebRequest(req: NodeIncomingRequest): Request {
  *
  * @example
  * ```ts
- * app.all("*", async (req, res) => {
+ * app.use(async (req, res) => {
  *   const request  = toWebRequest(req)
  *   const response = await handleRequest(await datrix(), request)
  *   await sendWebResponse(res, response)
@@ -148,9 +167,7 @@ export async function sendWebResponse(
  * import { handleRequest, toWebRequest, sendWebResponse } from "@datrix/api"
  *
  * const app = express()
- * app.use(express.raw({ type: "*\/*" }))
- *
- * app.all("*", async (req, res) => {
+ * app.use(async (req, res) => {
  *   const request  = toWebRequest(req)
  *   const response = await handleRequest(await datrix(), request)
  *   await sendWebResponse(res, response)

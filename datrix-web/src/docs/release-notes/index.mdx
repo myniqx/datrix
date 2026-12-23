@@ -140,6 +140,8 @@ await datrix.update("user", 1, { posts: [999] });
 
 **Behavior change: the case of an email no longer matters for accounts.** Someone who registered as "Ann@example.com" could not log in as "ann@example.com", but could open a second account with it. Now emails of accounts are stored in lower case, and register, login and forgot-password accept any case. Existing accounts with capitals open with their exact spelling, as before, until you lower them. In your own code, look up `authentication` records by the lower-case email. See [Emails and case](/docs/api/auth#emails-and-case).
 
+**Fixed: `toWebRequest` and `sendWebResponse` can be imported from `@datrix/api`**, as documented for [Express](/docs/api#express) and plain Node.js servers. A body parser is no longer needed. The types `SessionStore`, `SessionData`, `SessionConfig`, `JwtConfig` and `AuthConfig` are exported too.
+
 **Password reset ends sessions.** All sessions of the account are removed. A custom session store needs the new optional method [`deleteByUser`](/docs/api/auth#authsession) for it. JWTs stay valid until they expire.
 
 **MongoDB and JSON: `migrate` can ask about existing rows.** A relation that is new, required or points to another model is now checked there as on SQL databases. In CI, or with `migration.auto`, such a migration stops until it has an answer; see [Existing data that does not fit](/docs/cli#existing-data-that-does-not-fit).

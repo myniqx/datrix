@@ -10,6 +10,8 @@
 - **Breaking:** the authentication schema has no CRUD routes any more, as if it were listed in `excludeSchemas`. To change a role, use `datrix.update("authentication", ...)` in your own code.
 - **Behavior change:** emails of accounts are stored in lower case, and register, login and forgot-password accept them in any case. Existing accounts with capitals open with their exact spelling only, until the script in the auth docs lowers them.
 - **Fixed:** of two registrations with the same email at the same moment, one was answered with 400 instead of 409.
+- **Fixed:** `toWebRequest`, `sendWebResponse` and the types `SessionStore`, `SessionData`, `SessionConfig`, `JwtConfig` and `AuthConfig` were documented but not exported.
+- `toWebRequest` reads the body of requests that no body parser has read, such as those of a plain `http` server.
 - A password reset ends the sessions of the account. Custom session stores need the new optional method `deleteByUser(userId)` for it.
 - **Fixed:** `forgot-password` answered with an error when `onForgotPassword` failed. The error is logged now, and the answer is the same as always.
 - **Fixed:** the auth endpoints answered 500 instead of 400 to a body that is not a JSON object.

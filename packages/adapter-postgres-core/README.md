@@ -15,7 +15,7 @@ This package never imports `pg`. You provide a `PostgresCoreConfig` that wraps w
 Implement `PostgresCoreConfig` (see `src/driver.ts`) by wrapping your driver's pool/client:
 
 ```typescript
-import { PostgresAdapter, PostgresCoreConfig } from "@datrix/adapter-postgres-core";
+import { PostgresCoreAdapter, type PostgresCoreConfig } from "@datrix/adapter-postgres-core";
 import { Pool } from "pg";
 
 const pool = new Pool({ host: "localhost", database: "myapp" });
@@ -44,7 +44,7 @@ const config: PostgresCoreConfig = {
   end: async () => pool.end(),
 };
 
-const adapter = new PostgresAdapter(config);
+const adapter = new PostgresCoreAdapter(config);
 ```
 
 ## Requirements

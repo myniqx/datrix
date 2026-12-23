@@ -29,8 +29,15 @@ export { ApiPlugin } from "./api";
 
 // Auth exports
 export { MemorySessionStore } from "./auth/session";
+export type {
+	AuthConfig,
+	JwtConfig,
+	SessionConfig,
+	SessionData,
+	SessionStore,
+} from "./auth/types";
 
-export { handleRequest } from "./helper";
+export { handleRequest, sendWebResponse, toWebRequest } from "./helper";
 
 // Middleware module (auth, context, permission)
 export * from "./middleware";
