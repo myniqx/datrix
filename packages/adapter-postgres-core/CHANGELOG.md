@@ -4,6 +4,8 @@
 
 ### Patch Changes
 
+- **Breaking:** `$ne`, `$nin`, `$notContains` and `$not` on a field also find records without a value, as on MongoDB and json. Add `$notNull: true` to leave them out. A null in the list of `$in` or `$nin` stands for "no value"; `$nin` with a null found nothing before.
+- **Fixed:** `$regex` ignored the `i` flag of a `RegExp`.
 - **Breaking:** `$not` around a filter on a relation also finds records without a related one, and a null check on a related record no longer finds them, as on MongoDB and json. `{ $not: { team: 5 } }` includes records without a team, `{ team: { motto: null } }` does not.
 - **Breaking:** `$startsWith` and `$endsWith` are case-sensitive, like on the other databases. Use the new `$istartsWith` and `$iendsWith` to ignore case.
 - **Fixed:** removing `unique` from a field failed after its column or table was renamed.

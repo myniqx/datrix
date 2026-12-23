@@ -5,6 +5,7 @@
 ### Patch Changes
 
 - **Breaking:** `$startsWith` and `$endsWith` are case-sensitive, like on the other databases. Use the new `$istartsWith` and `$iendsWith` to ignore case.
+- **Breaking:** `$ne`, `$nin`, `$notContains` and `$not` on a field also find records without a value; see `@datrix/adapter-postgres-core`.
 - **Breaking:** `$not` around a filter on a relation also finds records without a related one; see `@datrix/adapter-postgres-core`.
 - **Fixed:** the process ended when the server closed an idle connection, e.g. because it was restarted.
 - Sets the `target` of its config to the host, port and database.

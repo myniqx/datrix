@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import {
 	WhereClause,
 	FallbackOrderByItem,
@@ -270,6 +271,7 @@ export class JsonQueryRunner {
 					key,
 					value as WhereClause<T>,
 					fieldDef,
+					schema,
 				);
 				if (!matched) {
 					return false;
@@ -303,16 +305,21 @@ export class JsonQueryRunner {
 				if (isOperators) {
 					// Operators
 					if (
-						!this.matchOperators(itemValue, value as ComparisonOperators, key)
+						!this.matchOperators(
+							itemValue,
+							value as ComparisonOperators,
+							key,
+							schema,
+						)
 					)
 						return false;
 				} else {
 					// Not operators and not a relation - treat as direct equality
-					if (!this.compareValues(itemValue, value, key)) return false;
+					if (!this.compareValues(itemValue, value, key, schema)) return false;
 				}
 			} else {
 				// Direct equality - type-aware comparison
-				if (!this.compareValues(itemValue, value, key)) return false;
+				if (!this.compareValues(itemValue, value, key, schema)) return false;
 			}
 		}
 		return true;
@@ -327,6 +334,7 @@ export class JsonQueryRunner {
 	 * @param relationName - Name of the relation field
 	 * @param relationWhere - Nested WHERE clause for the relation
 	 * @param relationField - Relation field definition
+	 * @param schema - Schema of the record, not of the query: relations can nest
 	 * @returns True if relation matches
 	 */
 	private async matchRelation<T extends DatrixEntry>(
@@ -334,11 +342,12 @@ export class JsonQueryRunner {
 		relationName: string,
 		relationWhere: WhereClause<T>,
 		relationField: RelationField,
+		schema: SchemaDefinition | undefined,
 	): Promise<boolean> {
 		const foreignKey = resolveForeignKey(
 			relationName,
 			relationField,
-			this.schema?.name ?? "",
+			schema?.name ?? "",
 		);
 		const targetModelName = relationField.model;
 		const kind = relationField.kind;
@@ -350,6 +359,7 @@ export class JsonQueryRunner {
 				relationName,
 				{} as WhereClause<T>,
 				relationField,
+				schema,
 			);
 			return related !== relationWhere["$null"];
 		}
@@ -370,7 +380,7 @@ export class JsonQueryRunner {
 				throwInvalidRelationWhereSyntax({
 					adapter: "json",
 					relationName,
-					schemaName: this.schema?.name ?? "unknown",
+					schemaName: schema?.name ?? "unknown",
 					foreignKey,
 				});
 			}
@@ -445,7 +455,7 @@ export class JsonQueryRunner {
 			// Junction table bridges this record and target records
 			const junctionTableName = resolveJunctionTableName(
 				relationField,
-				this.schema?.name ?? "",
+				schema?.name ?? "",
 			);
 
 			const sourceId = item["id"] as number | string | undefined;
@@ -463,7 +473,7 @@ export class JsonQueryRunner {
 			// Self-referential manyToMany uses source<Model>Id/target<Model>Id,
 			// which cannot be derived from the model name alone — resolve from
 			// the junction schema's registered belongsTo fields instead.
-			const currentModelName = this.schema?.name ?? "";
+			const currentModelName = schema?.name ?? "";
 			const { sourceFK, targetFK } = await resolveJunctionForeignKeys(
 				junctionTableName,
 				currentModelName,
@@ -475,9 +485,7 @@ export class JsonQueryRunner {
 			const targetIds = (junctionTableData.data as Record<string, unknown>[])
 				.filter((row) => {
 					const rowSourceId = row[sourceFK];
-					return (
-						normalizeStoredId(rowSourceId) === normalizeStoredId(sourceId)
-					);
+					return normalizeStoredId(rowSourceId) === normalizeStoredId(sourceId);
 				})
 				.map((row) => normalizeStoredId(row[targetFK]))
 				.filter((id) => id !== null && id !== undefined);
@@ -556,12 +564,15 @@ export class JsonQueryRunner {
 		itemValue: any,
 		queryValue: any,
 		fieldName: string,
+		schema: SchemaDefinition | undefined,
 	): boolean {
-		// A missing value counts as null
-		if (queryValue === null) return (itemValue ?? null) === null;
+		// A missing value counts as null, and equals nothing else
+		const isMissing = itemValue === null || itemValue === undefined;
+		if (queryValue === null || isMissing) {
+			return queryValue === null && isMissing;
+		}
 
-		const schema = this.schema as any;
-		const fieldDef = schema?.fields?.[fieldName];
+		const fieldDef = schema?.fields[fieldName];
 
 		// No schema or field definition - use strict equality
 		if (!fieldDef) {
@@ -586,16 +597,15 @@ export class JsonQueryRunner {
 		}
 
 		if (fieldType === "date") {
-			if (itemValue === null || itemValue === undefined) {
-				return itemValue === queryValue;
-			}
 			const itemTime = new Date(itemValue as string | number | Date).getTime();
 			const queryTime = new Date(
 				queryValue as string | number | Date,
 			).getTime();
-			return (
-				!isNaN(itemTime) && !isNaN(queryTime) && itemTime === queryTime
-			);
+			return !isNaN(itemTime) && !isNaN(queryTime) && itemTime === queryTime;
+		}
+
+		if (fieldType === "json" || fieldType === "array") {
+			return isDeepStrictEqual(itemValue, queryValue);
 		}
 
 		// Default: strict equality
@@ -606,68 +616,92 @@ export class JsonQueryRunner {
 		value: any,
 		operators: ComparisonOperators,
 		fieldName: string,
+		schema: SchemaDefinition | undefined,
 	): boolean {
 		for (const [op, opValue] of Object.entries(operators)) {
+			if (value === null || value === undefined) {
+				if (!matchesMissing(op, opValue)) return false;
+				continue;
+			}
 			switch (op) {
 				case "$eq":
-					if (!this.compareValues(value, opValue, fieldName)) return false;
+					if (!this.compareValues(value, opValue, fieldName, schema))
+						return false;
 					break;
 				case "$ne":
-					if (this.compareValues(value, opValue, fieldName)) return false;
+					if (this.compareValues(value, opValue, fieldName, schema))
+						return false;
 					break;
 				case "$gt": {
-					// NULL comparisons always return false (SQL behavior)
-					if (value === null || value === undefined) return false;
-					const coercedVal = this.coerceForComparison(value, fieldName);
-					const coercedOp = this.coerceForComparison(opValue, fieldName);
+					const coercedVal = this.coerceForComparison(value, fieldName, schema);
+					const coercedOp = this.coerceForComparison(
+						opValue,
+						fieldName,
+						schema,
+					);
 					if (!((coercedVal as number) > (coercedOp as number))) return false;
 					break;
 				}
 				case "$gte": {
-					if (value === null || value === undefined) return false;
-					const coercedVal = this.coerceForComparison(value, fieldName);
-					const coercedOp = this.coerceForComparison(opValue, fieldName);
+					const coercedVal = this.coerceForComparison(value, fieldName, schema);
+					const coercedOp = this.coerceForComparison(
+						opValue,
+						fieldName,
+						schema,
+					);
 					if (!((coercedVal as number) >= (coercedOp as number))) return false;
 					break;
 				}
 				case "$lt": {
-					if (value === null || value === undefined) return false;
-					const coercedVal = this.coerceForComparison(value, fieldName);
-					const coercedOp = this.coerceForComparison(opValue, fieldName);
+					const coercedVal = this.coerceForComparison(value, fieldName, schema);
+					const coercedOp = this.coerceForComparison(
+						opValue,
+						fieldName,
+						schema,
+					);
 					if (!((coercedVal as number) < (coercedOp as number))) return false;
 					break;
 				}
 				case "$lte": {
-					if (value === null || value === undefined) return false;
-					const coercedVal = this.coerceForComparison(value, fieldName);
-					const coercedOp = this.coerceForComparison(opValue, fieldName);
+					const coercedVal = this.coerceForComparison(value, fieldName, schema);
+					const coercedOp = this.coerceForComparison(
+						opValue,
+						fieldName,
+						schema,
+					);
 					if (!((coercedVal as number) <= (coercedOp as number))) return false;
 					break;
 				}
 				case "$in": {
-					const coercedValue = this.coerceForComparison(value, fieldName);
+					const coercedValue = this.coerceForComparison(
+						value,
+						fieldName,
+						schema,
+					);
 					const coercedArray = (opValue as unknown[]).map((v) =>
-						this.coerceForComparison(v, fieldName),
+						this.coerceForComparison(v, fieldName, schema),
 					);
 					if (!coercedArray.includes(coercedValue)) return false;
 					break;
 				}
 				case "$nin": {
-					const coercedValue = this.coerceForComparison(value, fieldName);
+					const coercedValue = this.coerceForComparison(
+						value,
+						fieldName,
+						schema,
+					);
 					const coercedArray = (opValue as unknown[]).map((v) =>
-						this.coerceForComparison(v, fieldName),
+						this.coerceForComparison(v, fieldName, schema),
 					);
 					if (coercedArray.includes(coercedValue)) return false;
 					break;
 				}
 				case "$exists":
-					if (opValue && (value === undefined || value === null)) return false;
-					if (!opValue && value !== undefined && value !== null) return false;
+				case "$notNull":
+					if (!opValue) return false;
 					break;
 				case "$null":
-					// Checks if value is null or undefined (no value)
-					if (opValue && value !== null && value !== undefined) return false;
-					if (!opValue && (value === null || value === undefined)) return false;
+					if (opValue) return false;
 					break;
 				case "$like":
 				case "$ilike": {
@@ -677,32 +711,30 @@ export class JsonQueryRunner {
 						.replace(/_/g, ".");
 					const flags = op === "$ilike" ? "i" : "";
 					const regex = new RegExp(`^${pattern}$`, flags);
-					if (!regex.test(String(value ?? ""))) return false;
+					if (!regex.test(String(value))) return false;
 					break;
 				}
 				case "$contains":
-					if (!String(value ?? "").includes(String(opValue))) return false;
+					if (!String(value).includes(String(opValue))) return false;
 					break;
 				case "$icontains":
 					if (
-						!String(value ?? "")
-							.toLowerCase()
-							.includes(String(opValue).toLowerCase())
+						!String(value).toLowerCase().includes(String(opValue).toLowerCase())
 					)
 						return false;
 					break;
 				case "$notContains":
-					if (String(value ?? "").includes(String(opValue))) return false;
+					if (String(value).includes(String(opValue))) return false;
 					break;
 				case "$startsWith":
-					if (!String(value ?? "").startsWith(String(opValue))) return false;
+					if (!String(value).startsWith(String(opValue))) return false;
 					break;
 				case "$endsWith":
-					if (!String(value ?? "").endsWith(String(opValue))) return false;
+					if (!String(value).endsWith(String(opValue))) return false;
 					break;
 				case "$istartsWith":
 					if (
-						!String(value ?? "")
+						!String(value)
 							.toLowerCase()
 							.startsWith(String(opValue).toLowerCase())
 					)
@@ -710,21 +742,14 @@ export class JsonQueryRunner {
 					break;
 				case "$iendsWith":
 					if (
-						!String(value ?? "")
-							.toLowerCase()
-							.endsWith(String(opValue).toLowerCase())
+						!String(value).toLowerCase().endsWith(String(opValue).toLowerCase())
 					)
 						return false;
-					break;
-				case "$notNull":
-					// Checks if value is NOT null/undefined (has value)
-					if (opValue && (value === null || value === undefined)) return false;
-					if (!opValue && value !== null && value !== undefined) return false;
 					break;
 				case "$regex": {
 					const regex =
 						opValue instanceof RegExp ? opValue : new RegExp(opValue as string);
-					if (!regex.test(String(value ?? ""))) return false;
+					if (!regex.test(String(value))) return false;
 					break;
 				}
 				default:
@@ -737,16 +762,17 @@ export class JsonQueryRunner {
 		return true;
 	}
 
-	private coerceForComparison(value: unknown, fieldName: string): unknown {
+	private coerceForComparison(
+		value: unknown,
+		fieldName: string,
+		schema: SchemaDefinition | undefined,
+	): unknown {
 		// Preserve null/undefined as-is
 		if (value === null || value === undefined) {
 			return value;
 		}
 
-		const schema = this.schema as {
-			fields?: Record<string, { type?: string }>;
-		};
-		const fieldDef = schema?.fields?.[fieldName];
+		const fieldDef = schema?.fields[fieldName];
 
 		if (!fieldDef) return value;
 
@@ -776,8 +802,16 @@ export class JsonQueryRunner {
 	): number {
 		for (const order of orderBy) {
 			const fieldName = order.field;
-			const valA = this.coerceForComparison(a[fieldName], fieldName);
-			const valB = this.coerceForComparison(b[fieldName], fieldName);
+			const valA = this.coerceForComparison(
+				a[fieldName],
+				fieldName,
+				this.schema,
+			);
+			const valB = this.coerceForComparison(
+				b[fieldName],
+				fieldName,
+				this.schema,
+			);
 
 			if (valA === valB) continue;
 
@@ -792,5 +826,31 @@ export class JsonQueryRunner {
 			if (valA > valB) return 1 * direction;
 		}
 		return 0;
+	}
+}
+
+/**
+ * Whether an operator finds records without a value: only if it asks for null,
+ * or excludes something else.
+ */
+function matchesMissing(operator: string, operand: unknown): boolean {
+	switch (operator) {
+		case "$eq":
+			return operand === null;
+		case "$ne":
+			return operand !== null;
+		case "$in":
+			return (operand as unknown[]).includes(null);
+		case "$nin":
+			return !(operand as unknown[]).includes(null);
+		case "$notContains":
+			return true;
+		case "$null":
+			return Boolean(operand);
+		case "$notNull":
+		case "$exists":
+			return !operand;
+		default:
+			return false;
 	}
 }

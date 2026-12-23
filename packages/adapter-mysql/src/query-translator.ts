@@ -19,10 +19,9 @@ import type {
 } from "@datrix/core";
 import type { QueryTranslator } from "@datrix/core";
 import {
+	buildFieldCondition,
 	buildRelationExists,
 	DatrixAdapterError,
-	getFieldReference,
-	requireRelated,
 	throwQueryError,
 } from "@datrix/core";
 import type {
@@ -794,17 +793,16 @@ export class MySQLQueryTranslator implements QueryTranslator {
 							? (id as ComparisonOperators)
 							: { $eq: id };
 					for (const [operator, operand] of Object.entries(operators)) {
-						const condition = this.translateComparisonOperator(
-							column,
-							operator,
-							operand,
-							currentSchema,
-							foreignKey,
-						);
 						conditions.push(
-							negated
-								? requireRelated(condition, column, operator, operand)
-								: condition,
+							this.fieldCondition(
+								column,
+								operator,
+								operand,
+								currentSchema,
+								foreignKey,
+								negated,
+								true,
+							),
 						);
 					}
 					continue;
@@ -833,10 +831,6 @@ export class MySQLQueryTranslator implements QueryTranslator {
 				? `${escapeIdentifier(currentTableAlias)}.${escapeIdentifier(key)}`
 				: escapeIdentifier(key);
 
-			// Core writes { $not: { category: 1 } } as a condition on the foreign key
-			const isNegatedReference =
-				negated && getFieldReference(field) !== undefined;
-
 			// Handle comparison operators
 			if (
 				typeof value === "object" &&
@@ -846,31 +840,29 @@ export class MySQLQueryTranslator implements QueryTranslator {
 			) {
 				const ops = value as ComparisonOperators;
 				for (const [operator, opValue] of Object.entries(ops)) {
-					const condition = this.translateComparisonOperator(
-						fieldName,
-						operator,
-						opValue,
-						currentSchema,
-						key,
-					);
 					conditions.push(
-						isNegatedReference && operator !== "$ne" && operator !== "$nin"
-							? requireRelated(condition, fieldName, operator, opValue)
-							: condition,
+						this.fieldCondition(
+							fieldName,
+							operator,
+							opValue,
+							currentSchema,
+							key,
+							negated,
+						),
 					);
 				}
 			} else {
 				// Simple equality
-				if (value === null) {
-					conditions.push(`${fieldName} IS NULL`);
-				} else {
-					const condition = `${fieldName} = ${this.addParam(value, currentSchema, key)}`;
-					conditions.push(
-						isNegatedReference
-							? requireRelated(condition, fieldName, "$eq", value)
-							: condition,
-					);
-				}
+				conditions.push(
+					this.fieldCondition(
+						fieldName,
+						"$eq",
+						value,
+						currentSchema,
+						key,
+						negated,
+					),
+				);
 			}
 		}
 
@@ -896,6 +888,53 @@ export class MySQLQueryTranslator implements QueryTranslator {
 	}
 
 	/**
+	 * `=` or `<>`. JSON columns: MySQL takes a text parameter for a JSON string,
+	 * which never equals an object, and MariaDB compares the text itself.
+	 * JSON_EXTRACT works around both; MariaDB has no CAST(... AS JSON).
+	 */
+	private compareEqual(
+		column: string,
+		comparison: "=" | "<>",
+		value: unknown,
+		currentSchema?: SchemaDefinition,
+		fieldPath?: string,
+	): string {
+		const param = this.addParam(value, currentSchema, fieldPath);
+		const type = fieldPath && currentSchema?.fields[fieldPath]?.type;
+		return type === "json" || type === "array"
+			? `JSON_EXTRACT(${column}, '$') ${comparison} JSON_EXTRACT(${param}, '$')`
+			: `${column} ${comparison} ${param}`;
+	}
+
+	/** One operator on a column, with the null handling of core */
+	private fieldCondition(
+		column: string,
+		operator: string,
+		value: unknown,
+		currentSchema: SchemaDefinition | undefined,
+		field: string,
+		negated: boolean,
+		requireRelated = false,
+	): string {
+		return buildFieldCondition({
+			column,
+			operator,
+			value,
+			nullable: currentSchema?.fields[field]?.required !== true,
+			negated,
+			requireRelated,
+			translate: (operand) =>
+				this.translateComparisonOperator(
+					column,
+					operator,
+					operand,
+					currentSchema,
+					field,
+				),
+		});
+	}
+
+	/**
 	 * Translate comparison operator
 	 */
 	private translateComparisonOperator(
@@ -909,12 +948,12 @@ export class MySQLQueryTranslator implements QueryTranslator {
 			case "$eq":
 				return value === null
 					? `${fieldName} IS NULL`
-					: `${fieldName} = ${this.addParam(value, currentSchema, fieldPath)}`;
+					: this.compareEqual(fieldName, "=", value, currentSchema, fieldPath);
 
 			case "$ne":
 				return value === null
 					? `${fieldName} IS NOT NULL`
-					: `${fieldName} <> ${this.addParam(value, currentSchema, fieldPath)}`;
+					: this.compareEqual(fieldName, "<>", value, currentSchema, fieldPath);
 
 			case "$gt":
 				return `${fieldName} > ${this.addParam(value, currentSchema, fieldPath)}`;
