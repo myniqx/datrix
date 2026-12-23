@@ -8,9 +8,10 @@ import { diagnose } from "@datrix/core";
 import type { Datrix, FieldDefinition, SchemaDefinition } from "@datrix/core";
 import { createDatrixWithSchemas, getTmpDir } from "./setup/config";
 import { autoResolveAmbiguous, dropAllTables } from "./setup/helpers";
+import { getMissingId } from "./setup/adapter";
 
 const relation = (
-	kind: "belongsTo" | "manyToMany",
+	kind: "belongsTo" | "hasMany" | "manyToMany",
 	model: string,
 ): FieldDefinition => ({ type: "relation", kind, model });
 
@@ -23,10 +24,6 @@ const schema = (
 });
 
 const keep = schema("keep");
-
-/** The json adapter looks models up by the name `_datrix` had before a rename */
-const canPopulateRenamed =
-	(process.env["ADAPTER"]?.toLowerCase() ?? "json") !== "json";
 
 describe("Order of migration operations", () => {
 	const tmpDir = getTmpDir("operation_order");
@@ -156,17 +153,63 @@ describe("Order of migration operations", () => {
 				title: "o",
 				client: id,
 			} as never);
-			if (canPopulateRenamed) {
-				expect(
-					await instance.findById("order", order.id, {
-						populate: { client: true },
-					} as never),
-				).toMatchObject({ client: { title: "c" } });
-			}
+			expect(
+				await instance.findById("order", order.id, {
+					populate: { client: true },
+				} as never),
+			).toMatchObject({ client: { title: "c" } });
 
 			// the constraint is there and cascades
 			await instance.delete("client", id as never);
 			expect(await instance.count("order")).toBe(0);
+		});
+
+		it("keeps existing relations usable from both sides", async () => {
+			const models = (name: string, extra: Partial<SchemaDefinition> = {}) => [
+				{
+					...schema(name, {
+						orders: {
+							...relation("hasMany", "order"),
+							foreignKey: "buyerId",
+						} as FieldDefinition,
+					}),
+					...extra,
+				},
+				schema("order", {
+					buyer: {
+						...relation("belongsTo", name),
+						foreignKey: "buyerId",
+					} as FieldDefinition,
+				}),
+			];
+			await migrate(models("customer"), "drop_and_add", true);
+			const { id } = await datrix!.create("customer", { title: "c" });
+			await datrix!.create("order", { title: "o", buyer: id } as never);
+			const instance = await migrate(
+				models("client", { tableName: "clients" }),
+				"rename",
+			);
+			await expectSettled(instance);
+
+			expect(
+				await instance.findMany("order", {
+					where: { buyer: { title: "c" } },
+					populate: { buyer: { populate: { orders: true } } },
+				} as never),
+			).toMatchObject([{ buyer: { title: "c", orders: [{ title: "o" }] } }]);
+			expect(
+				await instance.findMany("client", {
+					where: { orders: { title: "o" } },
+					populate: { orders: true },
+				} as never),
+			).toMatchObject([{ orders: [{ title: "o" }] }]);
+			// links to missing records are still refused
+			await expect(
+				instance.create("order", {
+					title: "x",
+					buyer: getMissingId(),
+				} as never),
+			).rejects.toThrow();
 		});
 
 		it("adds a junction table to the new name", async () => {
@@ -189,13 +232,11 @@ describe("Order of migration operations", () => {
 				title: "k",
 				clients: [id],
 			} as never);
-			if (canPopulateRenamed) {
-				expect(
-					await instance.findById("keep", record.id, {
-						populate: { clients: true },
-					} as never),
-				).toMatchObject({ clients: [{ title: "c" }] });
-			}
+			expect(
+				await instance.findById("keep", record.id, {
+					populate: { clients: true },
+				} as never),
+			).toMatchObject({ clients: [{ title: "c" }] });
 		});
 
 		it("adds a circle that references the new name", async () => {

@@ -5,6 +5,7 @@
 ### Patch Changes
 
 - **Fixed:** filters on the id of a `hasOne` or `hasMany` relation (`{ posts: { id: 1 } }`) looked for the foreign key in the wrong table; `hasOne` never matched.
+- **Fixed:** after a model was renamed, populating a relation to it failed with "Target model not found", filters on the relation matched nothing and links to missing records were accepted.
 - Added `findDuplicates` for the duplicate check of `datrix migrate`.
 - Declares `migrationLevel: 3`; the new `@datrix/core` refuses to migrate with older versions of this package.
 

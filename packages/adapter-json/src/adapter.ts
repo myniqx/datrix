@@ -10,7 +10,12 @@ import {
 	Transaction,
 } from "@datrix/core";
 import { QueryObject } from "@datrix/core";
-import { DatrixEntry, IndexDefinition, SchemaDefinition } from "@datrix/core";
+import {
+	DatrixEntry,
+	IndexDefinition,
+	ISchemaRegistry,
+	SchemaDefinition,
+} from "@datrix/core";
 import { validateQueryObject } from "@datrix/core";
 import {
 	CacheEntry,
@@ -61,6 +66,8 @@ export class JsonAdapter implements DatabaseAdapter<JsonAdapterConfig> {
 	private lock: SimpleLock;
 	private cacheEnabled: boolean;
 	private readLockEnabled: boolean;
+	/** Absent when the adapter is used without Datrix */
+	private schemas: ISchemaRegistry | undefined;
 
 	/**
 	 * Active transaction cache reference
@@ -114,10 +121,13 @@ export class JsonAdapter implements DatabaseAdapter<JsonAdapterConfig> {
 	/**
 	 * Connect involves ensuring the root directory exists
 	 */
-	async connect(): Promise<void> {
+	async connect(schemas?: ISchemaRegistry): Promise<void> {
 		if (this.state === "connected") {
 			return;
 		}
+
+		this.schemas = schemas;
+		this.schemaIndex = null;
 
 		this.state = "connecting";
 
@@ -317,9 +327,10 @@ export class JsonAdapter implements DatabaseAdapter<JsonAdapterConfig> {
 			}
 			const tableName = key.slice(DATRIX_META_KEY_PREFIX.length);
 			try {
-				const schema = JSON.parse(
-					record["value"] as string,
-				) as SchemaDefinition;
+				const schema = this.withModelName(
+					tableName,
+					JSON.parse(record["value"] as string) as SchemaDefinition,
+				);
 				byTable.set(tableName, schema);
 				byModel.set(schema.name, tableName);
 			} catch {
@@ -329,6 +340,18 @@ export class JsonAdapter implements DatabaseAdapter<JsonAdapterConfig> {
 
 		this.schemaIndex = { mtime: version, byModel, byTable };
 		return this.schemaIndex;
+	}
+
+	/**
+	 * `_datrix` keeps the model name a table was created with; relations use the
+	 * one it has now.
+	 */
+	private withModelName(
+		tableName: string,
+		schema: SchemaDefinition,
+	): SchemaDefinition {
+		const name = this.schemas?.findModelByTableName(tableName) ?? schema.name;
+		return name === schema.name ? schema : { ...schema, name };
 	}
 
 	/**
@@ -834,7 +857,10 @@ export class JsonAdapter implements DatabaseAdapter<JsonAdapterConfig> {
 			// Load schema from _datrix for this table (transaction-aware)
 			let tableSchema: SchemaDefinition | undefined;
 			try {
-				tableSchema = await this.readTableSchema(query.table);
+				tableSchema = this.withModelName(
+					query.table,
+					await this.readTableSchema(query.table),
+				);
 			} catch {
 				// Schema not found in _datrix — proceed without it
 			}

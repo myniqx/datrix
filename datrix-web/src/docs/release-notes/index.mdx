@@ -34,6 +34,7 @@ Adds a [local web panel](/docs/cli/panel), and fixes unique fields, foreign keys
 - Tables that depend on each other are dropped in the right order. A drop that fails is reported instead of ignored.
 - `disconnect` on `hasOne` and `hasMany` also unlinked records of another parent, and `set` failed for required relations.
 - Filters on the id of a `hasOne` or `hasMany` relation, and on PostgreSQL a relation filter together with `populate`.
+- JSON adapter: after a model was renamed, its relations could not be populated or filtered.
 - PostgreSQL: the process ended when the server closed an idle connection, e.g. because it was restarted.
 
 ### cli
