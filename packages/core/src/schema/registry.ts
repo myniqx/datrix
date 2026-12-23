@@ -81,6 +81,7 @@ export class SchemaRegistry implements ISchemaRegistry {
 	private readonly config: Required<Omit<SchemaRegistryConfig, "idType">>;
 	private idType: IdType;
 	private locked = false;
+	outdatedAdapter: string | undefined;
 	private cache: RegistryCache = {
 		relatedSchemas: new Map(),
 		referencingSchemas: new Map(),

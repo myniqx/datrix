@@ -249,8 +249,12 @@ Known and not fixed:
   contain null.
 - "starts with" and "ends with" ignore case on PostgreSQL and MongoDB, but not on
   MySQL and json.
-- core: `{ hasOneRelation: null }` looks for the foreign key in the wrong table.
-  The panel does not offer that filter.
+- SQL adapters: the same relation twice in a row, as in
+  `{ parent: { parent: { name: "x" } } }`, fails because both joins get the same
+  alias.
+- SQL adapters: `$not` around a relation filter leaves out records without a
+  related one, and a null check below a relation (`{ author: { bio: null } }`)
+  includes them. MongoDB and json do the opposite.
 
 Count on one million rows through Datrix, median of 5 runs, data in memory (a
 cold disk is slower):

@@ -17,6 +17,7 @@ import type { MongoClient } from "../mongo-client";
 import type { MongoDBQueryTranslator } from "../query-translator";
 import { throwMaxDepthExceeded } from "@datrix/core";
 import { validateIdentifier } from "../helpers";
+import { resolveNestedWhere } from "../nested-where";
 import { resolveJunctionForeignKeys } from "./junction";
 
 /**
@@ -109,25 +110,25 @@ export class MongoDBPopulator<T extends DatrixEntry> {
 
 			if (relation.kind === "belongsTo") {
 				pipeline.push(
-					...this.buildLookupWithUnwind(
+					...(await this.buildLookupWithUnwind(
 						targetCollection,
 						relation.foreignKey!,
 						"id",
 						relationName,
 						options,
 						targetCollection,
-					),
+					)),
 				);
 			} else if (relation.kind === "hasOne") {
 				pipeline.push(
-					...this.buildLookupWithUnwind(
+					...(await this.buildLookupWithUnwind(
 						targetCollection,
 						"id",
 						relation.foreignKey!,
 						relationName,
 						options,
 						targetCollection,
-					),
+					)),
 				);
 			} else if (relation.kind === "hasMany") {
 				pipeline.push({
@@ -136,7 +137,7 @@ export class MongoDBPopulator<T extends DatrixEntry> {
 						localField: "id",
 						foreignField: relation.foreignKey!,
 						as: relationName,
-						...this.buildLookupPipeline(options, targetCollection),
+						...(await this.buildLookupPipeline(options, targetCollection)),
 					},
 				});
 			} else if (relation.kind === "manyToMany") {
@@ -164,7 +165,7 @@ export class MongoDBPopulator<T extends DatrixEntry> {
 						localField: `${junctionAlias}.${targetFK}`,
 						foreignField: "id",
 						as: relationName,
-						...this.buildLookupPipeline(options, targetCollection),
+						...(await this.buildLookupPipeline(options, targetCollection)),
 					},
 				});
 				// Remove junction temp field
@@ -475,7 +476,13 @@ export class MongoDBPopulator<T extends DatrixEntry> {
 				{ rejectNestedRelationFiltersIn: "populate.where" },
 			);
 			if (Object.keys(whereFilter).length > 0) {
-				mergedFilter = { $and: [filter, whereFilter] } as Filter<Document>;
+				const resolved = await resolveNestedWhere(
+					whereFilter,
+					targetCollection,
+					this.client,
+					this.schemaRegistry,
+				);
+				mergedFilter = { $and: [filter, resolved] } as Filter<Document>;
 			}
 		}
 
@@ -551,10 +558,10 @@ export class MongoDBPopulator<T extends DatrixEntry> {
 	/**
 	 * Build $lookup pipeline sub-options (field selection for lookup results)
 	 */
-	private buildLookupPipeline(
+	private async buildLookupPipeline(
 		options: QueryPopulateOptions<T>,
-		targetCollection?: string,
-	): { pipeline?: Document[] } {
+		targetCollection: string,
+	): Promise<{ pipeline?: Document[] }> {
 		const innerPipeline: Document[] = [];
 
 		// $match for where filter
@@ -565,7 +572,14 @@ export class MongoDBPopulator<T extends DatrixEntry> {
 				{ rejectNestedRelationFiltersIn: "populate.where" },
 			);
 			if (Object.keys(filter).length > 0) {
-				innerPipeline.push({ $match: filter });
+				innerPipeline.push({
+					$match: await resolveNestedWhere(
+						filter,
+						targetCollection,
+						this.client,
+						this.schemaRegistry,
+					),
+				});
 			}
 		}
 
@@ -647,14 +661,14 @@ export class MongoDBPopulator<T extends DatrixEntry> {
 	/**
 	 * Build standardized $lookup + $unwind pipeline steps for belongsTo/hasOne
 	 */
-	private buildLookupWithUnwind(
+	private async buildLookupWithUnwind(
 		targetCollection: string,
 		localField: string,
 		foreignField: string,
 		asName: string,
 		options: QueryPopulateOptions<T>,
-		collectionName?: string,
-	): Document[] {
+		collectionName: string,
+	): Promise<Document[]> {
 		// limit/offset are meaningless for single-row relations (belongsTo/
 		// hasOne) — strip them so a populate-level window cannot starve the
 		// parent of its related row; the $limit: 1 below is the only cap.
@@ -663,7 +677,7 @@ export class MongoDBPopulator<T extends DatrixEntry> {
 		// can contain 2+ documents; without capping it, $unwind would emit the
 		// parent row once per child (duplicated main rows). Harmless for
 		// belongsTo since the FK -> unique `id` can only match one document.
-		const { pipeline: innerPipeline = [] } = this.buildLookupPipeline(
+		const { pipeline: innerPipeline = [] } = await this.buildLookupPipeline(
 			singleRowOptions as QueryPopulateOptions<T>,
 			collectionName,
 		);

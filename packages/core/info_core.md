@@ -175,8 +175,12 @@ Comparison operators the adapter MUST support:
 Bare values are shorthand for `$eq`: `{ role: "admin" }` ≡ `{ role: { $eq: "admin" } }`.
 A field may combine multiple operators: `{ age: { $gte: 18, $lt: 65 } }` → AND.
 
-**Relation fields in WHERE:** for belongsTo/hasOne, core rewrites shortcuts to the FK column
-(`category: 2` → `categoryId: { $eq: 2 }`), so adapters mostly see plain columns. A **nested
+**Relation fields in WHERE:** for belongsTo, core rewrites shortcuts to the FK column
+(`category: 2` → `categoryId: { $eq: 2 }`), so adapters mostly see plain columns. For hasOne the
+FK is in the related table: `profile: 2` → `profile: { id: { $eq: 2 } }`, and `null`, `$null` and
+`$notNull` → `profile: { $null: true | false }` ("has no / has a related record"), which the
+adapter translates within the same query (`[NOT] EXISTS`). Below another relation it must not
+match where that relation itself is missing. A **nested
 object under a relation field name** (e.g. `{ author: { verified: { $eq: true } } }`) is a
 relation sub-query: the adapter must translate it (EXISTS / JOIN against the target table).
 Whether an adapter supports nested relation WHERE for hasMany/manyToMany is adapter-specific —

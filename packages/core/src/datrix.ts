@@ -43,6 +43,7 @@ import {
 	DEFAULT_MIGRATION_MODEL,
 	getDatrixMetaSchema,
 } from "./migration/schema";
+import { isOutdated } from "./migration/compatibility";
 import { MigrationSession, createMigrationSession } from "./migration/session";
 import { validateConfig } from "./config/validator";
 
@@ -151,6 +152,10 @@ export class Datrix implements IDatrix {
 
 			// 5. Finalize registry (process relations, create junction tables)
 			this._schemas.finalizeRegistry();
+			this._schemas.outdatedAdapter =
+				this.adapter && isOutdated(this.adapter)
+					? this.adapter.name
+					: undefined;
 
 			// Connect to database — after finalize so adapters receive a complete
 			// registry (some adapters read schemas during connect)
@@ -475,11 +480,7 @@ export class Datrix implements IDatrix {
 	async upsertMany<
 		T extends DatrixEntry = DatrixRecord,
 		TInput extends FallbackInput = FallbackInput,
-	>(
-		model: string,
-		data: TInput[],
-		options: NoInfer<RawUpsertOptions<T>>,
-	): Promise<T[]> {
+	>(model: string, data: TInput[], options: NoInfer<RawUpsertOptions<T>>): Promise<T[]> {
 		this.ensureInitialized();
 		return this._crud.upsertMany<T, TInput>(model, data, options);
 	}

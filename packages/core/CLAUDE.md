@@ -107,7 +107,10 @@ core. Users who need per-row behavior loop single-record `update` themselves.
 ### Normalization (Not Validation)
 
 - Relation shortcuts: `category: 2` → `{ set: [2] }`
-- Foreign key inlining for belongsTo/hasOne
+- Foreign key inlining for belongsTo
+- hasOne in `where`: `profile: 2` → `{ profile: { id: { $eq: 2 } } }`; `null`,
+  `$null` and `$notNull` → `{ profile: { $null: true | false } }`. The FK is in
+  the related table, so adapters translate this one (`[NOT] EXISTS`).
 - Type coercion for query parameters (string "5" → number 5)
 - uuid ids canonicalized to lowercase (the only place ids are normalized —
   everything downstream treats ids as opaque)

@@ -23,6 +23,7 @@ import {
 	throwMaxDepthExceeded,
 	throwInvalidField,
 	throwCoercionFailed,
+	throwOutdatedAdapter,
 } from "./error-helper";
 import { isCanonicalUuid, normalizeUuid } from "../schema/id";
 
@@ -584,11 +585,32 @@ export function normalizeWhere<T extends DatrixEntry>(
 }
 
 /**
+ * `null`, `{ $null }` or `{ $notNull }` on a relation: whether it asks for
+ * records without a related one. undefined for any other value.
+ */
+function relationNullCheck(value: unknown, key: string): boolean | undefined {
+	if (value === null) return true;
+	if (typeof value !== "object") return undefined;
+	const entries = Object.entries(value);
+	const [operator, operand] = entries[0] ?? [];
+	if (
+		entries.length !== 1 ||
+		(operator !== "$null" && operator !== "$notNull")
+	) {
+		return undefined;
+	}
+	const wanted = coerceValue(operand, { type: "boolean" }, key) as boolean;
+	return operator === "$null" ? wanted : !wanted;
+}
+
+/**
  * Normalize WHERE clause recursively
  *
  * Internal function that handles:
  * - Type coercion: "100" → 100 (based on field type)
  * - Relation shortcuts: { category: 2 } → { categoryId: { $eq: 2 } }
+ *   For hasOne: { profile: 2 } → { profile: { id: { $eq: 2 } } } and every form
+ *   of "has no / has a related record" → { profile: { $null: true | false } }
  * - Nested relation WHERE: Recursively normalize target schema
  * - Logical operators: Recursively process $and, $or, $not
  * - Comparison operators: Coerce values inside $eq, $gt, $in, etc.
@@ -636,8 +658,29 @@ function normalizeWhereClause<T extends DatrixEntry>(
 			const relationField = fieldDef as RelationField;
 			const kind = relationField.kind;
 
-			// Singular relations (FK in current table): shortcut normalization
-			if (kind === "belongsTo" || kind === "hasOne") {
+			// hasOne: the FK is in the related table, so nothing can be written
+			// into this one. The shortcuts become a condition on the relation.
+			if (kind === "hasOne") {
+				const isId = typeof value === "string" || typeof value === "number";
+				const isNull = isId ? undefined : relationNullCheck(value, key);
+				if ((isId || isNull !== undefined) && registry.outdatedAdapter) {
+					// Some of them would not fail, but match nothing
+					throwOutdatedAdapter(key, registry.outdatedAdapter);
+				}
+				if (isId) {
+					const idDef: FieldDefinition = registry.get(relationField.model)
+						?.fields["id"] ?? { type: "number" };
+					normalized[key] = { id: { $eq: coerceValue(value, idDef, key) } };
+					continue;
+				}
+				if (isNull !== undefined) {
+					normalized[key] = { $null: isNull };
+					continue;
+				}
+			}
+
+			// belongsTo (FK in current table): shortcut normalization
+			if (kind === "belongsTo") {
 				const foreignKey = relationField.foreignKey!;
 
 				// Primitive value shortcut: { category: 2 } → { categoryId: { $eq: 2 } }

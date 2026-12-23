@@ -9,6 +9,7 @@
 - **Fixed:** new tables can refer to a table that is renamed in the same migration.
 - **Fixed:** tables are dropped in the order their foreign keys allow. A drop that fails now fails the migration instead of being ignored.
 - **Fixed:** `disconnect` on `hasOne` and `hasMany` also unlinked records that belong to another parent. `set` and `connect` no longer clear links that stay, which failed for required relations.
+- **Fixed:** the filters `{ profile: 5 }`, `{ profile: null }`, `$null` and `$notNull` on a `hasOne` relation looked for the foreign key in the wrong table and failed. They are refused with an adapter older than this version.
 - **Fixed:** `select` on a junction table asked for timestamps it does not have.
 - Migrations look for duplicates before a field or index becomes unique, on every database, and stop with the values and their rows. New conflict kind `"duplicate"` in `findDataConflicts()`.
 - `findDataConflicts()` finds rows that do not fit a new or changed relation on MongoDB and json too. Before, a relation could become required there while rows had no value, and `apply()` and `migration.auto` went through; now they throw until the conflict is resolved.

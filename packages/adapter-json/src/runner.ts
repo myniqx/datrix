@@ -343,6 +343,17 @@ export class JsonQueryRunner {
 		const targetModelName = relationField.model;
 		const kind = relationField.kind;
 
+		// { profile: { $null: true } }: whether any record points at this one
+		if (kind === "hasOne" && "$null" in relationWhere) {
+			const related = await this.matchRelation(
+				item,
+				relationName,
+				{} as WhereClause<T>,
+				relationField,
+			);
+			return related !== relationWhere["$null"];
+		}
+
 		// Validate: Ensure relationWhere is not using comparison operators directly
 		// Valid:   { user: { id: { $eq: 1 } } }
 		// Valid:   { user: { $and: [{ id: { $eq: 1 } }] } } (logical operator)

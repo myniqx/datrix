@@ -925,6 +925,19 @@ export class PostgresQueryTranslator implements QueryTranslator {
 					) {
 						const nestedValue = value as Record<string, unknown>;
 
+						// { profile: { $null: true } } on hasOne: no related record
+						if (relationField.kind === "hasOne" && "$null" in nestedValue) {
+							const exists = this.relatedRecordExists(
+								relationField.model!,
+								relationField.foreignKey!,
+								currentTableAlias!,
+							);
+							conditions.push(
+								nestedValue["$null"] ? `NOT ${exists}` : exists,
+							);
+							continue;
+						}
+
 						// Check if this is a simple foreign key filter (id with operators).
 						// Only belongsTo has the foreign key in this table.
 						const hasOnlyId =
@@ -1062,7 +1075,13 @@ export class PostgresQueryTranslator implements QueryTranslator {
 								targetSchema,
 							);
 
-							conditions.push(nestedCondition);
+							// The LEFT JOIN yields a row of nulls where nothing is
+							// related, which has no related record of its own either
+							conditions.push(
+								nestedCondition.includes('"$rel"')
+									? `(${relationAlias}."id" IS NOT NULL AND ${nestedCondition})`
+									: nestedCondition,
+							);
 							continue;
 						}
 					}
@@ -1106,6 +1125,24 @@ export class PostgresQueryTranslator implements QueryTranslator {
 		}
 
 		return conditions.length > 0 ? conditions.join(" AND ") : "TRUE";
+	}
+
+	/**
+	 * Whether a record of `model` points at the current row. The alias cannot
+	 * be the name of a field or table, so it never hides the outer one.
+	 */
+	private relatedRecordExists(
+		model: string,
+		foreignKey: string,
+		outerAlias: string,
+	): string {
+		const table =
+			this.schemaRegistry.get(model)?.tableName ?? model.toLowerCase();
+		return (
+			`EXISTS (SELECT 1 FROM ${this.escapeIdentifier(table)} AS "$rel" ` +
+			`WHERE "$rel".${this.escapeIdentifier(foreignKey)} = ` +
+			`${this.escapeIdentifier(outerAlias)}."id")`
+		);
 	}
 
 	/**

@@ -75,6 +75,22 @@ export function throwInvalidOperator(
 }
 
 /**
+ * Throw when a filter needs a newer adapter than the installed one
+ */
+export function throwOutdatedAdapter(field: string, adapter: string): never {
+	throw new DatrixQueryBuilderError(
+		`Filtering by the hasOne relation '${field}' is not supported by the installed "${adapter}" adapter, which is older than @datrix/core`,
+		{
+			code: "INVALID_OPERATOR",
+			component: "where",
+			field,
+			context: { adapter },
+			suggestion: "Update all @datrix/* packages to the same version",
+		},
+	);
+}
+
+/**
  * Throw invalid value error
  *
  * @param component - Query builder component

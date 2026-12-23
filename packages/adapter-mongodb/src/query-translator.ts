@@ -528,6 +528,14 @@ export class MongoDBQueryTranslator {
 						!(value instanceof Date)
 					) {
 						const nestedValue = value as Record<string, unknown>;
+
+						// { profile: { $null: true } } on hasOne: no related record.
+						// Resolved with the other relations (nested-where.ts).
+						if (relationField.kind === "hasOne" && "$null" in nestedValue) {
+							filter[key] = { $null: nestedValue["$null"] };
+							continue;
+						}
+
 						const hasOnlyId =
 							Object.keys(nestedValue).length === 1 && "id" in nestedValue;
 

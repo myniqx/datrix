@@ -615,6 +615,11 @@ export interface ISchemaRegistry {
 	isLocked(): boolean;
 	/** Primary key strategy applied to non-internal schemas */
 	getIdType(): IdType;
+	/**
+	 * Name of the adapter when it is older than core (see `migrationLevel`), for
+	 * conditions that would give a wrong result with it.
+	 */
+	readonly outdatedAdapter?: string | undefined;
 	/** Get select fields for a model  */
 	getCachedSelectFields<T extends DatrixEntry>(
 		modelName: string,

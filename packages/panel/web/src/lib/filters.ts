@@ -72,10 +72,8 @@ export function operatorsFor(
 					? (["contains"] as const)
 					: []),
 				"is",
-				// Only these have a column of their own that can be null
-				...(field.relation?.kind === "belongsTo"
-					? (["null", "notNull"] as const)
-					: []),
+				// "Has none" is only defined for a relation to a single record
+				...(!isToMany(field) ? (["null", "notNull"] as const) : []),
 			];
 		}
 		default:
@@ -142,8 +140,8 @@ function relationCondition(
 	}
 	const id = parseId(target, text);
 	if (id === undefined) return undefined;
-	// The short form is the foreign key; the others need the related table
-	return field.relation?.kind === "belongsTo" ? id : { id: { $eq: id } };
+	// The short form exists for a relation to a single record only
+	return isToMany(field) ? { id: { $eq: id } } : id;
 }
 
 /** The day `text` in the time zone of the browser */

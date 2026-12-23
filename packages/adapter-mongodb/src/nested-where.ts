@@ -67,6 +67,21 @@ export async function resolveNestedWhere<TResult extends DatrixEntry>(
 
 		// Check if this key is a relation field with nested conditions
 		const field = schema.fields[key];
+		if (field?.type === "relation" && isNullCheck(value)) {
+			// hasOne: the owners are the foreign keys in the related collection
+			const target = schemaRegistry.get(field.model);
+			const foreignKey = field.foreignKey!;
+			const owners = await fetchUniqueIds(
+				target?.tableName ?? field.model.toLowerCase(),
+				foreignKey,
+				{ [foreignKey]: { $ne: null } },
+				client,
+			);
+			andConditions.push({
+				id: { [value.$null ? "$nin" : "$in"]: owners },
+			} as Filter<Document>);
+			continue;
+		}
 		if (field && field.type === "relation" && isNestedCondition(value)) {
 			const relation = field as {
 				kind: string;
@@ -282,6 +297,11 @@ async function resolveManyToMany<TResult extends DatrixEntry>(
 		if (fk != null) sourceIds.add(fk);
 	}
 	return [...sourceIds];
+}
+
+/** `{ $null: boolean }` on a relation field, only used for hasOne */
+function isNullCheck(value: unknown): value is { readonly $null: boolean } {
+	return typeof value === "object" && value !== null && "$null" in value;
 }
 
 /**

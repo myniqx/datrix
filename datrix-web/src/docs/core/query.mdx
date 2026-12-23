@@ -111,6 +111,22 @@ await datrix.findMany("post", {
 });
 ```
 
+### Filter by the relation itself
+
+A relation to a single record (`belongsTo`, `hasOne`) also takes an id, or a check for whether there is a related record:
+
+```typescript
+// Users whose profile is record 5
+await datrix.findMany("user", { where: { profile: 5 } });
+
+// Users without a profile
+await datrix.findMany("user", { where: { profile: null } });
+await datrix.findMany("user", { where: { profile: { $null: true } } });
+
+// Users with a profile
+await datrix.findMany("user", { where: { profile: { $notNull: true } } });
+```
+
 > The query builder validates that all field names exist in the schema before the query
 > reaches the database. Unknown fields throw an error at query time, not at runtime.
 

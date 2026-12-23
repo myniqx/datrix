@@ -250,6 +250,11 @@ await datrix.findMany("post", {
 await datrix.findMany("post", {
   where: { author: { verified: true } },
 })
+
+// belongsTo and hasOne: by id, or without / with a related record
+await datrix.findMany("user", { where: { profile: 5 } })
+await datrix.findMany("user", { where: { profile: null } })
+await datrix.findMany("user", { where: { profile: { $notNull: true } } })
 ```
 
 All comparison operators: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$like`, `$ilike`, `$startsWith`, `$endsWith`, `$contains`, `$null`, `$notNull`, `$exists`.

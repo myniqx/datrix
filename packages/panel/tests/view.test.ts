@@ -123,7 +123,9 @@ describe("filters", () => {
 		["owner", "null", undefined, { owner: { $null: true } }],
 		["owner", "contains", "x", { owner: { email: { $icontains: "x" } } }],
 		["people", "is", "3", { people: { id: { $eq: 3 } } }],
-		["detail", "is", "3", { detail: { id: { $eq: 3 } } }],
+		["detail", "is", "3", { detail: 3 }],
+		["detail", "null", undefined, { detail: { $null: true } }],
+		["detail", "notNull", undefined, { detail: { $notNull: true } }],
 		[
 			"day",
 			"from",
@@ -168,7 +170,7 @@ describe("filters", () => {
 
 	it("offers no search by label when the label is the id", () => {
 		const detail = item.fields.find(({ name }) => name === "detail")!;
-		expect(operatorsFor(detail, schemas)).toEqual(["is"]);
+		expect(operatorsFor(detail, schemas)).toEqual(["is", "null", "notNull"]);
 	});
 
 	it("does not sort by secrets, relations and lists", () => {

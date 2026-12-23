@@ -45,6 +45,8 @@ const MAX_WHERE_DEPTH = 10;
 export class MySQLQueryTranslator implements QueryTranslator {
 	private paramIndex = 0;
 	private params: unknown[] = [];
+	/** Table that the query being translated updates or deletes from */
+	private modifiedTable: string | undefined;
 	private schemaRegistry: ISchemaRegistry;
 
 	constructor(schemaRegistry: ISchemaRegistry) {
@@ -224,9 +226,11 @@ export class MySQLQueryTranslator implements QueryTranslator {
 					sql = this.translateUpsert(query);
 					break;
 				case "update":
+					this.modifiedTable = query.table;
 					sql = this.translateUpdate(query);
 					break;
 				case "delete":
+					this.modifiedTable = query.table;
 					sql = this.translateDelete(query);
 					break;
 				default:
@@ -249,6 +253,8 @@ export class MySQLQueryTranslator implements QueryTranslator {
 				message: `Query translation failed: ${error instanceof Error ? error.message : String(error)}`,
 				cause: error instanceof Error ? error : undefined,
 			});
+		} finally {
+			this.modifiedTable = undefined;
 		}
 	}
 
@@ -826,6 +832,19 @@ export class MySQLQueryTranslator implements QueryTranslator {
 					) {
 						const nestedValue = value as Record<string, unknown>;
 
+						// { profile: { $null: true } } on hasOne: no related record
+						if (relationField.kind === "hasOne" && "$null" in nestedValue) {
+							const exists = this.relatedRecordExists(
+								relationField.model!,
+								relationField.foreignKey!,
+								currentTableAlias!,
+							);
+							conditions.push(
+								nestedValue["$null"] ? `NOT ${exists}` : exists,
+							);
+							continue;
+						}
+
 						// Check if this is a simple foreign key filter (id with operators).
 						// Only belongsTo has the foreign key in this table.
 						const hasOnlyId =
@@ -959,7 +978,13 @@ export class MySQLQueryTranslator implements QueryTranslator {
 								targetSchema,
 							);
 
-							conditions.push(nestedCondition);
+							// The LEFT JOIN yields a row of nulls where nothing is
+							// related, which has no related record of its own either
+							conditions.push(
+								nestedCondition.includes("`$rel`")
+									? `(${relationAlias}.\`id\` IS NOT NULL AND ${nestedCondition})`
+									: nestedCondition,
+							);
 							continue;
 						}
 					}
@@ -1003,6 +1028,31 @@ export class MySQLQueryTranslator implements QueryTranslator {
 		}
 
 		return conditions.length > 0 ? conditions.join(" AND ") : "TRUE";
+	}
+
+	/**
+	 * Whether a record of `model` points at the current row. The alias cannot
+	 * be the name of a field or table, so it never hides the outer one.
+	 *
+	 * MySQL refuses to read the table an UPDATE or DELETE changes (error 1093),
+	 * except from a derived table. DISTINCT keeps that one from being merged.
+	 */
+	private relatedRecordExists(
+		model: string,
+		foreignKey: string,
+		outerAlias: string,
+	): string {
+		const table =
+			this.schemaRegistry.get(model)?.tableName ?? model.toLowerCase();
+		const fk = escapeIdentifier(foreignKey);
+		const source =
+			table === this.modifiedTable
+				? `(SELECT DISTINCT ${fk} FROM ${escapeIdentifier(table)})`
+				: escapeIdentifier(table);
+		return (
+			`EXISTS (SELECT 1 FROM ${source} AS \`$rel\` ` +
+			`WHERE \`$rel\`.${fk} = ${escapeIdentifier(outerAlias)}.\`id\`)`
+		);
 	}
 
 	/**
