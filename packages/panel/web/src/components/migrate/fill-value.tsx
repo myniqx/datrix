@@ -53,6 +53,7 @@ export function FillValue({
 
 	return (
 		<form
+			aria-labelledby={`${id}-label`}
 			className="grid max-w-xl grid-cols-[minmax(0,1fr)] gap-2"
 			onSubmit={(event) => {
 				event.preventDefault();
@@ -68,7 +69,11 @@ export function FillValue({
 				}
 			}}
 		>
-			<Label htmlFor={id}>
+			{/* A list has no single input, its button would be called like this */}
+			<Label
+				id={`${id}-label`}
+				{...(field.type !== "array" && { htmlFor: id })}
+			>
 				Value for these rows
 				<span className="font-normal text-muted-foreground text-xs">
 					{[field.type, describeRules(field)].filter(Boolean).join(" · ")}
