@@ -22,7 +22,7 @@ import { normalizeWhere, isLogicalOperator } from "./where";
 import { normalizePopulateArray } from "./populate";
 import { normalizeSelect } from "./select";
 import { processData } from "./data";
-import { normalizeOrderBy, validateOrderBy } from "./orderby";
+import { completeOrderBy, normalizeOrderBy, validateOrderBy } from "./orderby";
 import {
 	throwSchemaNotFound,
 	throwInvalidQueryType,
@@ -468,7 +468,14 @@ export class DatrixQueryBuilder<
 					...whereSpread,
 					...populateSpread,
 					...(normalizedOrderBy !== undefined && {
-						orderBy: normalizedOrderBy,
+						orderBy: completeOrderBy(
+							normalizedOrderBy,
+							this._schema,
+							(this.query.groupBy as readonly string[] | undefined) ??
+								(this.query.distinct
+									? (normalizedSelect as readonly string[])
+									: undefined),
+						),
 					}),
 					...(this.query.limit !== undefined && { limit: this.query.limit }),
 					...(this.query.offset !== undefined && { offset: this.query.offset }),

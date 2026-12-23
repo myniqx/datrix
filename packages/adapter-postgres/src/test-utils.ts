@@ -12,6 +12,8 @@ export interface TestDatabaseConfig {
 	readonly port?: number;
 	readonly user?: string;
 	readonly password?: string;
+	/** Sort text by the rules of this language (PostgreSQL 15 or newer) */
+	readonly icuLocale?: string;
 }
 
 /**
@@ -51,7 +53,7 @@ export async function createTestDatabase(
 			);
 			if (rowCount) return true;
 			await client.query(
-				`CREATE DATABASE "${dbName}" LC_COLLATE = 'C' LC_CTYPE = 'C.UTF-8' TEMPLATE = template0`,
+				`CREATE DATABASE "${dbName}"${config.icuLocale ? ` LOCALE_PROVIDER icu ICU_LOCALE '${config.icuLocale}'` : ""} LC_COLLATE = 'C' LC_CTYPE = 'C.UTF-8' TEMPLATE = template0`,
 			);
 			return false;
 		});

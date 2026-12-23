@@ -13,6 +13,7 @@ import type {
 	OrderByItem,
 	QueryPopulate,
 	QueryPopulateOptions,
+	SchemaDefinition,
 } from "@datrix/core";
 import { validateIdentifier } from "./helpers";
 
@@ -27,6 +28,7 @@ export interface SortSpec {
 
 export function buildSort(
 	orderBy: readonly OrderByItem<DatrixEntry>[] | undefined,
+	schema: SchemaDefinition | undefined,
 ): SortSpec | undefined {
 	if (!orderBy || orderBy.length === 0) return undefined;
 	const sort: Record<string, 1 | -1> = {};
@@ -34,7 +36,12 @@ export function buildSort(
 	for (const { field: name, direction, nulls } of orderBy) {
 		const field = name as string;
 		validateIdentifier(field);
-		if (nulls && nulls !== (direction === "asc" ? "first" : "last")) {
+		if (
+			nulls &&
+			nulls !== (direction === "asc" ? "first" : "last") &&
+			field !== "id" &&
+			!schema?.fields[field]?.required
+		) {
 			const rank = `_nulls_${field}`;
 			nullRanks[rank] = {
 				$cond: [{ $eq: [{ $ifNull: [`$${field}`, null] }, null] }, 1, 0],

@@ -29,10 +29,17 @@ export class PostgresInspector implements StructureInspector {
 			name: string;
 			isUnique: boolean;
 			column: string;
+			canPlaceEmpty: boolean;
+			emptyFirst: boolean;
 		}>(
-			`SELECT i.relname AS "name", ix.indisunique AS "isUnique", a.attname AS "column"
+			`SELECT i.relname AS "name", ix.indisunique AS "isUnique", a.attname AS "column",
+			        (am.amname = 'btree' AND con.oid IS NULL) AS "canPlaceEmpty",
+			        (ix.indoption[k.ord - 1] & 2) <> 0 AS "emptyFirst"
 			 FROM pg_index ix
 			 JOIN pg_class i ON i.oid = ix.indexrelid
+			 JOIN pg_am am ON am.oid = i.relam
+			 -- the index of a constraint cannot have another order
+			 LEFT JOIN pg_constraint con ON con.conindid = ix.indexrelid AND con.contype = 'u'
 			 CROSS JOIN LATERAL unnest(ix.indkey) WITH ORDINALITY AS k(attnum, ord)
 			 JOIN pg_attribute a ON a.attrelid = ix.indrelid AND a.attnum = k.attnum
 			 WHERE ix.indrelid = to_regclass($1)
@@ -45,14 +52,19 @@ export class PostgresInspector implements StructureInspector {
 			[this.translator.escapeIdentifier(tableName)],
 		);
 
-		const indexes = new Map<string, PhysicalIndex & { fields: string[] }>();
+		const indexes = new Map<
+			string,
+			PhysicalIndex & { fields: string[]; emptyFirst?: string[] }
+		>();
 		for (const row of result.rows) {
 			const index = indexes.get(row.name) ?? {
 				name: row.name,
 				unique: row.isUnique,
 				fields: [],
+				...(row.canPlaceEmpty && { emptyFirst: [] }),
 			};
 			index.fields.push(row.column);
+			if (row.emptyFirst) index.emptyFirst?.push(row.column);
 			indexes.set(row.name, index);
 		}
 		return [...indexes.values()];

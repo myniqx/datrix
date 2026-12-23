@@ -87,14 +87,8 @@ export class JsonQueryRunner {
 			);
 		}
 
-		// 3. Offset/Limit
-		const offset = query.offset ?? 0;
-
-		if (query.limit !== undefined) {
-			result = result.slice(offset, offset + query.limit);
-		} else if (offset > 0) {
-			result = result.slice(offset);
-		}
+		// 3. Offset/Limit. With `distinct` they count the rows of the result
+		if (!query.distinct) result = applyWindow(result, query);
 
 		// 4. Project & Distinct (distinct must run AFTER projection — it dedupes
 		// the projected shape, not the raw rows)
@@ -104,7 +98,7 @@ export class JsonQueryRunner {
 			result = this.project(result, effectiveSelect, query.distinct) as T[];
 		}
 
-		return result;
+		return query.distinct ? applyWindow(result, query) : result;
 	}
 
 	/**
@@ -139,15 +133,7 @@ export class JsonQueryRunner {
 		}
 
 		// 3. Offset/Limit
-		const offset = query.offset ?? 0;
-
-		if (query.limit !== undefined) {
-			result = result.slice(offset, offset + query.limit);
-		} else if (offset > 0) {
-			result = result.slice(offset);
-		}
-
-		return result;
+		return applyWindow(result, query);
 	}
 
 	// Exposed for Adapter's RETURNING clause usage
@@ -639,7 +625,7 @@ export class JsonQueryRunner {
 						fieldName,
 						schema,
 					);
-					if (!((coercedVal as number) > (coercedOp as number))) return false;
+					if (!(this.compare(coercedVal, coercedOp) > 0)) return false;
 					break;
 				}
 				case "$gte": {
@@ -649,7 +635,7 @@ export class JsonQueryRunner {
 						fieldName,
 						schema,
 					);
-					if (!((coercedVal as number) >= (coercedOp as number))) return false;
+					if (!(this.compare(coercedVal, coercedOp) >= 0)) return false;
 					break;
 				}
 				case "$lt": {
@@ -659,7 +645,7 @@ export class JsonQueryRunner {
 						fieldName,
 						schema,
 					);
-					if (!((coercedVal as number) < (coercedOp as number))) return false;
+					if (!(this.compare(coercedVal, coercedOp) < 0)) return false;
 					break;
 				}
 				case "$lte": {
@@ -669,7 +655,7 @@ export class JsonQueryRunner {
 						fieldName,
 						schema,
 					);
-					if (!((coercedVal as number) <= (coercedOp as number))) return false;
+					if (!(this.compare(coercedVal, coercedOp) <= 0)) return false;
 					break;
 				}
 				case "$in": {
@@ -795,38 +781,57 @@ export class JsonQueryRunner {
 		return value;
 	}
 
+	/** NaN if the values have no order. Text follows the locale of the adapter. */
+	private compare(a: unknown, b: unknown): number {
+		if (
+			this.adapter.collator &&
+			typeof a === "string" &&
+			typeof b === "string"
+		) {
+			return this.adapter.collator.compare(a, b);
+		}
+		if ((a as number) < (b as number)) return -1;
+		if ((a as number) > (b as number)) return 1;
+		return a === b ? 0 : NaN;
+	}
+
 	private sort(
 		a: Record<string, unknown>,
 		b: Record<string, unknown>,
 		orderBy: readonly FallbackOrderByItem[],
 	): number {
-		for (const order of orderBy) {
-			const fieldName = order.field;
-			const valA = this.coerceForComparison(
-				a[fieldName],
-				fieldName,
-				this.schema,
-			);
-			const valB = this.coerceForComparison(
-				b[fieldName],
-				fieldName,
-				this.schema,
-			);
+		for (const { field, direction, nulls } of orderBy) {
+			const valA = this.coerceForComparison(a[field], field, this.schema);
+			const valB = this.coerceForComparison(b[field], field, this.schema);
+			const emptyA = valA === null || valA === undefined;
+			const emptyB = valB === null || valB === undefined;
 
-			if (valA === valB) continue;
+			if (emptyA || emptyB) {
+				if (emptyA && emptyB) continue;
+				const first = nulls ?? (direction === "asc" ? "first" : "last");
+				return emptyA === (first === "first") ? -1 : 1;
+			}
 
-			const direction = order.direction === "asc" ? 1 : -1;
-
-			if (valA === null || valA === undefined)
-				return order.nulls === "first" ? -1 : 1;
-			if (valB === null || valB === undefined)
-				return order.nulls === "first" ? 1 : -1;
-
-			if (valA < valB) return -1 * direction;
-			if (valA > valB) return 1 * direction;
+			const order = this.compare(valA, valB);
+			if (order) return direction === "asc" ? order : -order;
 		}
 		return 0;
 	}
+}
+
+/** The rows `limit` and `offset` leave */
+export function applyWindow<T>(
+	rows: T[],
+	window: {
+		readonly limit?: number | undefined;
+		readonly offset?: number | undefined;
+	},
+): T[] {
+	const start = window.offset ?? 0;
+	if (window.limit !== undefined) {
+		return rows.slice(start, start + window.limit);
+	}
+	return start > 0 ? rows.slice(start) : rows;
 }
 
 /**

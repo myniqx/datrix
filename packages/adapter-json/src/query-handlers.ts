@@ -8,7 +8,7 @@ import {
 	QueryUpdateObject,
 	QueryUpsertObject,
 } from "@datrix/core";
-import { JsonQueryRunner } from "./runner";
+import { JsonQueryRunner, applyWindow } from "./runner";
 import { JsonPopulator } from "./populate";
 import {
 	applyDefaultValues,
@@ -54,15 +54,27 @@ export async function handleSelect<T extends DatrixEntry>(ctx: {
 		// objects, and the next write on this table would persist populated
 		// data to disk (see issue.md Part 2). Hydrate dates back to `Date`
 		// objects at the same boundary (storage is ISO strings, see Part 1).
-		rows = filtered.map((r) => hydrateDatesFromStorage(runner.tableSchema, { ...r }));
+		rows = filtered.map((r) =>
+			hydrateDatesFromStorage(runner.tableSchema, { ...r }),
+		);
 		const populator = new JsonPopulator(adapter);
 		rows = await populator.populate(rows, query);
 		// select: undefined means "all non-hidden scalar columns" (core issue 2.2,
 		// post-write refetch) — don't fall through to "keep every field".
-		const effectiveSelect = query.select ?? defaultSelectFromSchema(runner.tableSchema);
-		rows = applySelectRecursive<T>(rows, effectiveSelect, query.populate) as T[];
+		const effectiveSelect =
+			query.select ?? defaultSelectFromSchema(runner.tableSchema);
+		rows = applySelectRecursive<T>(
+			rows,
+			effectiveSelect,
+			query.populate,
+		) as T[];
 	} else if (query.groupBy && query.groupBy.length > 0) {
-		const filtered = await runner.filterAndSort(query);
+		// limit and offset count groups, not the records in them
+		const filtered = await runner.filterAndSort({
+			...query,
+			limit: undefined,
+			offset: undefined,
+		});
 		const groups = await groupRows(
 			filtered as unknown as Record<string, unknown>[],
 			query.groupBy,
@@ -72,7 +84,7 @@ export async function handleSelect<T extends DatrixEntry>(ctx: {
 		// select is validated to be a subset of groupBy (see builder.ts), so
 		// dropping `count` and keeping the group field values is exactly the
 		// projected shape the caller asked for.
-		rows = groups.map(
+		rows = applyWindow(groups, query).map(
 			({ count: _count, ...fields }) => fields,
 		) as unknown as T[];
 	} else {
@@ -83,7 +95,9 @@ export async function handleSelect<T extends DatrixEntry>(ctx: {
 		if (!query.select && !query.distinct) {
 			rows = rows.map((r) => ({ ...r })) as T[];
 		}
-		rows = rows.map((r) => hydrateDatesFromStorage(runner.tableSchema, r)) as T[];
+		rows = rows.map((r) =>
+			hydrateDatesFromStorage(runner.tableSchema, r),
+		) as T[];
 	}
 
 	return {
@@ -116,7 +130,7 @@ async function groupRows(
 		}
 		const groupValues: Record<string, unknown> = {};
 		for (const field of groupBy) {
-			groupValues[field] = row[field];
+			groupValues[field] = row[field] ?? null;
 		}
 		groups.set(key, { ...groupValues, count: 1 });
 	}
@@ -411,7 +425,9 @@ export async function handleDelete<T extends DatrixEntry>(ctx: {
 
 	const idsSet = new Set(idsToDelete);
 	const originalLength = tableData.data.length;
-	tableData.data = tableData.data.filter((d) => !idsSet.has(d["id"] as IdValue));
+	tableData.data = tableData.data.filter(
+		(d) => !idsSet.has(d["id"] as IdValue),
+	);
 
 	const deletedIds = rowsToDelete.map((r) => r["id"] as IdValue);
 	const rows = deletedIds.map((id) => ({ id })) as T[];

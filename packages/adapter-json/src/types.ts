@@ -29,6 +29,12 @@ export interface JsonAdapterConfig extends Record<string, unknown> {
 	 * Use this when running the JSON adapter without Datrix core (e.g. direct adapter usage or tests)
 	 */
 	standalone?: boolean;
+	/**
+	 * Language whose rules sort text, e.g. "tr" (BCP 47). By default text is
+	 * sorted by its character codes. Whether two texts are equal does not depend
+	 * on it.
+	 */
+	readonly locale?: string;
 }
 
 /**

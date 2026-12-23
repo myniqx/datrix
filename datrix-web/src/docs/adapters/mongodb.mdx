@@ -47,6 +47,8 @@ new MongoDBAdapter({
   replicaSet: "rs0",    // replica set name — required for transactions
 
   authSource: "admin",  // database used for authentication (default: "admin")
+
+  collation: { locale: "tr" },  // sort text by the rules of a language (default: by character codes)
 })
 ```
 
@@ -60,6 +62,16 @@ Two strategies are used depending on relation depth:
 - **Batched $in queries** — used for depth 2+. Collects IDs from parent rows, queries the target collection with `{ id: { $in: [...] } }`, then stitches results in memory. Supports recursive nested populate.
 
 FK columns needed for `belongsTo` relations (e.g. `authorId`) are automatically injected into projections even when not explicitly selected.
+
+---
+
+## Order of text
+
+By default, MongoDB sorts text by character codes: `Z` comes before `a`, and `ş` after `z`. **New in Unreleased:** `collation` sets the rules of a language, e.g. `{ locale: "tr" }`. All [options of MongoDB](https://www.mongodb.com/docs/manual/reference/collation/) can be used, except those that make different texts equal.
+
+- It applies to **collections created from then on**, with all their indexes and queries. MongoDB cannot change the collation of an existing collection, so these stay as they are. To convert one, use [`datrix export` and `datrix import`](/docs/cli) with the new setting; import creates the collections again.
+- Filters and `unique` still respect case and accents. A `strength` below 3, `numericOrdering` and `alternate: "shifted"` would change that, and connecting fails with them. As on MySQL, a few texts that only look different to a computer are equal, e.g. "é" as one or as two characters; see [Exceptions](/docs/adapters/mysql#exceptions).
+- Text operators (`$like`, `$contains`, `$startsWith`, `$icontains`, ...) do not depend on it. In these collections, `$startsWith` and `$like` have to read the whole index instead of a part of it.
 
 ---
 
@@ -82,6 +94,8 @@ If a migration fails during phase 2, collections created in phase 1 may remain a
 ---
 
 ## Known limitations
+
+- **New in Unreleased:** entries in `indexes` without `unique` have the id as an additional last field, which sorting needs. `datrix doctor --fix` adds it to indexes of older versions.
 
 - Transaction rollback does not undo collection creation. If a migration fails after phase 1, the created collection remains.
 - No partial or expression indexes in `indexes`. Only simple field indexes with an optional unique constraint.

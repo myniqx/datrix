@@ -4,7 +4,7 @@
  * Type definitions specific to MongoDB adapter.
  */
 
-import type { Document, Filter, UpdateFilter } from "mongodb";
+import type { CollationOptions, Document, Filter, UpdateFilter } from "mongodb";
 import type { SortSpec } from "./find";
 
 /**
@@ -33,6 +33,16 @@ export interface MongoDBConfig {
 	readonly replicaSet?: string;
 	/** Auth source database */
 	readonly authSource?: string;
+	/**
+	 * Rules of a language for sorting text, e.g. `{ locale: "tr" }`. By default
+	 * text is sorted by its bytes.
+	 *
+	 * Applies to the collections Datrix creates from now on, with their indexes
+	 * and every query on them. MongoDB cannot change the collation of an existing
+	 * collection. Options that make different texts equal are refused, because
+	 * filters and `unique` would ignore the difference as well.
+	 */
+	readonly collation?: CollationOptions;
 }
 
 /**

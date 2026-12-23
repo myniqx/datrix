@@ -56,6 +56,7 @@ import {
 	uniqueIndexFilter,
 } from "./unique-index";
 import { fillForeignKey, findRows } from "./rows";
+import { assertExactCollation } from "./collation";
 import type { QueryObject, QuerySelectObject } from "@datrix/core";
 import type { DatrixEntry } from "@datrix/core";
 import type {
@@ -102,6 +103,14 @@ import { getSchemaIdKind } from "@datrix/core";
 import type { IdValue } from "@datrix/core";
 
 /**
+ * Whether an index, or another one on the same columns, has the id in the
+ * direction `orderBy` needs. See createIndex for the ones that do not.
+ */
+function isSortedById(key: Document, keys: ReadonlySet<string>): boolean {
+	return "id" in key && keys.has(JSON.stringify({ ...key, id: 1 }));
+}
+
+/**
  * MongoDB adapter implementation
  */
 export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
@@ -130,13 +139,20 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 		return {
 			async getIndexes(tableName) {
 				const indexes = await db.collection(tableName).indexes();
+				const keys = new Set(indexes.map((i) => JSON.stringify(i.key)));
 				return indexes.flatMap((i) => {
 					const empty = emptyAsValue(i);
 					if (!empty) return [];
+					const columns = Object.keys(i.key);
+					const unique = i.unique ?? false;
+					const endsWithId = !unique && columns.at(-1) === "id";
 					return {
 						name: i.name!,
-						fields: Object.keys(i.key),
-						unique: i.unique ?? false,
+						fields: endsWithId ? columns.slice(0, -1) : columns,
+						unique,
+						...(endsWithId && { endsWithId: true as const }),
+						...(!unique &&
+							!isSortedById(i.key, keys) && { lacksId: true as const }),
 						...(empty.length > 0 && { emptyAsValue: empty }),
 					};
 				});
@@ -182,6 +198,7 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 		this._translator = new MongoDBQueryTranslator(schemas);
 
 		try {
+			assertExactCollation(this.config.collation);
 			this.nativeClient = new NativeMongoClientClass(this.config.uri, {
 				maxPoolSize: this.config.maxPoolSize ?? 10,
 				minPoolSize: this.config.minPoolSize ?? 2,
@@ -991,7 +1008,12 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 
 		try {
 			// Create collection
-			await this.db!.createCollection(schema.tableName!);
+			await this.db!.createCollection(schema.tableName!, {
+				...(this.config.collation &&
+					schema.name !== DATRIX_META_MODEL && {
+						collation: this.config.collation,
+					}),
+			});
 
 			// _datrix is a key/value meta collection - index on `key`, not `id`
 			const collection = this.db!.collection(schema.tableName!);
@@ -1461,19 +1483,33 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 				getColumnName(schema?.fields, fieldName),
 			);
 
-			const indexSpec: Record<string, 1> = {};
+			const indexSpec: Record<string, 1 | -1> = {};
 			for (const field of mappedFields) {
 				indexSpec[field] = 1;
 			}
+			// Core sorts records with equal values by id, which the index has to
+			// contain for that. SQL databases do not need it: InnoDB adds the
+			// primary key by itself, and PostgreSQL sorts only the equal ones.
+			if (!index.unique) indexSpec["id"] = 1;
 
 			const filter = index.unique
 				? uniqueIndexFilter(mappedFields, schema)
 				: undefined;
-			await collection.createIndex(indexSpec, {
+			const options = {
 				unique: index.unique ?? false,
 				name: indexName,
 				...(filter && { partialFilterExpression: filter }),
-			});
+			};
+			try {
+				await collection.createIndex(indexSpec, options);
+			} catch (error) {
+				// 85 = IndexOptionsConflict: `["no"]` and `["no", "id"]` are the same
+				// index here. The other one serves `orderBy`, this one has to differ.
+				if (index.unique || (error as { code?: unknown }).code !== 85) {
+					throw error;
+				}
+				await collection.createIndex({ ...indexSpec, id: -1 }, options);
+			}
 		} catch (error) {
 			if (error instanceof DatrixAdapterError) throw error;
 			const message = error instanceof Error ? error.message : String(error);

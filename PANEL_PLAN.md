@@ -223,8 +223,8 @@ Decisions:
   loaded, so "next" works before the count is there. The count depends on the
   filter only; page and order do not run it again. See the numbers below.
 - **Order:** the id is always the last criterion, otherwise pages could overlap.
-  Where null is placed is left to the database (first or last): `nulls` would
-  keep MySQL and descending PostgreSQL queries from using an index.
+  Records without a value count as the lowest value, the default of `orderBy`:
+  `nulls` would keep the databases from using an index.
 - **Columns:** the label field, then the first fields of the schema, 8 at most.
   hasMany and manyToMany are not shown by default, they need an extra query on a
   column that may have no index. The chosen columns are in the URL and are also
@@ -264,6 +264,9 @@ Fixed outside the panel, because system tables and relation filters failed:
   all links after every operation on every kind of relation.
 - `populate`: `_fk` in the result on MySQL, empty `hasOne` / `hasMany` on MongoDB,
   lost dot paths. `populate-matrix.test.ts` compares complete results.
+- `orderBy`: null was in another place on every database, records with equal values
+  had no fixed order, and json ignored groups in `limit`. `sort-matrix.test.ts`
+  compares every field type, `sort-language.test.ts` text in Turkish.
 
 Known and not fixed:
 
@@ -271,8 +274,6 @@ Known and not fixed:
   of the file, i.e. the hidden foreign key of a `multiple` field in `media`.
 - Linking a missing id on `hasOne` / `hasMany` is not refused: nothing is linked,
   and `set` still removes the old links. `belongsTo` and `manyToMany` refuse it.
-- Without `nulls`, records without a value come last on json, first on MySQL and
-  MongoDB (ascending), and last on PostgreSQL (ascending, first if descending).
 - `delete` and `update` in a relation reach records of other parents as well.
 
 Count on one million rows through Datrix, median of 5 runs, data in memory (a

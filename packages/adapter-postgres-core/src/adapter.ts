@@ -7,7 +7,7 @@
 
 import type { PgConnection, PgRunner } from "./driver";
 
-import { PostgresQueryTranslator } from "./query-translator";
+import { PostgresQueryTranslator, isOptionalColumn } from "./query-translator";
 import type { PostgresCoreConfig } from "./types";
 import { getPostgresTypeWithModifiers } from "./types";
 import { QueryObject } from "@datrix/core";
@@ -47,6 +47,7 @@ import {
 import { DATRIX_META_MODEL, DATRIX_META_KEY_PREFIX } from "@datrix/core";
 import {
 	applyMetaIndexOperation,
+	getColumnName,
 	getFieldReference,
 	getIndexName,
 	isSameReference,
@@ -621,6 +622,8 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 				return oldFields[column];
 			};
 
+			const optionalityChanged: string[] = [];
+
 			for (const op of operations) {
 				const statements: string[] = [];
 
@@ -654,6 +657,13 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 
 					case "modifyColumn": {
 						const oldDefinition = await getOldField(op.column);
+						if (
+							oldDefinition &&
+							(oldDefinition.required === true) !==
+								(op.newDefinition.required === true)
+						) {
+							optionalityChanged.push(op.column);
+						}
 						const references = getFieldReference(op.newDefinition);
 						const referencesChanged = !isSameReference(
 							getFieldReference(oldDefinition),
@@ -755,6 +765,9 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 					operations,
 					queryRunner!,
 				);
+				for (const column of optionalityChanged) {
+					await this.rebuildIndexes(tableName, column, queryRunner);
+				}
 			}
 		} catch (error) {
 			if (error instanceof DatrixAdapterError) throw error;
@@ -853,6 +866,33 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 	}
 
 	/**
+	 * Create the recorded indexes on a column again: whether it is optional
+	 * decides about the position of nulls in them
+	 */
+	private async rebuildIndexes(
+		tableName: string,
+		column: string,
+		queryRunner: PgRunner,
+	): Promise<void> {
+		const schema = await this.readSchemaMeta(tableName, queryRunner);
+		for (const index of schema?.indexes ?? []) {
+			const columns = index.fields.map((f) => getColumnName(schema!.fields, f));
+			// One with a column that is renamed as well is replaced by core
+			if (
+				!columns.includes(column) ||
+				!columns.every((name) => schema!.fields[name])
+			) {
+				continue;
+			}
+			const name = this.getTranslator().escapeIdentifier(
+				getIndexName(tableName, index),
+			);
+			await queryRunner.query(`DROP INDEX IF EXISTS ${name}`);
+			await this.createIndex(tableName, index, schema, queryRunner);
+		}
+	}
+
+	/**
 	 * Create the physical index
 	 */
 	private async createIndex(
@@ -878,8 +918,15 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 				return fieldName;
 			});
 
+			// Only this order of nulls serves `orderBy`, see translateOrderBy
+			const ordered = index.type === undefined || index.type === "btree";
 			const fields = mappedFields
-				.map((f) => this.getTranslator().escapeIdentifier(f))
+				.map((column) => {
+					const name = this.getTranslator().escapeIdentifier(column);
+					return ordered && isOptionalColumn(schema, column)
+						? `${name} NULLS FIRST`
+						: name;
+				})
 				.join(", ");
 			const unique = index.unique ? "UNIQUE " : "";
 			const using = index.type ? ` USING ${index.type.toUpperCase()}` : "";

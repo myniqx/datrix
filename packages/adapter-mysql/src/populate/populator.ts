@@ -582,6 +582,7 @@ export class MySQLPopulator {
 			options.orderBy && options.orderBy.length > 0
 				? buildOrderByClause(
 						options.orderBy as unknown as readonly OrderByItem<DatrixEntry>[],
+						this.translator.findSchema(targetTable),
 						"t",
 					)
 				: "";

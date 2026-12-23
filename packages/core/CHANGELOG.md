@@ -4,6 +4,10 @@
 
 ### Patch Changes
 
+- **Breaking:** `orderBy` takes records without a value for the lowest value on every database: first with `asc`, last with `desc`. This changes PostgreSQL and json; `nulls` still sets another position.
+- **Breaking:** `orderBy` on `json` and `array` fields is refused.
+- Records with equal sort values are ordered by id, in the direction of the last field, so that pages do not repeat or skip records.
+- The doctor finds indexes of older versions that do not serve `orderBy` on PostgreSQL and MongoDB, and creates them again.
 - **Breaking:** unlinking a `hasOne` / `hasMany` record whose foreign key is required fails with `VALIDATION_FAILED` on every database, and `disconnect: true` on `hasMany` / `manyToMany` is refused instead of ignored.
 - **Fixed:** relation writes: `{ delete: true }` and `{ id }` were refused, the same id twice in a `manyToMany` list failed, `set` lost `connect`, `create` with `disconnect: [id]` on `belongsTo` lost the new record, and an empty `connect` cleared the link.
 - **Fixed:** required relations can be created together with the record, from both sides. A required parent can be replaced and deleted in one update without losing the record.

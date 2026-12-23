@@ -252,6 +252,7 @@ datrix doctor --fix --null-orphans   # also clear foreign keys that point at mis
 | Text comparison (MySQL, MariaDB) | Tables from 0.3.2 or older, which ignore case and accents (New in Unreleased) | Converts them, see below |
 | Column records | A column that exists but is not recorded, or the reverse (e.g. a migration that failed halfway on MySQL) | Records the column as the schema declares it, or removes the record |
 | Index records | An index that exists but is not recorded, or the reverse | Corrects the record; the index itself is not touched |
+| Index records (PostgreSQL, MongoDB) | An index of an older version that does not help with `orderBy` (New in Unreleased) | Creates the index again |
 | Unique fields | A `unique` field the database does not enforce | Creates the unique index; if there are duplicates, only lists them |
 | Unique fields (MongoDB) | A unique index that allows only one document without a value (New in Unreleased) | Creates the index again |
 | Foreign key constraints | A relation without a constraint, or with a different target / `onDelete` / `onUpdate` | Creates or replaces the constraint |

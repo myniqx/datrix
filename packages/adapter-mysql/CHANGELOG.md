@@ -4,6 +4,7 @@
 
 ### Patch Changes
 
+- `nulls` in `orderBy` no longer keeps MySQL from using an index if it asks for the default position or the field is required.
 - **Fixed:** populated records had an additional `_fk` field with a nested `populate`, `where`, `orderBy`, `limit` or `offset`, and a nested `belongsTo` relation was missing instead of `null` if no record had one.
 - **Fixed:** a foreign key that is in `select` was missing if its relation was populated.
 - **Breaking:** new tables respect case and accents in `$eq`, `$ne`, `$in`, `$nin`, `groupBy` and `unique`, as on the other databases (collation `utf8mb4_0900_as_cs`, on MariaDB `utf8mb4_uca1400_nopad_as_cs`). Convert existing tables with `datrix doctor --fix`.

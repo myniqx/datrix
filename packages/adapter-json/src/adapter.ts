@@ -60,6 +60,21 @@ import {
 import { isInTransactionContext } from "./tx-context";
 import { atomicWriteFile } from "./fs-utils";
 
+function createCollator(locale: string): Intl.Collator {
+	try {
+		// Unknown languages would silently get the order of the system
+		if (Intl.Collator.supportedLocalesOf(locale).length > 0) {
+			return new Intl.Collator(locale);
+		}
+	} catch {
+		// Not a language tag
+	}
+	throwConnectionError({
+		adapter: "json",
+		message: `Unknown locale ${JSON.stringify(locale)}: expected a language such as "tr" or "de-AT"`,
+	});
+}
+
 /**
  * JSON File Adapter
  */
@@ -72,6 +87,8 @@ export class JsonAdapter implements DatabaseAdapter<JsonAdapterConfig> {
 	private lock: SimpleLock;
 	private cacheEnabled: boolean;
 	private readLockEnabled: boolean;
+	/** Order of text by `config.locale`; absent without one */
+	readonly collator: Intl.Collator | undefined;
 	/** Absent when the adapter is used without Datrix */
 	private schemas: ISchemaRegistry | undefined;
 
@@ -122,6 +139,8 @@ export class JsonAdapter implements DatabaseAdapter<JsonAdapterConfig> {
 		);
 		this.cacheEnabled = config.cache !== false; // default: true
 		this.readLockEnabled = config.readLock === true; // default: false
+		this.collator =
+			config.locale === undefined ? undefined : createCollator(config.locale);
 	}
 
 	/**

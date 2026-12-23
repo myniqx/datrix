@@ -508,6 +508,7 @@ export class MongoDBPopulator<T extends DatrixEntry> {
 						order: buildSort(
 							options.orderBy as
 								readonly OrderByItem<DatrixEntry>[] | undefined,
+							this.translator.getSchema(targetCollection),
 						),
 						projection,
 					},
@@ -585,6 +586,7 @@ export class MongoDBPopulator<T extends DatrixEntry> {
 		// $sort for orderBy
 		const order = buildSort(
 			options.orderBy as readonly OrderByItem<DatrixEntry>[] | undefined,
+			this.translator.getSchema(targetCollection),
 		);
 		const sorting = order && sortStages(order);
 		if (sorting) innerPipeline.push(...sorting.stages);

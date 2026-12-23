@@ -213,6 +213,18 @@ export interface PhysicalIndex {
 	 * them fits. Absent when no column does, as in SQL.
 	 */
 	readonly emptyAsValue?: readonly string[];
+	/**
+	 * The id follows the columns in `fields`, for sorting. Not a part of `fields`
+	 * because the schema need not name it.
+	 */
+	readonly endsWithId?: true;
+	/** The id should follow the columns, but does not: made by an older version */
+	readonly lacksId?: true;
+	/**
+	 * Columns in which rows without a value are placed first, where the index can
+	 * choose that. It serves `orderBy` only if these are the optional columns.
+	 */
+	readonly emptyFirst?: readonly string[];
 }
 
 /**

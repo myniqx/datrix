@@ -72,7 +72,21 @@ All migration operations map directly to native PostgreSQL DDL (`CREATE TABLE`, 
 
 ---
 
+## Order of text
+
+`orderBy` on text follows the collation of your database, which Datrix does not change. Choose it when you create the database, for example for Turkish (PostgreSQL 15 or newer):
+
+```sql
+CREATE DATABASE mydb TEMPLATE template0 LOCALE_PROVIDER icu ICU_LOCALE 'tr' LOCALE 'C.UTF-8';
+```
+
+Filters and `unique` always compare the exact text.
+
+---
+
 ## Known limitations
+
+- **New in Unreleased:** a `unique` field that is not required has no index that serves `orderBy`, because PostgreSQL places nulls last in the index of a constraint. Add an entry to `indexes` if you sort many records by such a field.
 
 - No partial or expression indexes. Only simple field indexes with an optional unique constraint.
 - **New in 0.2.1:** `upsert` / `upsertMany` use `INSERT ... ON CONFLICT (conflictOn) DO UPDATE`, so only the `conflictOn` target is matched.

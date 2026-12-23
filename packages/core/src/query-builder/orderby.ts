@@ -186,6 +186,15 @@ export function validateOrderBy<T extends DatrixEntry>(
 			);
 		}
 
+		if (fieldDef.type === "json" || fieldDef.type === "array") {
+			throwInvalidValue(
+				"orderBy",
+				field,
+				`${fieldDef.type} field`,
+				`a field with a single value — databases do not agree on the order of ${fieldDef.type} values`,
+			);
+		}
+
 		if (direction !== "asc" && direction !== "desc") {
 			throwInvalidValue("orderBy", field, direction, '"asc" | "desc"');
 		}
@@ -194,4 +203,68 @@ export function validateOrderBy<T extends DatrixEntry>(
 			throwInvalidValue("orderBy", field, nulls, '"first" | "last"');
 		}
 	}
+}
+
+/**
+ * Give records with equal sort values a fixed order, so that pages neither
+ * repeat nor skip one: by id, in the direction of the last field. In that
+ * direction an index on the field and the id can be read as it is.
+ *
+ * @param orderBy - Validated orderBy
+ * @param schema - Schema the fields belong to
+ * @param distinctFields - With `distinct` or `groupBy`: the fields that make up
+ *   a result row, which has no id of its own
+ */
+export function completeOrderBy<T extends DatrixEntry>(
+	orderBy: QueryOrderBy<T> | undefined,
+	schema: SchemaDefinition,
+	distinctFields?: readonly string[],
+): QueryOrderBy<T> | undefined {
+	if (orderBy === undefined || orderBy.length === 0) return orderBy;
+
+	const items = orderBy as readonly FallbackOrderByItem[];
+	const sorted = new Set(items.map((item) => item.field));
+	if (isUniqueOrder(sorted, schema)) return orderBy;
+
+	const direction = items[items.length - 1]!.direction;
+	const rest = (distinctFields ?? ["id"]).filter((field) => {
+		const type = schema.fields[field]?.type;
+		return (
+			type !== undefined &&
+			type !== "json" &&
+			type !== "array" &&
+			!sorted.has(field)
+		);
+	});
+	return [
+		...items,
+		...rest.map((field) => ({ field, direction })),
+	] as unknown as QueryOrderBy<T>;
+}
+
+/** Whether no two records can have the same values in these fields */
+function isUniqueOrder(
+	sorted: ReadonlySet<string>,
+	schema: SchemaDefinition,
+): boolean {
+	const isUnique = (name: string): boolean => {
+		const field = schema.fields[name];
+		return (
+			field !== undefined &&
+			"unique" in field &&
+			field.unique === true &&
+			field.required === true
+		);
+	};
+	return (
+		sorted.has("id") ||
+		[...sorted].some(isUnique) ||
+		(schema.indexes ?? []).some(
+			(index) =>
+				index.unique &&
+				index.fields.every(
+					(name) => sorted.has(name) && schema.fields[name]?.required === true,
+				),
+		)
+	);
 }

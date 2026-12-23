@@ -1142,7 +1142,7 @@ export class PostgresPopulator {
 		if (!needsWindow) {
 			let orderSQL = "";
 			if (options.orderBy && options.orderBy.length > 0) {
-				orderSQL = ` ORDER BY ${this.buildOrderBySQL(options.orderBy)}`;
+				orderSQL = ` ORDER BY ${this.translator.translateOrderBy(options.orderBy, targetTable, "t")}`;
 			}
 
 			const sql = `
@@ -1155,7 +1155,7 @@ export class PostgresPopulator {
 
 		const partitionOrderSQL =
 			options.orderBy && options.orderBy.length > 0
-				? this.buildOrderBySQL(options.orderBy)
+				? this.translator.translateOrderBy(options.orderBy, targetTable, "t")
 				: `t."id"`;
 
 		const params = [...whereParams];
@@ -1187,24 +1187,10 @@ export class PostgresPopulator {
         WHERE ${fkSelectExpr} = ANY($1)${whereSQL}
       ) w
       WHERE TRUE${boundsSQL}
+      ORDER BY w._rn
     `;
 
 		return { sql, params };
-	}
-
-	/**
-	 * Shared ORDER BY builder for populate options (target table aliased "t").
-	 */
-	private buildOrderBySQL<T extends DatrixEntry>(
-		orderBy: NonNullable<QueryPopulateOptions<T>["orderBy"]>,
-	): string {
-		return orderBy
-			.map((item) => {
-				let s = `t.${this.translator.escapeIdentifier(item.field as string)} ${item.direction.toUpperCase()}`;
-				if (item.nulls) s += ` NULLS ${item.nulls.toUpperCase()}`;
-				return s;
-			})
-			.join(", ");
 	}
 
 	/**

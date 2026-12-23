@@ -19,7 +19,7 @@ import type {
 import { throwInvalidField, throwInvalidValue } from "./error-helper";
 import { normalizeSelect } from "./select";
 import { normalizeWhere } from "./where";
-import { normalizeOrderBy, validateOrderBy } from "./orderby";
+import { completeOrderBy, normalizeOrderBy, validateOrderBy } from "./orderby";
 
 /**
  * Maximum nesting depth for populate clauses to prevent stack overflow
@@ -216,7 +216,9 @@ export function normalizePopulate<T extends DatrixEntry>(
 					registry,
 				),
 				...(normalizedWhere !== undefined && { where: normalizedWhere }),
-				...(normalizedOrderBy !== undefined && { orderBy: normalizedOrderBy }),
+				...(normalizedOrderBy !== undefined && {
+					orderBy: completeOrderBy(normalizedOrderBy, targetSchema),
+				}),
 				...(value.limit !== undefined && { limit: value.limit }),
 				...(value.offset !== undefined && { offset: value.offset }),
 				// Recursively process nested populate

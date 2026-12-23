@@ -419,7 +419,7 @@ export class MySQLQueryTranslator implements QueryTranslator {
 		// joins can introduce ambiguous column names)
 		if (query.orderBy && query.orderBy.length > 0) {
 			parts.push(
-				`ORDER BY ${buildOrderByClause(query.orderBy as unknown as readonly OrderByItem<DatrixEntry>[], query.table)}`,
+				`ORDER BY ${buildOrderByClause(query.orderBy as unknown as readonly OrderByItem<DatrixEntry>[], this.findSchema(query.table), query.table)}`,
 			);
 		}
 
@@ -647,6 +647,12 @@ export class MySQLQueryTranslator implements QueryTranslator {
 			? `JOIN (SELECT DISTINCT ${table}.\`id\` FROM ${table} WHERE ${sql}) AS \`_match\` ON \`_match\`.\`id\` = ${table}.\`id\``
 			: undefined;
 		return { sql, params, join };
+	}
+
+	/** Schema of a table; undefined for one that is not in the registry */
+	findSchema(tableName: string): SchemaDefinition | undefined {
+		const modelName = this.schemaRegistry.findModelByTableName(tableName);
+		return modelName ? this.schemaRegistry.get(modelName) : undefined;
 	}
 
 	/**

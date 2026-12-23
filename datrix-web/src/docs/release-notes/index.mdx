@@ -18,8 +18,9 @@ Adds a [local web panel](/docs/cli/panel), and fixes unique fields, foreign keys
 2. **MongoDB:** run [`datrix doctor --fix`](/docs/cli#datrix-doctor) if you have `unique` fields or unique `indexes`. The former were not enforced before, the latter allowed only one document without a value. Duplicates are listed and have to be corrected by hand first.
 3. **MySQL / MariaDB:** run `datrix doctor --fix` as well. A field that became `unique` after its table was created has no index yet.
 4. **MySQL / MariaDB:** `datrix doctor --fix` also converts your tables, so that filters and `unique` respect case and accents (see below). Large tables take time and block writes: plan it, stop the application and make a backup. Until then, existing tables behave as before.
-5. **MariaDB:** 10.11 or newer is needed. MySQL stays at 8.0.16.
-6. Run `datrix migrate`, even if you changed no schema. It can show changes to foreign keys that were defined wrongly before (see below).
+5. **PostgreSQL and MongoDB:** run `datrix doctor --fix` if you have `indexes`. Until then, sorting by such a field cannot use its index (see below). Creating an index again takes time on large tables and blocks writes to them on PostgreSQL.
+6. **MariaDB:** 10.11 or newer is needed. MySQL stays at 8.0.16.
+7. Run `datrix migrate`, even if you changed no schema. It can show changes to foreign keys that were defined wrongly before (see below).
 
 **Breaking: `$startsWith` and `$endsWith` are case-sensitive on every database.** On PostgreSQL and MongoDB they ignored case; on MySQL / MariaDB and JSON nothing changes. If you rely on it, use the new `$istartsWith` and `$iendsWith`, also in API requests (`where[name][$istartsWith]=an`). With an adapter from an older version, the new operators fail with "Unsupported operator".
 
@@ -40,6 +41,32 @@ If users log in with a name or an address, store it in lower case, or `unique` n
 This applies to new tables at once, and to existing ones after [`datrix doctor --fix`](/docs/cli#converting-tables-on-mysql-and-mariadb). To keep the old behavior, set `collation: "utf8mb4_unicode_ci"` in the adapter config. The operators that ignore case (`$ilike`, `$icontains`, ...) and `$regex` with the `i` flag now respect accents in all tables: `{ name: { $ilike: "ann" } }` finds "Ann" and "ann", but not "Änn".
 
 **New: `collation` for MySQL / MariaDB** sorts by the rules of a language, for example Turkish, with ş between s and t. See [Comparing and sorting text](/docs/adapters/mysql#comparing-and-sorting-text).
+
+**Breaking on PostgreSQL and JSON: `orderBy` places records without a value the same way everywhere.** They count as the lowest value: first with `asc`, last with `desc`. On MySQL / MariaDB and MongoDB nothing changes.
+
+```typescript
+// Tasks: 1 is due in May, 2 in June, 3 has no due date
+
+await datrix.findMany("task", { orderBy: ["due"] });
+// before: 1, 2, 3        now: 3, 1, 2
+
+await datrix.findMany("task", { orderBy: ["-due"] });
+// before: 3, 2, 1 on PostgreSQL        now: 2, 1, 3
+
+// Keep them last
+await datrix.findMany("task", {
+	orderBy: [{ field: "due", direction: "asc", nulls: "last" }],
+});
+// 1, 2, 3
+```
+
+This position is the one MySQL and MongoDB can read from an index. On PostgreSQL, Datrix now creates indexes that fit, and `doctor --fix` replaces the old ones.
+
+**Changed: records with equal values are sorted by id**, in the direction of the last field, so that pages no longer repeat or skip records. See [orderBy](/docs/core/query#orderby).
+
+**Breaking: `orderBy` on `json` and `array` fields is refused.** Every database had another order, or none.
+
+**New: text in the order of a language on [MongoDB](/docs/adapters/mongodb#order-of-text) and [JSON](/docs/adapters/json#order-of-text)**, with `collation: { locale: "tr" }` and `locale: "tr"`.
 
 **Breaking on PostgreSQL and MySQL / MariaDB: `$not` around a relation, and null checks below one.** Both now give the same records as MongoDB and JSON. A filter on a relation asks whether there is a related record that matches; `$not` finds all others, including records without a related one.
 
@@ -121,6 +148,7 @@ This also applies to `update`, `delete`, `count` and API requests, so check such
   - MongoDB: `hasOne` and `hasMany` came back empty if the relation back to the parent was populated below them. Foreign keys that were not asked for were in the result, `limit: 0` failed, and `nulls` in `orderBy` was ignored, also without `populate`.
   - PostgreSQL, MySQL / MariaDB, MongoDB: a foreign key that is in `select` was missing if its relation was populated.
   - JSON adapter: fields that never had a value were missing in the result instead of `null`.
+- JSON adapter: `limit` and `offset` with `distinct` or `groupBy` counted the records instead of the rows of the result.
 - `{ team: 5, teamId: { $ne: 3 } }` in one filter lost one of the two conditions.
 - MongoDB: a link to a missing record fails with `ADAPTER_FOREIGN_KEY_CONSTRAINT`, as everywhere else.
 - JSON adapter: deleting a record left links to it in other records of the same model, and `cascade` in a circle never ended. Links to missing records were accepted in the hidden foreign key of a `hasOne` or `hasMany` relation.
