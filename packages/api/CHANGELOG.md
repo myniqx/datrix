@@ -8,6 +8,8 @@
 - Calls the new `checkLinks` of `upload` before every write, which checks linked files against `allowedTypes` and `maxSize` of the field.
 - The `password`, `passwordSalt` and `resetToken` fields of the authentication schema are marked `sensitive`, so tools such as `datrix panel` mask them. No migration is needed.
 - **Breaking:** the authentication schema has no CRUD routes any more, as if it were listed in `excludeSchemas`. To change a role, use `datrix.update("authentication", ...)` in your own code.
+- **Behavior change:** emails of accounts are stored in lower case, and register, login and forgot-password accept them in any case. Existing accounts are found without a migration. Failed logins and registrations read the whole authentication table for it.
+- **Fixed:** of two registrations with the same email at the same moment, one was answered with 400 instead of 409.
 - A password reset ends the sessions of the account. Custom session stores need the new optional method `deleteByUser(userId)` for it.
 - **Fixed:** `forgot-password` answered with an error when `onForgotPassword` failed. The error is logged now, and the answer is the same as always.
 - **Fixed:** the auth endpoints answered 500 instead of 400 to a body that is not a JSON object.

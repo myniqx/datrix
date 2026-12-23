@@ -14,6 +14,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Datrix, SelectClause } from "@datrix/core";
 import { DEFAULT_API_AUTH_CONFIG } from "@datrix/core";
+import { AccountFinder, normalizeEmail } from "../auth/email";
 import { AuthManager } from "../auth/manager";
 import type { AuthConfig } from "../auth/types";
 import { jsonResponse, extractSessionId, datrixErrorResponse } from "./utils";
@@ -38,6 +39,29 @@ const DUMMY_SALT = "0".repeat(64);
  */
 function hashResetToken(token: string): string {
 	return createHash("sha256").update(token).digest("hex");
+}
+
+function isUniqueViolation(error: unknown): boolean {
+	return (
+		error instanceof DatrixError && error.code === "ADAPTER_UNIQUE_CONSTRAINT"
+	);
+}
+
+/**
+ * MongoDB refuses a write (error 112) while another transaction writes the same
+ * unique value. Once that one is done, the write works or is a duplicate.
+ */
+async function retryWriteConflict<T>(write: () => Promise<T>): Promise<T> {
+	for (let delay = 10; ; delay *= 2) {
+		try {
+			return await write();
+		} catch (error) {
+			const isConflict =
+				error instanceof DatrixError && error.context?.["mongoCode"] === 112;
+			if (!isConflict || delay > 500) throw error;
+			await new Promise((resolve) => setTimeout(resolve, delay));
+		}
+	}
 }
 
 /**
@@ -85,6 +109,11 @@ export function createAuthHandlers<
 	const authSchemaName = authConfig.authSchemaName ?? "authentication";
 	const userEmailField = authConfig.userSchema?.email ?? "email";
 	const defaultRole = authConfig.defaultRole;
+	const accounts = new AccountFinder(datrix, authSchemaName);
+
+	function emailTaken() {
+		return handlerError.conflict("User with this email already exists");
+	}
 
 	function isSecureRequest(request: Request): boolean {
 		return new URL(request.url).protocol === "https:";
@@ -139,11 +168,12 @@ export function createAuthHandlers<
 			}
 
 			const body = await readBody(request);
-			const { email, password, ...extraData } = body;
+			const { email: typedEmail, password, ...extraData } = body;
 
-			if (!email || typeof email !== "string") {
+			if (!typedEmail || typeof typedEmail !== "string") {
 				throw handlerError.invalidBody("Email is required");
 			}
+			const email = normalizeEmail(typedEmail);
 
 			if (!password || typeof password !== "string") {
 				throw handlerError.invalidBody("Password is required");
@@ -156,13 +186,10 @@ export function createAuthHandlers<
 			delete extraData["updatedAt"];
 			delete extraData[userEmailField];
 
-			const existingAuth = await datrix.raw.findOne<AuthenticatedUser>(
-				authSchemaName,
-				{ email: email },
-			);
-
-			if (existingAuth) {
-				throw handlerError.conflict("User with this email already exists");
+			// As typed: databases compare "İ" with itself, but not with JavaScript's
+			// lower case of it
+			if ((await accounts.findAll(typedEmail)).length > 0) {
+				throw emailTaken();
 			}
 
 			const { hash, salt } = await authManager.hashPassword(password);
@@ -174,8 +201,20 @@ export function createAuthHandlers<
 
 			let user: DatrixEntry;
 			try {
-				user = await datrix.raw.create(userSchemaName, userData);
+				user = await retryWriteConflict(() =>
+					datrix.raw.create(userSchemaName, userData),
+				);
 			} catch (error) {
+				// Another registration can have been faster. The error does not tell
+				// which field is taken.
+				if (
+					isUniqueViolation(error) &&
+					(await datrix.raw.findOne(userSchemaName, {
+						[userEmailField]: email,
+					}))
+				) {
+					throw emailTaken();
+				}
 				if (error instanceof DatrixError) {
 					throw error;
 				}
@@ -194,15 +233,14 @@ export function createAuthHandlers<
 
 			let authRecord: AuthenticatedUser;
 			try {
-				authRecord = await datrix.raw.create<AuthenticatedUser>(
-					authSchemaName,
-					authData,
+				authRecord = await retryWriteConflict(() =>
+					datrix.raw.create<AuthenticatedUser>(authSchemaName, authData),
 				);
 			} catch (error) {
 				// Not transactional — roll back the user row so it isn't orphaned
 				// (e.g. unique-email race on the authentication table).
 				await datrix.raw.delete(userSchemaName, user.id);
-				throw error;
+				throw isUniqueViolation(error) ? emailTaken() : error;
 			}
 
 			const authUser: AuthUser = {
@@ -244,32 +282,23 @@ export function createAuthHandlers<
 				throw handlerError.invalidBody("Password is required");
 			}
 
-			const authRecord = await datrix.raw.findOne<AuthenticatedUser>(
-				authSchemaName,
-				{ email: email },
-			);
-
-			if (!authRecord) {
-				// Burn the same PBKDF2 cost as the real verification path so the
-				// response time does not reveal whether the email exists.
-				await authManager.verifyPassword(password, DUMMY_HASH, DUMMY_SALT);
-				throw authError.invalidCredentials();
-			}
+			const { account: authRecord, searched } = await accounts.find(email);
 
 			// Passwordless accounts (auto-synced, see D3) must activate via the
 			// reset-password flow — reject login explicitly.
-			if (!authRecord.password || !authRecord.passwordSalt) {
-				await authManager.verifyPassword(password, DUMMY_HASH, DUMMY_SALT);
-				throw authError.invalidCredentials();
-			}
+			const hasPassword = authRecord?.password && authRecord.passwordSalt;
 
-			const isValid = await authManager.verifyPassword(
+			// Unknown emails burn the same PBKDF2 cost as the real verification, so
+			// the response time does not reveal whether the email exists.
+			const matches = await authManager.verifyPassword(
 				password,
-				authRecord.password,
-				authRecord.passwordSalt,
+				hasPassword ? authRecord.password : DUMMY_HASH,
+				hasPassword ? authRecord.passwordSalt : DUMMY_SALT,
 			);
 
-			if (!isValid) {
+			if (!hasPassword || !matches) {
+				// For the same reason: unknown emails were searched for already
+				if (!searched) await accounts.search(email);
 				throw authError.invalidCredentials();
 			}
 
@@ -392,20 +421,21 @@ export function createAuthHandlers<
 				throw handlerError.invalidBody("Email is required");
 			}
 
-			const authRecord = await datrix.raw.findOne<
-				AuthenticatedUser<TRole, TUser>
-			>(
-				authSchemaName,
-				{ email },
-				{
-					populate: true,
-					// field lists are filtered to scalar keys, which stays deferred
-					// while TRole/TUser are open generics
-					select: ["email", "role"] as unknown as SelectClause<
-						AuthenticatedUser<TRole, TUser>
-					>,
-				},
-			);
+			const { account } = await accounts.find(email);
+			const authRecord =
+				account &&
+				(await datrix.raw.findById<AuthenticatedUser<TRole, TUser>>(
+					authSchemaName,
+					account.id,
+					{
+						populate: true,
+						// field lists are filtered to scalar keys, which stays deferred
+						// while TRole/TUser are open generics
+						select: ["email", "role"] as unknown as SelectClause<
+							AuthenticatedUser<TRole, TUser>
+						>,
+					},
+				));
 
 			if (!authRecord) {
 				return jsonResponse({ data: { success: true } });

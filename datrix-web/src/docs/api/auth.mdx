@@ -75,6 +75,12 @@ A `user` schema with an `email` field must exist before enabling auth. The plugi
 | `POST` | `/api/auth/forgot-password`   | Request a password reset token        |
 | `POST` | `/api/auth/reset-password`    | Reset password using the token        |
 
+### Emails and case
+
+**New in Unreleased.** Emails of accounts are stored in lower case, and register, login and forgot-password accept them in any case. Registration also stores the email of the `user` record in lower case. Users you create yourself keep the email you give them; only their `authentication` record is in lower case. Letters are lowered the same way for every language: "I" becomes "i", never "ı".
+
+Accounts of older versions keep their spelling, and are found in any case too. If two of them differ only in case, each is reached with its exact spelling. To find such accounts, every failed login, every registration and every password reset for an unknown email reads the whole `authentication` table, which takes about 0.1 s for a million accounts on PostgreSQL and 0.5 s on MongoDB. A rate limit on these endpoints is a good idea anyway.
+
 ### Register
 
 ```http

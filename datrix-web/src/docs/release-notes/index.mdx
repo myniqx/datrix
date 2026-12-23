@@ -137,6 +137,8 @@ await datrix.update("user", 1, { posts: [999] });
 
 **Breaking in the API: no CRUD routes for the authentication schema.** `/api/authentications` answers 404. Accounts are managed by the [auth endpoints](/docs/api/auth#endpoints); to change a role, use `datrix.update("authentication", ...)` in your own code.
 
+**Behavior change: the case of an email no longer matters for accounts.** Someone who registered as "Ann@example.com" could not log in as "ann@example.com", but could open a second account with it. Now register stores emails in lower case, and login and forgot-password accept any case. Existing accounts keep working without a migration. If two of them differ only in case, each still needs its exact spelling. In your own code, look up `authentication` records by the lower-case email. See [Emails and case](/docs/api/auth#emails-and-case).
+
 **Password reset ends sessions.** All sessions of the account are removed. A custom session store needs the new optional method [`deleteByUser`](/docs/api/auth#authsession) for it. JWTs stay valid until they expire.
 
 **MongoDB and JSON: `migrate` can ask about existing rows.** A relation that is new, required or points to another model is now checked there as on SQL databases. In CI, or with `migration.auto`, such a migration stops until it has an answer; see [Existing data that does not fit](/docs/cli#existing-data-that-does-not-fit).
