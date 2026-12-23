@@ -408,6 +408,21 @@ export class DatrixQueryBuilder<
 			}
 		}
 
+		// Rows collapsed into one can differ in every other field, so there is no
+		// value to sort by. Not every database refuses it.
+		const collapsedBy =
+			(this.query.groupBy as readonly string[] | undefined) ??
+			(this.query.distinct
+				? (normalizedSelect as readonly string[])
+				: undefined);
+		if (collapsedBy !== undefined) {
+			for (const { field } of normalizedOrderBy ?? []) {
+				if (!collapsedBy.includes(field as string)) {
+					throwInvalidField("orderBy", field as string, collapsedBy);
+				}
+			}
+		}
+
 		// having goes through the same validate/normalize pipeline as where
 		const normalizedHaving =
 			this.query.having !== undefined
@@ -446,10 +461,7 @@ export class DatrixQueryBuilder<
 						orderBy: completeOrderBy(
 							normalizedOrderBy,
 							this._schema,
-							(this.query.groupBy as readonly string[] | undefined) ??
-								(this.query.distinct
-									? (normalizedSelect as readonly string[])
-									: undefined),
+							collapsedBy,
 						),
 					}),
 					...(this.query.limit !== undefined && { limit: this.query.limit }),

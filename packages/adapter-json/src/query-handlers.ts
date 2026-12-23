@@ -144,7 +144,13 @@ async function groupRows(
 		result = result.filter((_, i) => matches[i]);
 	}
 
-	return result;
+	return result.map(
+		(group) =>
+			hydrateDatesFromStorage(
+				runner.tableSchema,
+				group as unknown as DatrixEntry,
+			) as unknown as GroupCountData,
+	);
 }
 
 export async function handleCount<T extends DatrixEntry>(ctx: {

@@ -23,7 +23,7 @@ pnpm test                  # Whole suite, on the json adapter
 ADAPTER=postgres pnpm test # postgres | mysql | mariadb | mongodb, needs the database
 ID_TYPE=uuid pnpm test     # With UUID ids
 pnpm test:watch
-pnpm test:coverage         # Requires 80% coverage
+pnpm test:coverage         # Requires 80% coverage, 90% of functions
 
 # Run a single test file
 pnpm vitest run packages/core/tests/dispatcher.test.ts
@@ -88,7 +88,7 @@ Queries a plugin runs internally from its hooks must use `datrix.raw`, never `co
 - **Formatting** — Prettier with tabs (width 2), double quotes, trailing commas, LF line endings, print width 80.
 - **Commit style** — Conventional Commits: `fix(package):`, `feat(package):`, `refactor(package):`, `chore:`.
 - **Build output** — CommonJS + ESM with declaration files via tsup. Target ES2022. External: `pg`, `mysql2`, `mongodb`.
-- **Tests** — Located in `packages/*/tests/`, and `tests/` for checks across packages. Coverage threshold: 80% of lines, functions, branches and statements; database adapters are not measured.
+- **Tests** — Located in `packages/*/tests/`, and `tests/` for checks across packages. Coverage threshold: 90% of functions, 80% of lines, branches and statements; database adapters are not measured.
 
 ## packages/core/CLAUDE.md
 

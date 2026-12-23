@@ -23,6 +23,7 @@
 - Filters for records with or without a related `hasOne` record: `{ profile: { $null: true } }`, also in `update`, `delete`, `count` and the `where` of `populate`.
 - Added `findDuplicates`, `findRows` and the `fillForeignKey` operation for the data checks of `datrix migrate` and `datrix doctor`.
 - Declares `migrationLevel: 3`; the new `@datrix/core` refuses to migrate with older versions of this package.
+- **Fixed:** `date` fields in `groupBy` were returned as text by `findMany` and `countMany`.
 
 ## 0.3.2
 

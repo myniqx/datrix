@@ -55,6 +55,7 @@
 - **Fixed:** `limit` and `offset` that are negative or no whole number are refused on every database. The json adapter and MongoDB took them.
 - **Fixed:** `populate` with 6 levels was refused by the database adapters only, not by json; the limit of 5 now applies everywhere.
 - A missing filter in `findOne`, `updateMany` and `deleteMany` is refused with an error that says so.
+- `orderBy` with `groupBy` or `distinct` takes only fields that are grouped or selected, on every database. MariaDB, MongoDB and json accepted others in some queries and sorted by an arbitrary record.
 
 ## 0.3.2
 
