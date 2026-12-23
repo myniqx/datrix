@@ -258,9 +258,6 @@ Known and not fixed:
   delete dialog shows what the column really does.
 - core: `disconnect` on hasOne and hasMany clears the foreign key of the given
   records even if they belong to another record by now.
-- core: tables whose foreign keys form a circle cannot be created on SQL
-  databases. A schema with both a single and a multiple `file` field is enough
-  (it points to media and media points back). Relevant for phase 4.
 
 Count on one million rows through Datrix, median of 5 runs, data in memory (a
 cold disk is slower):
