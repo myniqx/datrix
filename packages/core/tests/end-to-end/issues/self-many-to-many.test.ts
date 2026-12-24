@@ -29,6 +29,12 @@ const personSchema = defineSchema({
 			kind: "manyToMany",
 			model: "person",
 		},
+		blocked: {
+			type: "relation",
+			kind: "manyToMany",
+			model: "person",
+			through: "person_blocked",
+		},
 	},
 	permission: {
 		create: true,
@@ -150,6 +156,34 @@ describe("Self-referential manyToMany", () => {
 		const ivanFriends = ivanSide!["friends"] as { id: number }[];
 		expect(ivanFriends.length).toBe(1);
 		expect(ivanFriends[0]!.id).toBe(judy.id);
+	});
+
+	it("keeps two relations to the same model apart", async () => {
+		const [mia, nils, olga] = await datrix.createMany("person", [
+			{ name: "Mia" },
+			{ name: "Nils" },
+			{ name: "Olga" },
+		]);
+		const links = async () => {
+			const person = await datrix.findById("person", mia!.id, {
+				populate: { friends: true, blocked: true },
+			});
+			const names = (field: string) =>
+				(person![field] as { name: string }[]).map(({ name }) => name).sort();
+			return { friends: names("friends"), blocked: names("blocked") };
+		};
+
+		await datrix.update("person", mia!.id, {
+			friends: [nils!.id, olga!.id],
+		});
+		expect(await links()).toEqual({ friends: ["Nils", "Olga"], blocked: [] });
+		await datrix.update("person", mia!.id, { blocked: [olga!.id] });
+		expect(await links()).toEqual({
+			friends: ["Nils", "Olga"],
+			blocked: ["Olga"],
+		});
+		await datrix.update("person", mia!.id, { friends: { set: [] } });
+		expect(await links()).toEqual({ friends: [], blocked: ["Olga"] });
 	});
 
 	it("filters by a nested where on the self-referential relation", async () => {

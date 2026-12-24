@@ -6,6 +6,7 @@
  */
 
 import { validateField } from "../../src/validator";
+import type { FieldDefinition } from "../../src/types/core/schema";
 import { sampleFields } from "../test/fixtures";
 import { expectFailureError } from "../test/helpers";
 import { describe, it, expect } from "vitest";
@@ -628,6 +629,29 @@ describe("FieldValidator - Error Path", () => {
 
 			const validationError = expectFailureError(validationResult);
 			expect(validationError.length).toBeGreaterThanOrEqual(1);
+		});
+	});
+
+	describe("Rejected values", () => {
+		const reject = () => "not allowed";
+
+		it.each<[string, unknown, FieldDefinition]>([
+			["PATTERN", "hunter2", { type: "string", pattern: /^\d+$/ }],
+			["CUSTOM", "hunter2", { type: "string", validator: reject }],
+			["CUSTOM", 4711, { type: "number", validator: reject }],
+		])("should leave the value out of %s", (code, value, field) => {
+			const result = expectFailureError(validateField(value, field, "secret"));
+			expect(result.error).toMatchObject([{ field: "secret", code }]);
+			expect(JSON.stringify(result.error)).not.toContain(String(value));
+		});
+
+		it("should keep the value in other errors", () => {
+			const result = expectFailureError(
+				validateField(5, { type: "number", max: 3 }, "count"),
+			);
+			expect(result.error).toMatchObject([
+				{ code: "MAX_VALUE", value: 5, expected: 3 },
+			]);
 		});
 	});
 });

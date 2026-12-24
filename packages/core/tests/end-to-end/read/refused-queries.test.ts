@@ -22,7 +22,18 @@ const schemas = [
 			author: { type: "relation", kind: "belongsTo", model: "author" },
 		},
 	}),
+	defineSchema({
+		name: "bridge",
+		fields: {
+			constructor: { type: "string", required: true },
+			year: { type: "number" },
+			toString: { type: "string" },
+		},
+	}),
 ];
+
+/** As a request body has it: `{ __proto__: … }` in code would set the prototype */
+const PROTO = JSON.parse('{ "__proto__": 1 }') as Record<string, unknown>;
 
 describe("Refused queries", () => {
 	const tmpDir = getTmpDir("refused_queries");
@@ -133,11 +144,170 @@ describe("Refused queries", () => {
 			["book", { nope: 1 }, { pages: 1 }],
 			/nope/,
 		],
+		...["", " "].flatMap((text): [string, string, unknown[], RegExp][] => [
+			[
+				`"${text}" as a number`,
+				"findMany",
+				["book", { where: { pages: text } }],
+				/Cannot convert value '\s*' to number/,
+			],
+			[
+				`"${text}" as a number in a list`,
+				"deleteMany",
+				["book", { pages: { $in: [5, text] } }],
+				/Cannot convert value '\s*' to number/,
+			],
+			[
+				`"${text}" as an id`,
+				"findById",
+				["book", text],
+				/Cannot convert value '\s*' to (number|uuid)/,
+			],
+			[
+				`"${text}" as a related id`,
+				"count",
+				["book", { author: text }],
+				/Cannot convert value '\s*' to (number|uuid)/,
+			],
+		]),
+		["an undefined id", "findById", ["book", undefined], /field 'id'/],
+		[
+			"an undefined value in where",
+			"findMany",
+			["book", { where: { pages: undefined } }],
+			/field 'pages'/,
+		],
+		[
+			"an undefined id of a related record",
+			"count",
+			["book", { author: { id: undefined } }],
+			/field 'id'/,
+		],
+		[
+			"updating without an id",
+			"update",
+			["book", undefined, { pages: 1 }],
+			/field 'id'/,
+		],
+		["deleting without an id", "delete", ["book", undefined], /field 'id'/],
+		[
+			"deleting with an undefined value",
+			"deleteMany",
+			["book", { pages: undefined }],
+			/field 'pages'/,
+		],
+		...["constructor", "toString", "__proto__"].flatMap(
+			(name): [string, string, unknown[], RegExp][] => {
+				const value =
+					name === "__proto__" ? PROTO : ({ [name]: 1 } as typeof PROTO);
+				const message = new RegExp(`Invalid field.*${name}`);
+				return [
+					[
+						`${name} in data`,
+						"create",
+						["book", { title: "B", ...value }],
+						message,
+					],
+					[`${name} in an update`, "updateMany", ["book", {}, value], message],
+					[
+						`${name} in data of a related record`,
+						"create",
+						["book", { title: "B", author: { create: value } }],
+						message,
+					],
+					[`${name} in where`, "findMany", ["book", { where: value }], message],
+					[
+						`${name} in select`,
+						"findMany",
+						["book", { select: [name] }],
+						message,
+					],
+					[
+						`${name} in orderBy`,
+						"findMany",
+						["book", { orderBy: [name] }],
+						message,
+					],
+					[
+						`${name} in groupBy`,
+						"countMany",
+						["book", { groupBy: [name] }],
+						message,
+					],
+					[
+						`${name} in populate`,
+						"findMany",
+						["book", { populate: [name] }],
+						message,
+					],
+					[
+						`${name} as an option of populate`,
+						"findMany",
+						["book", { populate: value }],
+						message,
+					],
+					[
+						`${name} in conflictOn`,
+						"upsert",
+						["book", { title: "B" }, { conflictOn: [name] }],
+						message,
+					],
+				];
+			},
+		),
 	])("%s", async (_, method, args, message) => {
 		const run = datrix[method as "findMany"] as unknown as Run;
 		await expect(run.call(datrix, ...args)).rejects.toThrow(message);
 		expect(await datrix.findMany("book")).toMatchObject([
 			{ id, title: "A", pages: 5 },
 		]);
+	});
+
+	it("does not refuse a field that is called constructor", async () => {
+		const built = { constructor: "Ada", year: 1 };
+		await datrix.create("bridge", built);
+		await datrix.create("bridge", { constructor: "Bob", year: 2 });
+		expect(
+			await datrix.findMany("bridge", {
+				where: { constructor: { $in: ["Ada", "Bob"] } },
+				select: ["constructor", "year"],
+				orderBy: ["-constructor"],
+			} as never),
+		).toMatchObject([{ constructor: "Bob", year: 2 }, built]);
+		expect(await datrix.count("bridge", { constructor: "Ada" } as never)).toBe(
+			1,
+		);
+	});
+
+	it("finds no value in a field that is called toString and has none", async () => {
+		await datrix.deleteMany("bridge", {});
+		const { id: empty } = await datrix.create("bridge", { constructor: "Eve" });
+		const { id: filled } = await datrix.create("bridge", {
+			constructor: "Fay",
+			toString: "x",
+		});
+		const select = ["id", "toString"];
+		const dates = {
+			createdAt: expect.any(Date),
+			updatedAt: expect.any(Date),
+		};
+		const rows = [
+			{ ...dates, id: empty, toString: null },
+			{ ...dates, id: filled, toString: "x" },
+		];
+		const find = (options: object) =>
+			datrix.findMany("bridge", { select, ...options } as never);
+
+		expect(await find({ orderBy: ["toString"] })).toEqual(rows);
+		expect(await find({ where: { toString: null } })).toEqual([rows[0]]);
+		expect(await find({ where: { toString: { $notNull: true } } })).toEqual([
+			rows[1],
+		]);
+		expect(
+			await datrix.countMany("bridge", {
+				groupBy: ["toString"],
+				where: { constructor: "Eve" },
+			} as never),
+		).toEqual([{ toString: null, count: 1 }]);
 	});
 });

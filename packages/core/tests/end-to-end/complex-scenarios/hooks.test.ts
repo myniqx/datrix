@@ -10,6 +10,7 @@
  * - beforeUpdate / afterUpdate — data modification, must return
  * - beforeDelete / afterDelete — id pass-through, must return id
  * - beforeFind  / afterFind   — query injection, result filtering, must return
+ * - beforeCount — query injection for count / countMany, must return
  * - hooks skipped on datrix.raw.*
  * - hooks NOT called when hook is undefined
  *
@@ -550,6 +551,93 @@ describe("Lifecycle Hooks", () => {
 				expect(raw).toHaveLength(1); // raw bypassed hook
 				await fs.rm(tmpDir, { recursive: true, force: true });
 			});
+		});
+
+		describe("beforeCount", () => {
+			it("changes count and countMany, and nothing else", async () => {
+				const tmpDir = getTmpDir("hooks_before_count");
+				await fs.rm(tmpDir, { recursive: true, force: true });
+				await fs.mkdir(tmpDir, { recursive: true });
+
+				const called: string[] = [];
+				const schema = makeItemSchema({
+					beforeFind: (query) => {
+						called.push("find");
+						return query;
+					},
+					beforeCount: async (query, ctx) => {
+						called.push(ctx.action);
+						return { ...query, where: { ...query.where, value: "visible" } };
+					},
+				});
+
+				const datrix = await createIsolatedDatrix(tmpDir, schema);
+				await datrix.createMany("hookItem", [
+					{ name: "a", value: "visible" },
+					{ name: "b", value: "visible" },
+					{ name: "c", value: "hidden" },
+				]);
+
+				expect(await datrix.count("hookItem")).toBe(2);
+				expect(
+					await datrix.countMany("hookItem", { groupBy: ["value"] } as never),
+				).toEqual([{ value: "visible", count: 2 }]);
+				expect(called).toEqual(["count", "count"]);
+
+				expect(await datrix.findMany("hookItem")).toHaveLength(3);
+				expect(called).toEqual(["count", "count", "find"]);
+
+				expect(await datrix.raw.count("hookItem")).toBe(3);
+				expect(called).toHaveLength(3);
+				await fs.rm(tmpDir, { recursive: true, force: true });
+			});
+
+			it("must return the query", async () => {
+				const tmpDir = getTmpDir("hooks_before_count_no_return");
+				await fs.rm(tmpDir, { recursive: true, force: true });
+				await fs.mkdir(tmpDir, { recursive: true });
+
+				const schema = makeItemSchema({
+					// @ts-expect-error intentionally not returning
+					beforeCount: (_query) => {
+						/* forgot to return */
+					},
+				});
+
+				const datrix = await createIsolatedDatrix(tmpDir, schema);
+				await expect(datrix.count("hookItem")).rejects.toMatchObject({
+					code: "HOOK_INVALID_RETURN",
+				});
+				await fs.rm(tmpDir, { recursive: true, force: true });
+			});
+		});
+
+		it("after hooks run with [] when nothing matched", async () => {
+			const tmpDir = getTmpDir("hooks_nothing_matched");
+			await fs.rm(tmpDir, { recursive: true, force: true });
+			await fs.mkdir(tmpDir, { recursive: true });
+
+			const received: unknown[] = [];
+			const schema = makeItemSchema({
+				afterUpdate: (records) => {
+					received.push(["update", records]);
+					return records;
+				},
+				afterDelete: (records) => {
+					received.push(["delete", records]);
+				},
+			});
+
+			const datrix = await createIsolatedDatrix(tmpDir, schema);
+			const where = { name: "other" } as never;
+			await datrix.updateMany("hookItem", where, { value: "v" });
+			await datrix.deleteMany("hookItem", where);
+
+			expect(received).toEqual([
+				["update", []],
+				["delete", []],
+			]);
+			await fs.rm(tmpDir, { recursive: true, force: true });
 		});
 	});
 

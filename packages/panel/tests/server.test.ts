@@ -584,11 +584,28 @@ describe("sensitive fields", () => {
 			resetToken: null,
 		});
 		expect(
-			await call("findById", "post", postId, {
-				select: ["reviewerId"],
-				populate: ["reviewer"],
-			}),
-		).toMatchObject({ reviewerId: SENSITIVE_MASK, reviewer: SENSITIVE_MASK });
+			await call("findById", "post", postId, { populate: ["reviewer"] }),
+		).toMatchObject({ reviewer: SENSITIVE_MASK });
+	});
+
+	it("counts references, but not through a secret relation", async () => {
+		const count = (schema: string, column: unknown, ids: unknown = [userId]) =>
+			call("records.countReferences", schema, column, ids);
+		expect(await count("post", "authorId")).toBe(1);
+		expect(await count("post", "authorId", [])).toBe(0);
+		expect(await count("comment", "writerId")).toBe(0);
+		await expect(count("post", "reviewerId")).rejects.toThrow(/filtering/);
+		for (const [column, ids] of [
+			["title", [userId]],
+			["missing", [userId]],
+			[["authorId"], [userId]],
+			["authorId", userId],
+			["authorId", [{ $ne: 0 }]],
+		]) {
+			expect(
+				await errorCode("records.countReferences", "post", column, ids),
+			).toBe("PANEL_INVALID_REQUEST");
+		}
 	});
 
 	it("are masked through populate and in write results", async () => {

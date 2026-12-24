@@ -870,22 +870,32 @@ describe("Relation writes", () => {
 		await insert("tag", plain);
 		await insert("item", [
 			{ name: "none" },
-			{ name: "one", teamId: ids["team"]![1] },
-			{ name: "many", teamId: ids["team"]![2] },
+			{ name: "one", team: ids["team"]![1] },
+			{ name: "many", team: ids["team"]![2] },
 		]);
 		const item = ids["item"]!;
 		const single = [
 			{ name: "0" },
-			{ name: "1", itemId: item["one"] },
-			{ name: "2", itemId: item["many"] },
+			{ name: "1", item: item["one"] },
+			{ name: "2", item: item["many"] },
 			{ name: "3" },
 		];
-		const multiple = [
-			...single.slice(0, 3),
-			{ name: "3", itemId: item["many"] },
-		];
-		await insert("badge", single);
-		await insert("note", multiple);
+		const multiple = [...single.slice(0, 3), { name: "3", item: item["many"] }];
+		for (const [model, rows] of [
+			["badge", single],
+			["note", multiple],
+		] as const) {
+			await insert(model, plain);
+			for (const { name, item: owner } of rows as Row[]) {
+				if (owner === undefined) continue;
+				await adapter.executeQuery({
+					type: "update",
+					table: table(model),
+					where: { id: ids[model]![name as string] },
+					data: { itemId: owner },
+				} as never);
+			}
+		}
 		await insert("bolt", multiple.slice(1));
 		await insert("seal", single.slice(1, 3));
 
@@ -893,8 +903,8 @@ describe("Relation writes", () => {
 		const node = ids["node"]!;
 		await insert("node", [
 			{ name: "none" },
-			{ name: "one", bossId: node[1] },
-			{ name: "many", bossId: node[2] },
+			{ name: "one", boss: node[1] },
+			{ name: "many", boss: node[2] },
 		]);
 		for (const [name, owner, data] of [
 			["1", "one", ["mateOfId", "parentId"]],
@@ -1955,14 +1965,9 @@ describe("Relation writes", () => {
 		},
 	);
 
-	it("refuses a foreign key of a missing record", async () => {
+	it("refuses a link to a missing record", async () => {
 		await expectChange(
-			() => create("item", { name: "new", teamId: getMissingId() }),
-			FOREIGN_KEY,
-		);
-		// note has no relation of its own, only the column
-		await expectChange(
-			() => create("note", { name: "n", itemId: getMissingId() }),
+			() => create("item", { name: "new", team: getMissingId() }),
 			FOREIGN_KEY,
 		);
 	});

@@ -322,12 +322,14 @@ export async function allRecords(
 ): Promise<Record<string, string[]>> {
 	const tables: Record<string, string[]> = {};
 	for (const schema of datrix.getAllSchemas()) {
-		const rows = await datrix.raw.findMany(schema.name, {
+		const { rows } = await datrix.getAdapter().executeQuery({
+			type: "select",
+			table: schema.tableName!,
 			select: Object.keys(schema.fields).filter(
 				(name) => schema.fields[name]!.type !== "relation",
 			),
-		});
-		tables[schema.name] = rows
+		} as never);
+		tables[schema.name] = (rows as unknown as Record<string, unknown>[])
 			// A refused insert may use up an id
 			.filter((row) => !String(row["key"]).startsWith("_counter_"))
 			.map((row) =>

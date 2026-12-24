@@ -6,10 +6,15 @@
  * - Validation in strict mode
  * - Locking mechanism errors
  * - Relation validation
+ * - Tables used twice
  */
 
 import { SchemaRegistry } from "../src/schema";
-import { SchemaDefinition } from "../src/types/core/schema";
+import { SchemaRegistryError } from "../src/schema/registry";
+import type {
+	FieldDefinition,
+	SchemaDefinition,
+} from "../src/types/core/schema";
 import { expectFailureError } from "./test/helpers";
 import { describe, it, expect, beforeEach } from "vitest";
 
@@ -140,6 +145,197 @@ describe("Core - Schema Registry - Error Path", () => {
 			const userFields = strictSchemaRegistry.get("User")?.fields ?? {};
 			expect(userFields["reviewedPostId"]).toBeDefined();
 			expect(userFields["editedPostId"]).toBeDefined();
+		});
+
+		const relation = (model: string, through?: string): FieldDefinition => ({
+			type: "relation",
+			kind: "manyToMany",
+			model,
+			...(through !== undefined && { through }),
+		});
+		const finalize = (
+			models: Record<string, Record<string, FieldDefinition>>,
+		) => {
+			strictSchemaRegistry.registerMany(
+				Object.entries(models).map(([name, fields]) => ({
+					name,
+					fields: { title: { type: "string" }, ...fields },
+				})),
+			);
+			strictSchemaRegistry.finalizeRegistry();
+		};
+
+		it.each<
+			[
+				string,
+				Record<string, Record<string, FieldDefinition>>,
+				[string, string, string],
+			]
+		>([
+			[
+				"two relations to the same model",
+				{
+					post: { tags: relation("tag"), featured: relation("tag") },
+					tag: {},
+				},
+				["post.tags", "post.featured", "post_tag"],
+			],
+			[
+				"two relations of a model to itself",
+				{ user: { friends: relation("user"), blocked: relation("user") } },
+				["user.friends", "user.blocked", "user_user"],
+			],
+			[
+				"the same through on two relations",
+				{
+					post: {
+						tags: relation("tag", "links"),
+						users: relation("user", "links"),
+					},
+					tag: {},
+					user: {},
+				},
+				["post.tags", "post.users", "links"],
+			],
+			[
+				"the same through on relations of different models",
+				{
+					post: { tags: relation("tag", "links") },
+					tag: {},
+					user: { tags: relation("tag", "links") },
+				},
+				["post.tags", "user.tags", "links"],
+			],
+			[
+				"a second relation back",
+				{
+					post: { tags: relation("tag") },
+					tag: { posts: relation("post"), featuredIn: relation("post") },
+				},
+				["tag.posts", "tag.featuredIn", "post_tag"],
+			],
+		])("should reject %s", (_title, models, [first, second, table]) => {
+			const error = expectFailureError(() => finalize(models));
+			expect(error).toBeInstanceOf(SchemaRegistryError);
+			expect(error).toMatchObject({
+				code: "JUNCTION_TABLE_COLLISION",
+				details: { through: table, conflictsWith: first },
+			});
+			for (const part of [first, second, table, "through"]) {
+				expect(error.message).toContain(`'${part}'`);
+			}
+		});
+
+		it("should allow the two sides of a relation to share the table", () => {
+			finalize({
+				post: { tags: relation("tag"), featured: relation("tag", "featured") },
+				tag: {
+					posts: relation("post"),
+					featuredIn: relation("post", "featured"),
+				},
+			});
+			expect(
+				strictSchemaRegistry
+					.getAll()
+					.filter((schema) => schema._isJunctionTable)
+					.map((schema) => schema.name)
+					.sort(),
+			).toEqual(["featured", "post_tag"]);
+			// Exported relations name their table
+			const copy = new SchemaRegistry();
+			copy.fromJSON(strictSchemaRegistry.toJSON());
+			expect(() => copy.finalizeRegistry()).not.toThrow();
+		});
+
+		it("should allow a declared junction schema for several models", () => {
+			const link = (model: string): FieldDefinition => ({
+				type: "relation",
+				kind: "belongsTo",
+				model,
+			});
+			strictSchemaRegistry.register({
+				name: "links",
+				tableName: "links",
+				fields: { post: link("post"), tag: link("tag"), user: link("user") },
+			});
+			finalize({
+				post: { tags: relation("tag", "links") },
+				tag: {},
+				user: { tags: relation("tag", "links") },
+			});
+			expect(strictSchemaRegistry.findModelByTableName("links")).toBe("links");
+		});
+	});
+
+	describe("Table names", () => {
+		const fields = { title: { type: "string" } } as const;
+
+		it.each<[string, SchemaDefinition[], string]>([
+			[
+				"names that differ in case",
+				[
+					{ name: "User", fields },
+					{ name: "user", fields },
+				],
+				"users",
+			],
+			[
+				"the same tableName",
+				[
+					{ name: "a", tableName: "things", fields },
+					{ name: "b", tableName: "things", fields },
+				],
+				"things",
+			],
+			[
+				"a tableName that is the default of another schema",
+				[
+					{ name: "post", fields },
+					{ name: "article", tableName: "posts", fields },
+				],
+				"posts",
+			],
+		])("should reject %s", (_title, schemas, tableName) => {
+			strictSchemaRegistry.registerMany(schemas);
+			const error = expectFailureError(() =>
+				strictSchemaRegistry.finalizeRegistry(),
+			);
+			expect(error).toBeInstanceOf(SchemaRegistryError);
+			expect(error).toMatchObject({
+				code: "DUPLICATE_TABLE_NAME",
+				schemaName: schemas[1]!.name,
+				details: { tableName, conflictsWith: schemas[0]!.name },
+			});
+			for (const part of [...schemas.map(({ name }) => name), tableName]) {
+				expect(error.message).toContain(`'${part}'`);
+			}
+		});
+
+		it("should reject a junction table with the table of a schema", () => {
+			strictSchemaRegistry.registerMany([
+				{
+					name: "post",
+					fields: {
+						tags: {
+							type: "relation",
+							kind: "manyToMany",
+							model: "tag",
+							through: "links",
+						},
+					},
+				},
+				{ name: "tag", fields },
+				{ name: "link", fields },
+			]);
+			const error = expectFailureError(() =>
+				strictSchemaRegistry.finalizeRegistry(),
+			);
+			expect(error).toMatchObject({
+				code: "DUPLICATE_TABLE_NAME",
+				schemaName: "link",
+				details: { tableName: "links", conflictsWith: "links" },
+			});
+			expect(error.message).toContain("'through'");
 		});
 	});
 });

@@ -13,7 +13,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { Datrix, defineConfig, defineSchema } from "@datrix/core";
-import type { DatrixEntry } from "@datrix/core";
+import type { DatrixEntry, DatrixId } from "@datrix/core";
 import fs from "node:fs/promises";
 import { getTestEnv, getTmpDir } from "../setup";
 import { isCanonicalUuid } from "../../../src/schema/id";
@@ -108,6 +108,15 @@ describe("idType: uuid", () => {
 		await fs.rm(tmpDir, { recursive: true, force: true });
 	});
 
+	const countComments = async (postId: DatrixId) => {
+		const { metadata } = await datrix.getAdapter().executeQuery({
+			type: "count",
+			table: datrix.getSchemas().get("uComment")!.tableName!,
+			where: { uPostId: postId },
+		} as never);
+		return metadata.count;
+	};
+
 	it("creates records with core-generated uuid ids", async () => {
 		const a = await datrix.create<UAuthor>("uAuthor", { name: "Ada" });
 		expect(isCanonicalUuid(a.id)).toBe(true);
@@ -173,7 +182,7 @@ describe("idType: uuid", () => {
 		for (const c of p.comments!) {
 			expect(isCanonicalUuid(c.id)).toBe(true);
 		}
-		expect(await datrix.count("uComment", { uPostId: p.id } as never)).toBe(2);
+		expect(await countComments(p.id)).toBe(2);
 
 		// author.posts is its own hasMany (FK uPost.uAuthorId), not the inverse
 		// of post.author
@@ -314,10 +323,10 @@ describe("idType: uuid", () => {
 			populate: { author: true },
 		});
 		expect(orphan!.author ?? null).toBeNull();
-		expect(await datrix.count("uComment", { uPostId: p.id } as never)).toBe(1);
+		expect(await countComments(p.id)).toBe(1);
 
 		await datrix.delete("uPost", p.id);
-		expect(await datrix.count("uComment", { uPostId: p.id } as never)).toBe(0);
+		expect(await countComments(p.id)).toBe(0);
 	});
 
 	it("internal _datrix table keeps integer ids", () => {

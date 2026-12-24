@@ -17,7 +17,7 @@ import type { Datrix, DatrixId, FallbackWhereClause } from "@datrix/core";
 import fs from "node:fs/promises";
 import { COMPARISON_OPERATORS } from "../../../src/query-builder/where";
 import { LOGICAL_OPERATORS } from "../../../src/types/core/constants";
-import { getTestEnv, getTmpDir, setupTables } from "../setup";
+import { getTestEnv, getTestIdType, getTmpDir, setupTables } from "../setup";
 
 const sampleSchema = defineSchema({
 	name: "sample",
@@ -30,6 +30,8 @@ const sampleSchema = defineSchema({
 		status: { type: "enum", values: ["draft", "live", "old"] },
 		data: { type: "json" },
 		list: { type: "array", items: { type: "string" } },
+		/** Declared here, a generated foreign key cannot be named in a query */
+		teamId: { type: getTestIdType() === "uuid" ? "uuid" : "number" },
 		team: { type: "relation", kind: "belongsTo", model: "team" },
 		badge: {
 			type: "relation",

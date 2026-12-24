@@ -470,4 +470,36 @@ describe("Renaming a model", () => {
 			bob: [],
 		});
 	});
+
+	it("renames a table by tableName, also with an underscore", async () => {
+		const before = { ...person("customer"), tableName: "old_people" };
+		const first = await create([before]);
+		await first.create("customer", { title: "ann" });
+
+		const instance = await open([{ ...before, tableName: "new_people" }]);
+		const session = await instance.beginMigrate();
+		expect(session.ambiguous.map(({ type }) => type)).toEqual([
+			"table_rename_or_replace",
+		]);
+		renameTables(session);
+		expect(session.getPlan().operations).toEqual([
+			{ type: "renameTable", from: "old_people", to: "new_people" },
+		]);
+		await session.apply();
+		expect(await instance.findMany("customer")).toMatchObject([
+			{ title: "ann" },
+		]);
+		await expectSettled(instance);
+	});
+
+	it("does not take tables with similar names for each other", async () => {
+		await create([{ ...person("customer"), tableName: "shop_people" }]);
+		const instance = await open([
+			{ ...label("product"), tableName: "shop_products" },
+		]);
+		const session = await instance.beginMigrate();
+		expect(session.ambiguous.map(({ id }) => id)).toEqual([
+			"junction_drop:shop_people",
+		]);
+	});
 });

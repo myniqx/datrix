@@ -109,7 +109,6 @@ describe("limits of file fields", () => {
 		["a list", (id) => ({ cover: { connect: [id] } })],
 		["connect", (id) => ({ cover: { connect: id } })],
 		["set", (id) => ({ cover: { set: id } })],
-		["the foreign key", (id) => ({ coverId: id })],
 	])("checks a single file given as %s", async (_title, link) => {
 		const before = await datrix.count("post");
 		await expect(create(link(file("pdf")))).rejects.toMatchObject(

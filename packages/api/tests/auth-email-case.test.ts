@@ -246,6 +246,22 @@ describe("users the application writes", () => {
 		expect((await authOf(user.id))!.email).toBe("ida.new@test.com");
 	});
 
+	it("follows a changed email that is not in the result", async () => {
+		const { datrix } = api;
+		const user = await datrix.create("user", { email: "omit@test.com" });
+		const change = (email: string) => ({ email, name: "Omit" });
+
+		await datrix.update("user", user.id, change("omit-1@test.com"), {
+			noReturning: true,
+		});
+		expect((await authOf(user.id))!.email).toBe("omit-1@test.com");
+
+		await datrix.update("user", user.id, change("omit-2@test.com"), {
+			select: ["id"],
+		});
+		expect((await authOf(user.id))!.email).toBe("omit-2@test.com");
+	});
+
 	it("leaves old accounts alone when the address stays the same", async () => {
 		const upper = await oldAccount("Jan@test.com", PASSWORD);
 		const lower = await oldAccount("jan@test.com", OTHER);

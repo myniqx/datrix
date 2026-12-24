@@ -196,7 +196,6 @@ describe("filters", () => {
 			"state",
 			"day",
 			"ref",
-			"ownerId",
 			"updatedAt",
 		]);
 	});

@@ -760,6 +760,11 @@ const REFUSED: readonly [title: string, populate: unknown, code: string][] = [
 	["foreign key", ["teamId"], "INVALID_VALUE"],
 	["unknown option", { team: { limits: 1 } }, "INVALID_FIELD"],
 	["unknown field in select", { team: { select: ["x"] } }, "INVALID_FIELD"],
+	[
+		"foreign key in select",
+		{ parent: { select: ["teamId"] } },
+		"INVALID_FIELD",
+	],
 	["unknown field in where", { team: { where: { x: 1 } } }, "INVALID_FIELD"],
 	["negative limit", { notes: { limit: -1 } }, "INVALID_VALUE"],
 	["text as offset", { notes: { offset: "1" } }, "INVALID_VALUE"],
@@ -916,43 +921,6 @@ describe("Populate", () => {
 			expect(await find({ limit: 2, offset: 1 })).toEqual(expected.slice(1, 3));
 			expect(await find({ limit: 0 })).toEqual([]);
 		}
-	});
-
-	it("keeps a foreign key that was selected", async () => {
-		const rows = await datrix.findMany("note", {
-			where: { name: { $in: ["n1", "n3"] } },
-			orderBy: { name: "asc" },
-			select: ["personId"],
-			populate: {
-				person: true,
-				item: {
-					select: ["teamId", "parentId"],
-					populate: { team: { select: ["name"] }, parent: true },
-				},
-			},
-		} as never);
-		expect(rows.map((row) => compact(row, {}))).toEqual([
-			{
-				personId: ids["ann"],
-				person: ANN,
-				item: {
-					teamId: ids["red"],
-					team: { name: "red" },
-					parentId: null,
-					parent: null,
-				},
-			},
-			{
-				personId: null,
-				person: null,
-				item: {
-					teamId: ids["blue"],
-					team: { name: "blue" },
-					parentId: ids["one"],
-					parent: ONE,
-				},
-			},
-		]);
 	});
 
 	it("select of one field without a list", async () => {

@@ -193,8 +193,17 @@ describe("Unique fields", () => {
 		const { id } = await datrix.create("box", { no: 1 } as never);
 		await create({ no: 1 });
 		await create({ no: 2 });
-		await create({ no: 3, boxId: id });
-		await expect(create({ no: 4, boxId: id })).rejects.toThrow();
+		const link = async (no: number) => {
+			const item = await create({ no });
+			await datrix.getAdapter().executeQuery({
+				type: "update",
+				table: "items",
+				where: { id: item },
+				data: { boxId: id },
+			} as never);
+		};
+		await link(3);
+		await expect(link(4)).rejects.toThrow();
 		await expectSettled();
 	});
 

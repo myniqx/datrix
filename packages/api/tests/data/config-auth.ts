@@ -37,6 +37,7 @@ export const testJwtSecret = "test-jwt-secret-key-for-unit-tests-32-chars-min";
 export async function createTestConfigWithAuth(
 	tmpDir: string,
 	auth: Partial<AuthConfig<TestRoles>> = {},
+	schemas: DatrixConfig["schemas"] = testSchemas,
 ) {
 	const { adapter, idType } = await getTestEnv(tmpDir);
 
@@ -45,7 +46,7 @@ export async function createTestConfigWithAuth(
 			adapter,
 			idType,
 
-			schemas: testSchemas,
+			schemas,
 
 			plugins: [
 				new ApiPlugin({

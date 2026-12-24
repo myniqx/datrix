@@ -519,7 +519,7 @@ describe("data conflicts", () => {
 			ready.changes!.some((change) => change.type === "fillForeignKey"),
 		).toBe(true);
 		expect((await apply(ready.id)).ok).toBe(true);
-		expect(await datrix!.count("item", { ownerId: id } as never)).toBe(1);
+		expect(await datrix!.count("item", { owner: id } as never)).toBe(1);
 	});
 
 	it("asks again when another answer makes this one impossible", async () => {
@@ -593,9 +593,7 @@ describe("data conflicts", () => {
 			ready.changes!.find((change) => change.type === "fillForeignKey"),
 		).toMatchObject({ destructive: true });
 		expect((await apply(ready.id)).ok).toBe(true);
-		expect(
-			await datrix!.count("item", { linkId: { $null: true } } as never),
-		).toBe(1);
+		expect(await datrix!.count("item", { link: null } as never)).toBe(1);
 	});
 
 	it("lists duplicates that have to be corrected first", async () => {
@@ -950,9 +948,7 @@ describe("doctor", () => {
 				nullOrphans: true,
 			}),
 		).toMatchObject([{ status: "fixed" }]);
-		expect(
-			await datrix!.count("item", { ownerId: { $null: true } } as never),
-		).toBe(1);
+		expect(await datrix!.count("item", { owner: null } as never)).toBe(1);
 		expect(issuesOf(await call("doctor.diagnose"))).toEqual([]);
 	});
 });

@@ -189,6 +189,41 @@ describe("datrix migrate with rows without a value", () => {
 		expect(await values("code")).toEqual(["x", null]);
 	});
 
+	it("clears values that do not fit a new type", async () => {
+		await setup(
+			item({ price: text }),
+			[{ no: 1, price: "1.5" }, { no: 2, price: "free" }, { no: 3 }],
+			item({ price: { type: "number" } }),
+		);
+		const [question] = (await preview()).questions;
+		expect(question).toMatchObject({
+			id: "values:items.price",
+			rows: { count: 1 },
+			options: [{ resolve: "values:items.price=set_null" }],
+		});
+		await expect(run({ yes: true })).rejects.toThrow(/Nothing was changed/);
+		vi.mocked(isInteractive).mockReturnValue(true);
+		vi.mocked(ask).mockResolvedValueOnce("1").mockResolvedValueOnce("y");
+		await run({});
+		expect(output.join("\n")).toContain(question.message);
+		expect(await values("price")).toEqual([1.5, null, null]);
+		expect((await datrix.beginMigrate()).hasChanges()).toBe(false);
+	});
+
+	it("stops at values that do not fit a required field", async () => {
+		const price = { ...text, required: true };
+		await setup(
+			item({ price }),
+			[{ no: 1, price: "free" }],
+			item({ price: { type: "number", required: true } }),
+		);
+		vi.mocked(isInteractive).mockReturnValue(true);
+		await expect(run({})).rejects.toThrow(
+			"Correct the rows of values:items.price first. Nothing was changed.",
+		);
+		expect(ask).not.toHaveBeenCalled();
+	});
+
 	it("does not show secret values", async () => {
 		const secret = { ...text, sensitive: true };
 		await setup(

@@ -6,6 +6,7 @@
  */
 
 import { validatePartial, validateSchema } from "../../src/validator";
+import type { SchemaDefinition } from "../../src/types/core/schema";
 import { invalidData, sampleSchemas, validData } from "../test/fixtures";
 import { expectFailureError } from "../test/helpers";
 import { describe, it, expect } from "vitest";
@@ -299,6 +300,54 @@ describe("SchemaValidator - Error Path", () => {
 				const validationError = expectFailureError(validationResult);
 				expect(validationError.errors.length).toBe(1);
 			});
+		});
+	});
+
+	describe("Names that every object has", () => {
+		const schema: SchemaDefinition = {
+			name: "note",
+			fields: { title: { type: "string" } },
+		};
+
+		it.each(["constructor", "toString", "__proto__"])(
+			"should not know the field %s",
+			(name) => {
+				const data = JSON.parse(`{ "title": "a", "${name}": { "x": 1 } }`);
+				for (const validate of [validateSchema, validatePartial]) {
+					const error = expectFailureError(() => validate(data, schema));
+					expect(error.errors).toMatchObject([
+						{ field: name, code: "UNKNOWN" },
+					]);
+				}
+			},
+		);
+
+		it("should never set the prototype", () => {
+			const data = JSON.parse('{ "title": "a", "__proto__": { "x": 1 } }');
+			for (const validate of [validateSchema, validatePartial]) {
+				const result = validate(data, schema, { strict: false });
+				expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+				expect(Object.keys(result)).toEqual(["title"]);
+			}
+		});
+
+		it("should not take an inherited value for one of the data", () => {
+			const fields: SchemaDefinition["fields"] = {
+				constructor: { type: "string" },
+			};
+			const own = { ...schema, fields };
+			expect(Object.keys(validateSchema({}, own))).toEqual([]);
+			expect(validateSchema({ constructor: "a" }, own)).toEqual({
+				constructor: "a",
+			});
+			const required = {
+				...schema,
+				fields: { constructor: { type: "string" as const, required: true } },
+			};
+			const error = expectFailureError(() => validateSchema({}, required));
+			expect(error.errors).toMatchObject([
+				{ field: "constructor", code: "REQUIRED" },
+			]);
 		});
 	});
 });

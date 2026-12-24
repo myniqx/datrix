@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { Datrix, DatrixEntry } from "@datrix/core";
+import type { Datrix, DatrixConfig, DatrixEntry } from "@datrix/core";
 import type { ApiPlugin } from "../../src/api";
 import type { AuthConfig } from "../../src/auth/types";
 import { createTestConfigWithAuth, type TestRoles } from "./config-auth";
@@ -30,6 +30,7 @@ type RequestOptions = NonNullable<Parameters<typeof createRequest>[1]>;
 export async function startAuthApi(
 	name: string,
 	auth: Partial<AuthConfig<TestRoles>> = {},
+	schemas?: DatrixConfig["schemas"],
 ) {
 	const dir = path.join(
 		process.cwd(),
@@ -38,7 +39,9 @@ export async function startAuthApi(
 	await fs.rm(dir, { recursive: true, force: true });
 	await fs.mkdir(dir, { recursive: true });
 
-	const datrix: Datrix = await (await createTestConfigWithAuth(dir, auth))();
+	const datrix: Datrix = await (
+		await createTestConfigWithAuth(dir, auth, schemas)
+	)();
 	await (await datrix.beginMigrate()).apply();
 	const plugin = datrix.getPlugin("api") as unknown as ApiPlugin<TestRoles>;
 

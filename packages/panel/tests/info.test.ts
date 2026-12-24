@@ -33,9 +33,6 @@ const adapters = {
 	mysqlUrl: asAdapter(
 		new MySQLAdapter({
 			connectionString: `mysql://admin:${ESCAPED}@db.local:3307/shop`,
-			database: "",
-			user: "",
-			password: "",
 		}),
 	),
 	postgres: asAdapter(
