@@ -3,8 +3,6 @@
  * touching anything else. In doubt: null.
  */
 
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
 	applyInsertions,
@@ -120,11 +118,49 @@ describe("a list in the config", () => {
 	});
 });
 
-it("reads the config of the example project", () => {
-	const source = readFileSync(
-		resolve(__dirname, "../../../examples/nextjs/datrix.config.ts"),
-		"utf8",
-	);
+it("reads the config of a whole project", () => {
+	const source = `/**
+ * Datrix Configuration - Next.js Example
+ *
+ * Updated to use new integrated auth system (no more auth plugin!)
+ */
+
+import { defineConfig } from "@datrix/core";
+import { JsonAdapter } from "@datrix/adapter-json";
+
+// Import schema definitions
+import { userSchema } from "./src/schemas/user.schema";
+import { topicSchema } from "./src/schemas/topic.schema";
+import { commentSchema } from "./src/schemas/comment.schema";
+import { likeSchema } from "./src/schemas/like.schema";
+import { DatrixConfig } from "@datrix/core";
+import { ApiPlugin } from "@datrix/api";
+
+export default defineConfig(() => {
+	const config: DatrixConfig = {
+		adapter: new JsonAdapter({
+			root: "./data",
+		}),
+
+		schemas: [userSchema, topicSchema, commentSchema, likeSchema],
+
+		plugins: [
+			new ApiPlugin({
+				enabled: true,
+				prefix: "/api",
+			}),
+		],
+
+		/**
+		 * Migration configuration
+		 */
+		migration: {
+			auto: process.env.NODE_ENV === "development",
+		},
+	};
+	return config;
+});
+`;
 	expect(addToConfig(source)).toBe(
 		source
 			.replace(/(import \{ likeSchema.*\n)/, `$1${TAG}`)

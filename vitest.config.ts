@@ -19,7 +19,6 @@ export default defineConfig({
 				"**/*.test.ts",
 				"**/*.spec.ts",
 				"**/types.ts",
-				"examples/",
 				"**/*.config.ts",
 			],
 			thresholds: {
@@ -29,7 +28,7 @@ export default defineConfig({
 				statements: 80,
 			},
 		},
-		exclude: ["packages/**/node_modules/", "dist/", "examples/"],
+		exclude: ["packages/**/node_modules/", "dist/"],
 		include: [
 			"tests/**/*.test.ts",
 			"packages/api/tests/**/*.test.ts",
