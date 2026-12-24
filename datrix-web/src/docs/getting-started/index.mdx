@@ -48,8 +48,8 @@ works with your existing framework, and gives you full control over how and when
 		relation population out of the box.
 	</FeatureCard>
 	<FeatureCard icon={PuzzleIcon} title="Plugin system">
-		Extend Datrix with plugins for soft delete, hooks, HTTP API, and
-		specialized behaviors.
+		Add an HTTP API with authentication and file uploads, or write your own
+		plugins.
 	</FeatureCard>
 	<FeatureCard icon={TerminalIcon} title="CLI">
 		Run migrations, generate schemas and types directly from your terminal
@@ -78,7 +78,7 @@ works with your existing framework, and gives you full control over how and when
 	<PrereqItem icon={FileCodeIcon}>Node.js 22 or later</PrereqItem>
 	<PrereqItem icon={CodeIcon}>TypeScript 5.0 or later</PrereqItem>
 	<PrereqItem icon={DatabaseIcon}>
-		PostgreSQL, MySQL, MongoDB, or JSON
+		PostgreSQL, MySQL / MariaDB, MongoDB, or JSON
 	</PrereqItem>
 </PrereqGrid>
 
@@ -101,5 +101,28 @@ pnpm add @datrix/adapter-mysql
 # MongoDB
 pnpm add @datrix/adapter-mongodb    
 # JSON (local dev / testing)
-pnpm add @datrix/adapter-json       
+pnpm add @datrix/adapter-json
 ```
+
+The adapters bring their database driver along; only `adapter-postgres-core` needs one from you.
+
+Optional packages:
+
+```bash
+pnpm add @datrix/api           # REST API with authentication and permissions
+pnpm add @datrix/api-upload    # file uploads for the API
+pnpm add -D @datrix/panel      # browse and edit data in the browser
+```
+
+## Create the files
+
+The CLI writes a config and a schema to start from:
+
+```bash
+npx datrix generate config postgres   # or mysql, mongodb, json, postgres-core
+npx datrix generate schema User
+```
+
+This creates `datrix.config.ts` and `schemas/user.schema.ts`. No database at hand? Start with `json`, which keeps its data in a folder; you can change the adapter later.
+
+Next: [Configuration](/docs/getting-started/configuration).

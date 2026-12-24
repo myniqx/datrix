@@ -46,8 +46,8 @@ await datrix.findMany("user", { where: { role: { $eq: "admin" } } });
 | `$contains`    | `string`         | Contains substring              |
 | `$notContains` | `string`         | Does not contain substring      |
 | `$icontains`   | `string`         | Case-insensitive contains       |
-| `$istartsWith` | `string`         | Case-insensitive starts with (New in Unreleased) |
-| `$iendsWith`   | `string`         | Case-insensitive ends with (New in Unreleased) |
+| `$istartsWith` | `string`         | Case-insensitive starts with (New in 0.4.0) |
+| `$iendsWith`   | `string`         | Case-insensitive ends with (New in 0.4.0) |
 | `$regex`       | `string`         | Regular expression match        |
 | `$exists`      | all              | Same as `$notNull`              |
 | `$null`        | all              | Field is null                   |
@@ -66,11 +66,11 @@ await datrix.findMany("user", {
 
 Text operators respect case on every database, except those that start with `$i`. `$eq`, `$ne`, `$in` and `$nin` compare the exact text: "Ann", "ann" and "Änn" are three values. On MySQL and MariaDB this depends on the [collation](/docs/adapters/mysql#comparing-and-sorting-text) of the table.
 
-> **Changed (Unreleased):** on MySQL and MariaDB, `$eq`, `$ne`, `$in` and `$nin` ignored case and accents.
+> **Changed in 0.4.0:** on MySQL and MariaDB, `$eq`, `$ne`, `$in` and `$nin` ignored case and accents.
 
 **What can differ between databases:** [the order of text](#order-of-text) in `orderBy`, and which letters belong together when case is ignored (such as the Turkish ı, i and İ), follow rules that each database brings itself. `$gt`, `$gte`, `$lt` and `$lte` are for numbers and dates.
 
-> **Changed (Unreleased):** `$startsWith` and `$endsWith` ignored case on PostgreSQL and MongoDB. Use `$istartsWith` and `$iendsWith` to keep that.
+> **Changed in 0.4.0:** `$startsWith` and `$endsWith` ignored case on PostgreSQL and MongoDB. Use `$istartsWith` and `$iendsWith` to keep that.
 
 ### Records without a value
 
@@ -89,7 +89,7 @@ await datrix.findMany("user", {
 await datrix.findMany("user", { where: { role: { $in: ["admin", null] } } });
 ```
 
-> **Changed (Unreleased):** PostgreSQL, MySQL and MariaDB left out records without a value in "not" filters.
+> **Changed in 0.4.0:** PostgreSQL, MySQL and MariaDB left out records without a value in "not" filters.
 
 ### Logical operators
 
@@ -285,7 +285,7 @@ await datrix.findMany("user", {
 });
 ```
 
-**Changed (Unreleased):** the order is the same on every database, also in `populate`:
+**Changed in 0.4.0:** the order is the same on every database, also in `populate`:
 
 - **Records without a value** count as the lowest value: first with `asc`, last with `desc`. Set `nulls: "first"` or `nulls: "last"` (in the full format) to place them elsewhere. For a position other than the default, the database has to sort all matching records instead of reading an index, except where the field is required.
 - **Records with equal values** are in the order of their ids, in the direction of the last field. So no page repeats or skips a record, as long as the data does not change. With `distinct` and `groupBy`, the other fields of the result decide.
@@ -338,7 +338,7 @@ await datrix.findMany("user", {
 });
 ```
 
-`groupBy` only accepts scalar fields — relation fields cannot be grouped on. `having` can only reference fields already present in `groupBy`. For grouped counts, use `datrix.countMany` instead of `findMany` — see [countMany](/docs/core/interfaces#countmany).
+`groupBy` only accepts scalar fields. In `countMany`, a relation is grouped by its foreign key: `groupBy: ["authorId"]`. `having` can only reference fields already present in `groupBy`. For grouped counts, use `datrix.countMany` instead of `findMany` — see [countMany](/docs/core/interfaces#countmany).
 
 ---
 

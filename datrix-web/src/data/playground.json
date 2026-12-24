@@ -524,9 +524,9 @@
               "id": 1,
               "email": "admin@acme.com",
               "name": "Admin User",
+              "lastName": null,
               "age": 35,
               "isActive": true,
-              "lastName": null,
               "metadata": null,
               "createdAt": {},
               "updatedAt": {}
@@ -579,9 +579,9 @@
               "id": 2,
               "email": "editor@acme.com",
               "name": "Editor User",
+              "lastName": null,
               "age": 28,
               "isActive": true,
-              "lastName": null,
               "metadata": null,
               "createdAt": {},
               "updatedAt": {}
@@ -632,9 +632,9 @@
               "id": 1,
               "email": "admin@acme.com",
               "name": "Admin User",
+              "lastName": null,
               "age": 35,
               "isActive": true,
-              "lastName": null,
               "metadata": null,
               "createdAt": {},
               "updatedAt": {}
@@ -643,9 +643,9 @@
               "id": 2,
               "email": "editor@acme.com",
               "name": "Editor User",
+              "lastName": null,
               "age": 28,
               "isActive": true,
-              "lastName": null,
               "metadata": null,
               "createdAt": {},
               "updatedAt": {}
@@ -654,9 +654,9 @@
               "id": 3,
               "email": "viewer@acme.com",
               "name": "Viewer User",
+              "lastName": null,
               "age": 25,
               "isActive": true,
-              "lastName": null,
               "metadata": null,
               "createdAt": {},
               "updatedAt": {}
@@ -665,9 +665,9 @@
               "id": 4,
               "email": "admin@tech.com",
               "name": "Tech Admin",
+              "lastName": null,
               "age": 40,
               "isActive": true,
-              "lastName": null,
               "metadata": null,
               "createdAt": {},
               "updatedAt": {}
@@ -676,9 +676,9 @@
               "id": 5,
               "email": "inactive@tech.com",
               "name": "Inactive User",
+              "lastName": null,
               "age": 30,
               "isActive": false,
-              "lastName": null,
               "metadata": null,
               "createdAt": {},
               "updatedAt": {}
@@ -700,9 +700,9 @@
               "id": 1,
               "email": "admin@acme.com",
               "name": "Admin User",
+              "lastName": null,
               "age": 35,
               "isActive": true,
-              "lastName": null,
               "metadata": null,
               "createdAt": {},
               "updatedAt": {}
@@ -711,9 +711,9 @@
               "id": 2,
               "email": "editor@acme.com",
               "name": "Editor User",
+              "lastName": null,
               "age": 28,
               "isActive": true,
-              "lastName": null,
               "metadata": null,
               "createdAt": {},
               "updatedAt": {}
@@ -722,9 +722,9 @@
               "id": 3,
               "email": "viewer@acme.com",
               "name": "Viewer User",
+              "lastName": null,
               "age": 25,
               "isActive": true,
-              "lastName": null,
               "metadata": null,
               "createdAt": {},
               "updatedAt": {}
@@ -733,9 +733,9 @@
               "id": 4,
               "email": "admin@tech.com",
               "name": "Tech Admin",
+              "lastName": null,
               "age": 40,
               "isActive": true,
-              "lastName": null,
               "metadata": null,
               "createdAt": {},
               "updatedAt": {}
@@ -765,9 +765,9 @@
               "id": 5,
               "email": "inactive@tech.com",
               "name": "Inactive User",
+              "lastName": null,
               "age": 30,
               "isActive": false,
-              "lastName": null,
               "metadata": null,
               "createdAt": {},
               "updatedAt": {}
@@ -776,9 +776,9 @@
               "id": 1,
               "email": "admin@acme.com",
               "name": "Admin User",
+              "lastName": null,
               "age": 35,
               "isActive": true,
-              "lastName": null,
               "metadata": null,
               "createdAt": {},
               "updatedAt": {}
@@ -787,9 +787,9 @@
               "id": 4,
               "email": "admin@tech.com",
               "name": "Tech Admin",
+              "lastName": null,
               "age": 40,
               "isActive": true,
-              "lastName": null,
               "metadata": null,
               "createdAt": {},
               "updatedAt": {}
@@ -820,9 +820,9 @@
               "id": 1,
               "email": "admin@acme.com",
               "name": "Admin User",
+              "lastName": null,
               "age": 35,
               "isActive": true,
-              "lastName": null,
               "metadata": null,
               "createdAt": {},
               "updatedAt": {}
@@ -831,9 +831,9 @@
               "id": 2,
               "email": "editor@acme.com",
               "name": "Editor User",
+              "lastName": null,
               "age": 28,
               "isActive": true,
-              "lastName": null,
               "metadata": null,
               "createdAt": {},
               "updatedAt": {}
@@ -842,9 +842,9 @@
               "id": 3,
               "email": "viewer@acme.com",
               "name": "Viewer User",
+              "lastName": null,
               "age": 25,
               "isActive": true,
-              "lastName": null,
               "metadata": null,
               "createdAt": {},
               "updatedAt": {}
@@ -853,9 +853,9 @@
               "id": 4,
               "email": "admin@tech.com",
               "name": "Tech Admin",
+              "lastName": null,
               "age": 40,
               "isActive": true,
-              "lastName": null,
               "metadata": null,
               "createdAt": {},
               "updatedAt": {}
@@ -880,29 +880,29 @@
           "output": [
             {
               "id": 1,
-              "email": "admin@acme.com",
               "name": "Admin User",
+              "email": "admin@acme.com",
               "createdAt": {},
               "updatedAt": {}
             },
             {
               "id": 2,
-              "email": "editor@acme.com",
               "name": "Editor User",
+              "email": "editor@acme.com",
               "createdAt": {},
               "updatedAt": {}
             },
             {
               "id": 3,
-              "email": "viewer@acme.com",
               "name": "Viewer User",
+              "email": "viewer@acme.com",
               "createdAt": {},
               "updatedAt": {}
             },
             {
               "id": 4,
-              "email": "admin@tech.com",
               "name": "Tech Admin",
+              "email": "admin@tech.com",
               "createdAt": {},
               "updatedAt": {}
             }
@@ -928,9 +928,9 @@
               "id": 1,
               "email": "admin@acme.com",
               "name": "Admin User",
+              "lastName": null,
               "age": 35,
               "isActive": true,
-              "lastName": null,
               "metadata": null,
               "createdAt": {},
               "updatedAt": {}
@@ -939,9 +939,9 @@
               "id": 2,
               "email": "editor@acme.com",
               "name": "Editor User",
+              "lastName": null,
               "age": 28,
               "isActive": true,
-              "lastName": null,
               "metadata": null,
               "createdAt": {},
               "updatedAt": {}
@@ -978,9 +978,9 @@
                 "id": 1,
                 "email": "admin@acme.com",
                 "name": "Admin User",
+                "lastName": null,
                 "age": 35,
                 "isActive": true,
-                "lastName": null,
                 "metadata": null,
                 "createdAt": {},
                 "updatedAt": {}
@@ -1008,9 +1008,9 @@
                 "id": 2,
                 "email": "editor@acme.com",
                 "name": "Editor User",
+                "lastName": null,
                 "age": 28,
                 "isActive": true,
-                "lastName": null,
                 "metadata": null,
                 "createdAt": {},
                 "updatedAt": {}
@@ -1038,9 +1038,9 @@
                 "id": 1,
                 "email": "admin@acme.com",
                 "name": "Admin User",
+                "lastName": null,
                 "age": 35,
                 "isActive": true,
-                "lastName": null,
                 "metadata": null,
                 "createdAt": {},
                 "updatedAt": {}
@@ -1068,9 +1068,9 @@
                 "id": 2,
                 "email": "editor@acme.com",
                 "name": "Editor User",
+                "lastName": null,
                 "age": 28,
                 "isActive": true,
-                "lastName": null,
                 "metadata": null,
                 "createdAt": {},
                 "updatedAt": {}
@@ -1123,8 +1123,8 @@
               "viewCount": 100,
               "author": {
                 "id": 1,
-                "email": "admin@acme.com",
                 "name": "Admin User",
+                "email": "admin@acme.com",
                 "organization": {
                   "id": 1,
                   "name": "Acme Corp",
@@ -1148,8 +1148,8 @@
               "viewCount": 50,
               "author": {
                 "id": 2,
-                "email": "editor@acme.com",
                 "name": "Editor User",
+                "email": "editor@acme.com",
                 "organization": {
                   "id": 1,
                   "name": "Acme Corp",
@@ -1173,8 +1173,8 @@
               "viewCount": 0,
               "author": {
                 "id": 1,
-                "email": "admin@acme.com",
                 "name": "Admin User",
+                "email": "admin@acme.com",
                 "organization": {
                   "id": 1,
                   "name": "Acme Corp",
@@ -1198,8 +1198,8 @@
               "viewCount": 0,
               "author": {
                 "id": 2,
-                "email": "editor@acme.com",
                 "name": "Editor User",
+                "email": "editor@acme.com",
                 "organization": {
                   "id": 1,
                   "name": "Acme Corp",
@@ -1333,12 +1333,12 @@
           },
           "output": [
             {
-              "isActive": false,
-              "count": 1
-            },
-            {
               "isActive": true,
               "count": 4
+            },
+            {
+              "isActive": false,
+              "count": 1
             }
           ]
         }
@@ -1364,9 +1364,9 @@
             "id": 3,
             "email": "viewer@acme.com",
             "name": "Viewer User",
+            "lastName": null,
             "age": 26,
             "isActive": true,
-            "lastName": null,
             "metadata": null,
             "organization": {
               "id": 1,
@@ -1410,9 +1410,9 @@
                 "id": 1,
                 "email": "admin@acme.com",
                 "name": "Admin User",
+                "lastName": null,
                 "age": 35,
                 "isActive": true,
-                "lastName": null,
                 "metadata": null,
                 "createdAt": {},
                 "updatedAt": {}
@@ -1454,9 +1454,9 @@
             "id": 1,
             "email": "admin@acme.com",
             "name": "Admin User",
+            "lastName": null,
             "age": 35,
             "isActive": true,
-            "lastName": null,
             "metadata": null,
             "organization": {
               "id": 1,
@@ -1558,9 +1558,9 @@
             "id": 2,
             "email": "editor@acme.com",
             "name": "Editor User",
+            "lastName": null,
             "age": 28,
             "isActive": true,
-            "lastName": null,
             "metadata": null,
             "organization": {
               "id": 1,
@@ -1685,7 +1685,7 @@
               "updatedAt": {}
             },
             {
-              "id": 12,
+              "id": 10,
               "name": "Elixir",
               "color": "#4B275F",
               "createdAt": {},
@@ -1753,7 +1753,7 @@
               "updatedAt": {}
             },
             {
-              "id": 14,
+              "id": 11,
               "name": "Zig",
               "color": "#F7A41D",
               "createdAt": {},
@@ -1787,19 +1787,19 @@
             "populate": true
           },
           "output": {
-            "id": 7,
-            "slug": "upserting-with-datrix",
-            "content": "Insert or update in a single call.",
-            "isPublished": true,
+            "id": 6,
             "title": "Upserting with Datrix",
+            "content": "Insert or update in a single call.",
+            "slug": "upserting-with-datrix",
+            "isPublished": true,
             "viewCount": 0,
             "author": {
               "id": 1,
               "email": "admin@acme.com",
               "name": "Admin User",
+              "lastName": null,
               "age": 35,
               "isActive": true,
-              "lastName": null,
               "metadata": null,
               "createdAt": {},
               "updatedAt": {}
@@ -1845,12 +1845,12 @@
           "label": "Delete a record",
           "action": "delete",
           "model": "tag",
-          "idArg": 15,
+          "idArg": 12,
           "options": {
             "populate": true
           },
           "output": {
-            "id": 15,
+            "id": 12,
             "name": "TempTag",
             "color": "#AAAAAA",
             "createdAt": {},
@@ -1869,14 +1869,14 @@
           },
           "output": [
             {
-              "id": 16,
+              "id": 13,
               "name": "OldTag1",
               "color": "#111111",
               "createdAt": {},
               "updatedAt": {}
             },
             {
-              "id": 17,
+              "id": 14,
               "name": "OldTag2",
               "color": "#222222",
               "createdAt": {},

@@ -217,11 +217,14 @@ export const FUNCTION_DEFINITIONS: Record<string, FunctionDefinition> = {
 
 	PostgresAdapter: {
 		signature: `new PostgresAdapter(config: {
+  connectionString: string,
+  // or instead of it:
   host: string,
   port: number,
   database: string,
   user: string,
   password: string,
+
   ssl?: boolean | { rejectUnauthorized?: boolean, ca?: string, cert?: string, key?: string },
   connectionTimeoutMillis?: number,
   idleTimeoutMillis?: number,
@@ -236,12 +239,14 @@ export const FUNCTION_DEFINITIONS: Record<string, FunctionDefinition> = {
 
 	MySQLAdapter: {
 		signature: `new MySQLAdapter(config: {
+  connectionString: string,
+  // or instead of it:
+  host?: string,
+  port?: number,
   database: string,
   user: string,
   password: string,
-  connectionString?: string,
-  host?: string,
-  port?: number,
+
   ssl?: boolean | { rejectUnauthorized?: boolean, ca?: string, cert?: string, key?: string },
   connectionLimit?: number,
   queueLimit?: number,

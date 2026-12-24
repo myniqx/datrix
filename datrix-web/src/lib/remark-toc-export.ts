@@ -22,20 +22,28 @@ function slugify(text: string): string {
 		.toLowerCase()
 		.replace(/[^\w\s-]/g, "")
 		.trim()
-		.replace(/\s+/g, "-");
+		.replace(/\s/g, "-");
 }
 
 /**
  * Remark plugin that extracts headings and exports them as `toc` from MDX.
- * rehype-slug uses the same slugify logic so IDs match.
+ * IDs have to match those of rehype-slug, which numbers repeated headings.
  */
 const remarkTocExport = () => {
 	return (tree: Root) => {
 		const items: TocItem[] = [];
+		const seen = new Map<string, number>();
 
 		visit(tree, "heading", (node: Heading) => {
 			const text = toString(node);
-			const id = slugify(text);
+			const base = slugify(text);
+			let id = base;
+			while (seen.has(id)) {
+				const count = seen.get(base)! + 1;
+				seen.set(base, count);
+				id = `${base}-${count}`;
+			}
+			seen.set(id, 0);
 			items.push({ depth: node.depth, text, id });
 		});
 

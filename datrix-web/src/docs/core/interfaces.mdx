@@ -58,7 +58,7 @@ findMany<T extends DatrixEntry = DatrixRecord>(
 
 Returns all records matching the given options. Returns an empty array if none found.
 
-`distinct` deduplicates rows on the selected fields — requires an explicit `select` (a wildcard select would silently defeat deduplication via the unique `id` column). `groupBy` groups by scalar fields (relation fields cannot be grouped on); `having` filters groups after aggregation and can only reference fields present in `groupBy`.
+`distinct` deduplicates rows on the selected fields — requires an explicit `select` (a wildcard select would silently defeat deduplication via the unique `id` column). `groupBy` groups by scalar fields (for a relation, name its foreign key: `authorId`); `having` filters groups after aggregation and can only reference fields present in `groupBy`.
 
 ---
 
@@ -156,6 +156,7 @@ update<T extends DatrixEntry = DatrixRecord, TInput extends FallbackInput = Fall
 ```
 
 Updates a single record by ID and returns it. Throws `RECORD_NOT_FOUND` if the ID does not exist.
+Fields that are `undefined` are left out; `null` removes the value.
 See [Relations](/docs/core/relations) for all accepted formats in the `data` argument.
 
 **Options:**

@@ -67,7 +67,7 @@ By default Datrix pluralizes the schema name for the table name (`user` → `use
 
 ### `display`
 
-**New (Unreleased).** Says how the [panel](/docs/cli/panel) shows a record in links, tables and pickers, instead of just `#12`. It is presentation only: queries, API responses and migrations are not affected, and adding or changing it never needs a migration.
+**New in 0.4.0.** Says how the [panel](/docs/cli/panel) shows a record in links, tables and pickers, instead of just `#12`. It is presentation only: queries, API responses and migrations are not affected, and adding or changing it never needs a migration.
 
 ```typescript
 export const companySchema = defineSchema({
@@ -106,9 +106,21 @@ A field with full addresses is only loaded from hosts the panel knows: those of 
 
 ## Field types
 
+### Common options
+
+Every field type accepts these, in addition to its own options below:
+
+| Option | Type | Description |
+|--------|------|-------------|
+| `required` | `boolean` | Field must have a value |
+| `default` | value or `() => value` | Used on create when the field is not provided. Not for `relation` and `file` |
+| `description` | `string` | Shown in the form of the [panel](/docs/cli/panel) |
+| `sensitive` | `boolean` | Marks a [secret value](#sensitive-fields) (New in 0.4.0) |
+| `permission` | `FieldPermission` | Who can read and write the field through [`@datrix/api`](/docs/api/auth#field-level-permissions) |
+
 ### Sensitive fields
 
-**New (Unreleased).** Every field type accepts `sensitive: true` for secret values such as API keys:
+**New in 0.4.0.** Every field type accepts `sensitive: true` for secret values such as API keys:
 
 ```typescript
 apiKey: { type: 'string', sensitive: true }
@@ -133,13 +145,12 @@ name: {
 
 | Option | Type | Description |
 |--------|------|-------------|
-| `required` | `boolean` | Field must be present on create |
 | `minLength` | `number` | Minimum character count |
 | `maxLength` | `number` | Maximum character count |
 | `unique` | `boolean` | Enforces unique constraint in DB |
 | `pattern` | `RegExp` | Value must match regex |
-| `default` | `string` | Default value when not provided |
 | `validator` | `(v) => true \| string` | Custom validation — return `true` or error message |
+| `errorMessage` | `string` | Shown in the form of the panel when the value does not match `pattern` |
 
 ### `number`
 
@@ -163,6 +174,7 @@ age: {
 | `integer` | `boolean` | Must be a whole number |
 | `unique` | `boolean` | Enforces unique constraint |
 | `autoIncrement` | `boolean` | Auto-increment (used internally for `id`) |
+| `validator` | `(v) => true \| string` | Custom validation — return `true` or error message |
 
 ### `boolean`
 
@@ -234,6 +246,39 @@ metadata: {
 Stores any valid JSON value. No deep validation is performed — useful for flexible or
 dynamic data structures.
 
+### `uuid`
+
+```typescript
+externalId: {
+  type: 'uuid',
+  unique: true,
+}
+```
+
+| Option | Type | Description |
+|--------|------|-------------|
+| `unique` | `boolean` | Enforces unique constraint |
+
+A UUID in lower case. For the primary key, set [`idType: "uuid"`](/docs/getting-started/configuration#idtype-optional) instead.
+
+### `file`
+
+```typescript
+avatar: {
+  type: 'file',
+  allowedTypes: ['image/*'],
+  maxSize: 5 * 1024 * 1024,
+}
+```
+
+| Option | Type | Description |
+|--------|------|-------------|
+| `allowedTypes` | `string[]` | Allowed MIME types |
+| `maxSize` | `number` | Maximum size in bytes |
+| `multiple` | `boolean` | Several files instead of one |
+
+Needs the [upload plugin](/docs/api/upload), which also checks the [limits](/docs/api/upload#limits-of-a-field).
+
 ### `relation`
 
 See [Relations](#relations) below.
@@ -266,6 +311,17 @@ author: {
 | `onDelete` | `'cascade' \| 'setNull' \| 'restrict'` | `'setNull'` (`'cascade'` if required) | FK constraint behavior |
 | `onUpdate` | `'cascade' \| 'restrict'` | — | FK update constraint |
 
+The column is not a field of the schema. Queries name the relation, `authorId` is refused as an unknown field:
+
+```typescript
+await datrix.findMany("post", { where: { author: 5 } })             // or null
+await datrix.findMany("post", { where: { author: { id: { $in: [5, 6] } } } })
+await datrix.create("post", { title: "Hello", author: 5 })
+await datrix.findMany("post", { populate: { author: { select: ["id"] } } })
+```
+
+Only `indexes` and `groupBy` take the column, because they have no other name for it: `indexes: [{ fields: ["authorId"] }]`. If the schema declares a field `authorId` of its own, that is an ordinary field and can be used everywhere.
+
 ### `hasOne`
 
 The target schema holds the foreign key. One-to-one from the source side.
@@ -294,6 +350,8 @@ posts: {
 }
 ```
 
+To filter posts by their user, declare the other side as well: `user: { type: 'relation', kind: 'belongsTo', model: 'user' }` on `post`. It uses the same column.
+
 ### `manyToMany`
 
 Many-to-many. Datrix creates a junction table automatically.
@@ -308,6 +366,8 @@ tags: {
   // Override with: through: 'custom_junction_table'
 }
 ```
+
+Two relations to the same model need a junction table each: set `through` on one of them, or Datrix refuses to start with `JUNCTION_TABLE_COLLISION`. Only the two sides of one relation, such as `post.tags` and `tag.posts`, share a table.
 
 ## Indexes
 
@@ -334,6 +394,7 @@ import type {
   QueryDeleteObject,
   QueryUpsertObject,
   QuerySelectObject,
+  QueryCountObject,
   UpsertHookResult,
 } from "@datrix/core"
 
@@ -423,9 +484,21 @@ const postSchema = defineSchema({
       // Runs after SELECT — receives all matching rows, must return them
       return records
     },
+
+    beforeCount: (
+      query: QueryCountObject<Post>,
+      ctx: QueryContext,
+    ): QueryCountObject<Post> => {
+      // Runs before count and countMany — must return the query
+      return query
+    },
   },
 })
 ```
+
+### Count hook
+
+**New in 0.4.0.** `beforeFind` does not run for `count` and `countMany`. If it hides records, add the same filter to `beforeCount`, or totals (also those of the [API](/docs/api/crud)) include the hidden ones. There is no hook after a count.
 
 ### Upsert hooks
 

@@ -25,6 +25,20 @@ export default defineConfig(() => ({
 }))
 ```
 
+`npx datrix generate config <db>` creates this file for your database, see [CLI](/docs/cli#datrix-generate-config-db).
+
+### Environment variables
+
+Datrix does not read `.env` files. Frameworks such as Next.js do, but the `datrix` command runs without them. Load the file at the top of `datrix.config.ts`:
+
+```typescript
+import { existsSync } from 'node:fs'
+
+if (existsSync('.env')) process.loadEnvFile('.env')
+```
+
+Variables that are already set are kept.
+
 ## Using the instance
 
 Import the factory and call it to get the initialized `Datrix` instance.
@@ -42,7 +56,7 @@ const users = await datrix.findMany('user')
 
 ### `adapter` (required)
 
-The database adapter instance. See [Adapters](/docs/adapters/index) for available options.
+The database adapter instance. See [Adapters](/docs/adapters) for available options.
 
 ```typescript
 import { PostgresAdapter } from '@datrix/adapter-postgres'
@@ -95,30 +109,23 @@ Controls migration behavior.
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `auto` | `boolean` | `false` | Run migrations automatically on startup |
-| `directory` | `string` | `'./migrations'` | Directory to store migration files |
-| `modelName` | `string` | `'_datrix_migration'` | Table name for migration history |
+| `auto` | `boolean` | `false` | Run [migrations](/docs/getting-started/first-migration#in-ci-and-production) automatically on startup |
+| `modelName` | `string` | `'_datrix_migration'` | Model name of the migration history; its table gets the plural, `_datrix_migrations` |
 
 ```typescript
 migration: {
   auto: false,
-  directory: './migrations',
 }
 ```
 
-### `dev` (optional)
+## Logging queries
 
-Development mode options for debugging.
+Set the environment variable `DATRIX_DEBUG=1` to print every query to the console, for example to see the SQL behind a `populate`:
 
-| Option | Type | Default | Description |
-|--------|------|---------|-------------|
-| `logging` | `boolean` | `false` | Log all executed queries |
-| `validateQueries` | `boolean` | `false` | Validate queries before execution |
-| `prettyErrors` | `boolean` | `false` | Pretty-print errors with stack traces |
-
-```typescript
-dev: {
-  logging: process.env.NODE_ENV === 'development',
-  prettyErrors: true,
-}
+```bash
+DATRIX_DEBUG=1 npm run dev
 ```
+
+PostgreSQL, MySQL and MariaDB print the SQL with its parameters, MongoDB the operation with its filter. The JSON adapter prints nothing.
+
+The output contains the values of your records, passwords and [`sensitive`](/docs/core/schema#sensitive-fields) fields included. Do not use it in production.

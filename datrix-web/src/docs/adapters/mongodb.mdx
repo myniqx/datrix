@@ -10,7 +10,7 @@ order: 3
 pnpm add @datrix/adapter-mongodb
 ```
 
-Requires `mongodb` driver as a peer dependency.
+The driver `mongodb` is installed with it.
 
 ---
 
@@ -67,7 +67,7 @@ FK columns needed for `belongsTo` relations (e.g. `authorId`) are automatically 
 
 ## Order of text
 
-By default, MongoDB sorts text by character codes: `Z` comes before `a`, and `ş` after `z`. **New in Unreleased:** `collation` sets the rules of a language, e.g. `{ locale: "tr" }`. All [options of MongoDB](https://www.mongodb.com/docs/manual/reference/collation/) can be used, except those that make different texts equal.
+By default, MongoDB sorts text by character codes: `Z` comes before `a`, and `ş` after `z`. **New in 0.4.0:** `collation` sets the rules of a language, e.g. `{ locale: "tr" }`. All [options of MongoDB](https://www.mongodb.com/docs/manual/reference/collation/) can be used, except those that make different texts equal.
 
 - It applies to **collections created from then on**, with all their indexes and queries. MongoDB cannot change the collation of an existing collection, so these stay as they are. To convert one, use [`datrix export` and `datrix import`](/docs/cli) with the new setting; import creates the collections again.
 - Filters and `unique` still respect case and accents. A `strength` below 3, `numericOrdering` and `alternate: "shifted"` would change that, and connecting fails with them. As on MySQL, a few texts that only look different to a computer are equal, e.g. "é" as one or as two characters; see [Exceptions](/docs/adapters/mysql#exceptions).
@@ -95,7 +95,7 @@ If a migration fails during phase 2, collections created in phase 1 may remain a
 
 ## Known limitations
 
-- **New in Unreleased:** entries in `indexes` without `unique` have the id as an additional last field, which sorting needs. `datrix doctor --fix` adds it to indexes of older versions.
+- **New in 0.4.0:** entries in `indexes` without `unique` have the id as an additional last field, which sorting needs. `datrix doctor --fix` adds it to indexes of older versions.
 
 - Transaction rollback does not undo collection creation. If a migration fails after phase 1, the created collection remains.
 - No partial or expression indexes in `indexes`. Only simple field indexes with an optional unique constraint.

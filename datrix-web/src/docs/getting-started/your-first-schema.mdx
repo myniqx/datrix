@@ -38,8 +38,10 @@ The `satisfies` keyword gives you full type checking without losing the literal 
 | `date` | Date objects — supports `min`, `max` |
 | `enum` | One of a fixed set of string values |
 | `array` | List of values — supports `minItems`, `maxItems` |
-| `json` | Arbitrary JSON object |
-| `relation` | Reference to another schema |
+| `json` | Any JSON value |
+| `uuid` | A UUID, stored in lower case |
+| `relation` | Reference to another schema, see [Relations](/docs/core/relations) |
+| `file` | An uploaded file, with [`@datrix/api-upload`](/docs/api/upload) |
 
 For full field options see [Core: Schema](/docs/core/schema).
 
@@ -57,5 +59,23 @@ export default defineConfig(() => ({
     connectionString: process.env.DATABASE_URL!,
   }),
   schemas: [userSchema],
-} satisfies DatrixConfig))
+}))
 ```
+
+The table does not exist yet: [First Migration](/docs/getting-started/first-migration) creates it.
+
+## Types for your records
+
+Generate TypeScript types from your schemas, and again after every change:
+
+```bash
+npx datrix generate types
+```
+
+```typescript
+import type { User, CreateUserInput } from './types/generated'
+
+const user = await datrix.findById<User>('user', 1)
+```
+
+This needs no database connection. See [datrix generate types](/docs/cli#datrix-generate-types).

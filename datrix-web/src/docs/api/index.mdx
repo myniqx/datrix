@@ -42,6 +42,7 @@ export default defineConfig(() => ({
       defaultPageSize: 25,   // default page size — default: 25
       maxPageSize: 100,      // maximum allowed page size — default: 100
       maxPopulateDepth: 5,   // max depth for nested populate — default: 5
+      maxPermissionScan: 1000, // most records a permission function is called for when it decides about a filter — default: 1000
       excludeSchemas: [],    // schemas to exclude from auto-routes — _datrix, _datrix_migrations and the authentication schema are always excluded
       disabled: false,       // disable HTTP request handling — plugin stays loaded, schemas are still injected and migrations still run
     } satisfies ApiConfig),

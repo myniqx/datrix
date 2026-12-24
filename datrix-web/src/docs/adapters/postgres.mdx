@@ -10,7 +10,7 @@ order: 1
 pnpm add @datrix/adapter-postgres
 ```
 
-Requires `pg` (node-postgres) as a peer dependency.
+The driver `pg` is installed with it.
 
 ---
 
@@ -54,6 +54,19 @@ new PostgresAdapter({
 })
 ```
 
+Or with a connection string:
+
+```typescript
+new PostgresAdapter({
+  connectionString: process.env.DATABASE_URL!, // postgres://user:password@host:5432/mydb
+  max: 10,
+})
+```
+
+`connectionString` replaces `host`, `port`, `database`, `user` and `password`; the other options work with both. `createPostgresAdapter(config)` does the same as `new PostgresAdapter(config)`.
+
+To use another driver, see [PostgreSQL Core](/docs/adapters/postgres-core).
+
 ---
 
 ## Populate strategies
@@ -86,7 +99,7 @@ Filters and `unique` always compare the exact text.
 
 ## Known limitations
 
-- **New in Unreleased:** a `unique` field that is not required has no index that serves `orderBy`, because PostgreSQL places nulls last in the index of a constraint. Add an entry to `indexes` if you sort many records by such a field.
+- **New in 0.4.0:** a `unique` field that is not required has no index that serves `orderBy`, because PostgreSQL places nulls last in the index of a constraint. Add an entry to `indexes` if you sort many records by such a field.
 
 - No partial or expression indexes. Only simple field indexes with an optional unique constraint.
 - **New in 0.2.1:** `upsert` / `upsertMany` use `INSERT ... ON CONFLICT (conflictOn) DO UPDATE`, so only the `conflictOn` target is matched.

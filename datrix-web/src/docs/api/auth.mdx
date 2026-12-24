@@ -85,7 +85,7 @@ A `user` schema with an `email` field must exist before enabling auth. The plugi
 
 ### Emails and case
 
-**New in Unreleased.** Emails of accounts are stored in lower case, and register, login and forgot-password accept them in any case. Registration also stores the email of the `user` record in lower case. Users you create yourself keep the email you give them; only their `authentication` record is in lower case. Letters are lowered the same way for every language: "I" becomes "i", never "ı".
+**New in 0.4.0.** Emails of accounts are stored in lower case, and register, login and forgot-password accept them in any case. Registration also stores the email of the `user` record in lower case. Users you create yourself keep the email you give them; only their `authentication` record is in lower case. Letters are lowered the same way for every language: "I" becomes "i", never "ı".
 
 #### Lowering existing accounts
 
@@ -233,14 +233,14 @@ When a schema has no `permission` and `defaultPermission` doesn't cover the acti
 
 ### `ctx.user` shape
 
-`ctx.user` is the authentication record, not the user record — its `id` is the auth row's id, not the id your `authorId`/`userId` foreign keys point to. The populated user record is available at `ctx.user.user`:
+`ctx.user` is the authentication record, not the user record — its `id` is the auth row's id, not the id your `author`/`user` relations point to. The populated user record is available at `ctx.user.user`:
 
 ```typescript
 ctx.user satisfies {
   id:    number          // authentication record id
   email: string
   role:  Role
-  user:  DatrixRecord     // the populated user record — compare FKs against ctx.user.user.id
+  user:  DatrixRecord     // the populated user record — compare related records with ctx.user.user.id
 } | undefined
 ```
 
@@ -251,8 +251,9 @@ permission: {
   update: [
     "admin",
     async (ctx) => {
-      const record = await ctx.datrix.findById("post", ctx.id!)
-      return record?.authorId === ctx.user?.user?.id
+      if (ctx.user === undefined) return false
+      const own = { id: ctx.id!, author: ctx.user.user.id }
+      return (await (ctx.datrix as IDatrix).count("post", own)) > 0
     },
   ] satisfies PermissionValue<Role>,
 }
@@ -278,6 +279,50 @@ fields: {
   },
 }
 ```
+
+A denied field is left out of the response; writing one fails with `403`. In a `read` function, `ctx.record` is the record whose field is read and `ctx.id` its id, also in lists and for populated relations. Users who only see their own email:
+
+```typescript
+// user schema
+email: {
+  type: "string",
+  permission: {
+    read: ["admin", (ctx) => ctx.user !== undefined && ctx.record?.id === ctx.user.user.id],
+  },
+}
+```
+
+`ctx.record` only has `id` and the fields the request selected; relations are missing unless the request populates them. Load what else you need (`ctx.datrix` has the type `unknown`, hence the cast to `IDatrix` from `@datrix/core`):
+
+```typescript
+// profile schema with a relation `user`
+email: {
+  type: "string",
+  permission: {
+    read: async ({ user, id, datrix }) =>
+      user !== undefined &&
+      (await (datrix as IDatrix).raw.findOne("profile", { id: id!, user: user.user.id })) !== null,
+  },
+}
+```
+
+Such a function runs once for every record in a list. In a `write` function, there is no `ctx.record`; `ctx.id` is the id from the URL.
+
+### Filtering and sorting by restricted fields
+
+A filter can reveal a value without returning it: if `where[email][$startsWith]=a` finds a record, its email starts with `a`. So `permission.read` of a field also applies when a list is filtered or sorted by it:
+
+| Permission of the field | Result |
+| ----------------------- | ------ |
+| Allowed for everyone or for the role | Works as usual |
+| Not allowed | Empty list, `total: 0` |
+| Decided by a function | The function is called for every record that matches, and records it refuses are left out of `data` and `total` |
+
+With the own-email example above, users find themselves by email, and a search for any other email finds nothing. The rest of the rules:
+
+- If the field is not part of the filter or order, only the field is left out, not the record.
+- Calling a function for many records is slow. The other conditions of the filter have to leave at most 1000 records, otherwise the answer is `400` with the code `PERMISSION_SCAN_EXCEEDED`. A filter by the exact value of a `unique` field always works. `maxPermissionScan` in the config of the plugin sets another limit.
+- Filters on a related record (`where[author][email]=…`) and inside `populate` do not call functions: the list or the relation is empty.
 
 ### defaultPermission
 

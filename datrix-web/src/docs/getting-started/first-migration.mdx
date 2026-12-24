@@ -6,21 +6,21 @@ order: 4
 
 # First Migration
 
-Datrix compares your schema definitions against the current database state and generates
-the necessary SQL operations. No migration files to write by hand.
+`datrix migrate` compares your schemas with the tables Datrix has created so far, and applies the difference to the database. There are no migration files to write or to keep in your repository; what was applied is recorded in the database itself.
 
-## Run migrations
+The command is part of `@datrix/cli` and reads `datrix.config.ts` in the current directory.
+
+## Create the tables
+
+With the `user` schema of the [previous page](/docs/getting-started/your-first-schema):
 
 ```bash
 npx datrix migrate
 ```
 
-Datrix will load your `datrix.config.ts`, diff your schemas against the database, and prompt
-you to confirm before applying any changes.
+Datrix shows the plan and asks before it changes anything:
 
 ```
-Datrix Migration Tool
-
 Migration Plan:
 
 Tables to CREATE:
@@ -33,42 +33,84 @@ Apply these migrations? (y/N): y
 ✔ Migrations applied successfully
 ```
 
-## Dry run
+The database now has a table `users` with your fields plus `id`, `createdAt` and `updatedAt`, and two internal tables: `_datrix` holds the structure of your tables, `_datrix_migrations` the history.
 
-Preview what will change without applying anything:
+## Change a schema
+
+Edit the schema and run the command again. After adding a field `city`:
+
+```
+Tables to ALTER:
+  ~ users
+```
+
+`--verbose` lists the fields and indexes as well. If nothing has changed, Datrix says so and stops.
+
+## Preview first
 
 ```bash
-npx datrix migrate --dry-run
+npx datrix migrate --dry-run   # show the plan, change nothing
+npx datrix migrate --status    # only count the pending changes
 ```
+
+## When Datrix asks
+
+**Renamed or replaced?** If one field disappears and another appears, only you know whether it was renamed:
+
+```
+Ambiguous changes detected:
+
+users.city->town
+  ⚠ Renaming will preserve data. Dropping will lose it.
+
+  1. Rename column 'city' to 'town' (data preserved)
+  2. Drop column 'city' and add column 'town' (data lost)
+
+Choose option (1-2):
+```
+
+**Rows that do not fit.** A new required field has no value in existing rows, a field that becomes `unique` can have duplicates, and a new type may not fit every value. Datrix checks this before it changes anything, then asks for a value or lists the rows to correct. See [Existing data that does not fit](/docs/cli#existing-data-that-does-not-fit).
+
+Removing a field or a schema deletes its data. Make a backup first, for example with [`datrix export`](/docs/cli#datrix-export).
+
+## In CI and production
+
+Without a terminal, Datrix cannot ask. `--yes` skips the confirmation, and `--resolve` answers a question up front:
+
+```bash
+npx datrix migrate --yes
+npx datrix migrate --yes --resolve "users.city->town=rename"
+```
+
+If an answer is missing, the command fails, changes nothing and prints the possible answers. See [Answering without a terminal](/docs/cli#answering-without-a-terminal).
+
+Instead of running the command, the application can migrate when it starts:
+
+```typescript
+export default defineConfig(() => ({
+  adapter,
+  schemas: [userSchema],
+  migration: { auto: true },
+}))
+```
+
+It cannot answer questions either: if there is one, the start fails until you have run `datrix migrate`.
 
 ## Options
 
 | Flag | Description |
 |------|-------------|
-| `--dry-run` | Preview changes without applying |
-| `--yes` | Apply without the confirmation prompt (required without a terminal) |
-| `--resolve "<id>=<answer>"` | Answer a question up front, see [Answering without a terminal](/docs/cli#answering-without-a-terminal) |
+| `--dry-run` | Show the plan without applying it |
 | `--dry-run --json` | Print open questions and the plan as JSON |
-| `--verbose` | Show field-level details in the plan |
-| `--config <path>` | Path to config file (default: `./datrix.config.ts`) |
+| `--status` | Show only the number of pending changes |
+| `--yes` | Apply without the confirmation prompt (required without a terminal) |
+| `--resolve "<id>=<answer>"` | Answer a question up front, once per question |
+| `--verbose` | Show fields and indexes in the plan |
+| `--config <path>` | Path to the config file (default: `./datrix.config.ts`) |
 
-## Ambiguous changes
+## Next steps
 
-When Datrix detects a change that could be interpreted as either a rename or a drop+add
-(e.g. you renamed a field), it will ask you to resolve it interactively before proceeding.
-
-```
-Ambiguous changes detected:
-
-users.name->fullName
-
-  1. Rename column (preserves data)
-  2. Drop and add (loses data)
-
-Choose option (1-2):
-```
-
-Datrix also asks before applying a change that rows already in the table do not fit, such as a
-required relation added to a table with rows. See [Existing data that does not fit](/docs/cli#existing-data-that-does-not-fit).
-
-For full migration details — programmatic usage, rollbacks, and advanced options — see [CLI](/docs/cli).
+- [Basic CRUD](/docs/getting-started/basic-crud): write and read your first records.
+- [`datrix doctor`](/docs/cli#datrix-doctor) finds differences if someone changed the database by hand.
+- [`datrix panel`](/docs/cli/panel) applies migrations in the browser.
+- [`beginMigrate()`](/docs/core/interfaces#beginmigrate) runs a migration from code.

@@ -1,15 +1,17 @@
+import type { ReactNode } from "react";
 import { siGithub } from "simple-icons";
 import { Link } from "react-router";
 import { DatrixLogo } from "./logo";
 import { DATRIX_GITHUB_URL, DATRIX_VERSION } from "@/data/constants";
 
-export function DocsNavbar() {
+export function DocsNavbar({ menu }: { menu?: ReactNode }) {
 	return (
 		<header className="fixed top-0 left-0 right-0 z-50 border-b border-border/40 bg-background/80 backdrop-blur-sm">
 			<div className="flex justify-center px-6">
 				<div className="flex h-14 w-full max-w-300 items-center justify-between">
 					{/* Left — datrix → landing, docs → /docs, version badge */}
 					<div className="flex items-center gap-2.5">
+						{menu}
 						<Link
 							to="/"
 							className="flex items-center gap-2.5 text-foreground/80 hover:text-foreground transition-colors"

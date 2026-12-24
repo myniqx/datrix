@@ -8,7 +8,7 @@ order: 7
 
 All `@datrix/*` packages are released together and, since 0.3.0, share one version number. Install matching versions; each package requires `@datrix/core` of the same minor version or newer.
 
-## Unreleased
+## 0.4.0
 
 Adds a [local web panel](/docs/cli/panel), and fixes unique fields, foreign keys and the order of operations in migrations.
 
@@ -16,7 +16,7 @@ Adds a [local web panel](/docs/cli/panel), and fixes unique fields, foreign keys
 
 1. Update **all** `@datrix/*` packages together. Core refuses to migrate with an older adapter; queries keep working.
 2. **MongoDB:** run [`datrix doctor --fix`](/docs/cli#datrix-doctor) if you have `unique` fields or unique `indexes`. The former were not enforced before, the latter allowed only one document without a value. Duplicates are listed and have to be corrected by hand first.
-3. **MySQL / MariaDB:** run `datrix doctor --fix` as well. A field that became `unique` after its table was created has no index yet.
+3. **MySQL / MariaDB:** run `datrix doctor --fix` as well. A field that became `unique` after its table was created has no index yet, and an `enum` field whose values were changed still accepts the old list only.
 4. **MySQL / MariaDB:** `datrix doctor --fix` also converts your tables, so that filters and `unique` respect case and accents (see below). Large tables take time and block writes: plan it, stop the application and make a backup. Until then, existing tables behave as before.
 5. **PostgreSQL and MongoDB:** run `datrix doctor --fix` if you have `indexes`. Until then, sorting by such a field cannot use its index (see below). Creating an index again takes time on large tables and blocks writes to them on PostgreSQL.
 6. **MariaDB:** 10.11 or newer is needed. MySQL stays at 8.0.16.
@@ -84,7 +84,21 @@ await datrix.findMany("post", { where: { author: { bio: null } } });
 
 With `hasMany` and `manyToMany`, `{ $not: { tags: { name: "x" } } }` found records that have any other tag; now it finds records that do not have the tag `x`. This also applies to `update` and `delete`, so check such filters there. To leave out records without a related one, add it: `{ author: { $notNull: true }, $not: { author: annId } }`. On MongoDB, `{ author: { id: { $ne: annId } } }` no longer finds records without an author, as everywhere else.
 
-**Breaking on PostgreSQL and MySQL / MariaDB: "not" filters include records without a value.** `$ne`, `$nin`, `$notContains` and `$not` on a plain field left out records where the field is null. MongoDB and JSON include them, and now all databases do. The same goes for a foreign key by its column name (`{ authorId: { $ne: 5 } }`).
+**Security: filters and sorting respect the `permission.read` of a field (breaking).** Over the API, `where[email][$startsWith]=a` and `sort=salary` worked for callers who may not read the field, so its value could be guessed. Such lists are empty now; if a function decides, only the records it allows are found and counted. See [Filtering and sorting by restricted fields](/docs/api/auth#filtering-and-sorting-by-restricted-fields).
+
+**Breaking: the foreign key of a relation is not a field.** Datrix adds a column such as `authorId` for the relation `author`. `where`, `orderBy`, `select`, the data of a write and the `conflictOn` / `update` lists of an upsert took its name; now they refuse it with `INVALID_FIELD`, as any name that is not in the schema. This also closes a hole: over the API, `documentId` got around the `permission` of the field `document`.
+
+| Before | Now |
+| ------ | --- |
+| `where: { authorId: 5 }` | `where: { author: 5 }` |
+| `where: { authorId: { $in: [5, 6] } }` | `where: { author: { id: { $in: [5, 6] } } }` |
+| `where: { authorId: { $null: true } }` | `where: { author: null }` |
+| `create("post", { authorId: 5 })` | `create("post", { author: 5 })` |
+| `select: ["authorId"]` | `populate: { author: { select: ["id"] } }` |
+
+`indexes` and `groupBy` still take the column, and a field `authorId` that you declare yourself stays a field. If only the other side is declared (`posts: hasMany` on `user`), add the `belongsTo` relation to filter by it.
+
+**Breaking on PostgreSQL and MySQL / MariaDB: "not" filters include records without a value.** `$ne`, `$nin`, `$notContains` and `$not` on a plain field left out records where the field is null. MongoDB and JSON include them, and now all databases do.
 
 ```typescript
 // Users: 1 is an admin, 2 is a guest, 3 has no role
@@ -136,6 +150,49 @@ await datrix.update("user", 1, { posts: [999] });
 
 **Breaking: `disconnect: true` on `hasMany` and `manyToMany` is refused.** It did nothing. Use `{ set: [] }` to clear all links.
 
+**Breaking: two relations cannot share a junction table.** Two `manyToMany` relations of a schema to the same model used one junction table unless `through` was set, so that each showed the links of the other. Datrix now refuses to start with `JUNCTION_TABLE_COLLISION`. Set `through` on one of them:
+
+```typescript
+tags: { type: "relation", kind: "manyToMany", model: "tag" },
+featuredTags: {
+	type: "relation",
+	kind: "manyToMany",
+	model: "tag",
+	through: "post_featured_tag",
+},
+```
+
+Links that are already mixed cannot be told apart: check them after the migration. Two schemas with the same table are refused as well, with `DUPLICATE_TABLE_NAME`.
+
+**Breaking: `undefined` no longer deletes a value.** `update` and `upsert` wrote null into optional fields that were `undefined`, and refused required ones. Now such fields are left out, also when a hook sets them to `undefined`.
+
+```typescript
+await datrix.update("user", 1, { name: input.name, age: 31 }); // input.name is undefined
+// before: name is null        now: name keeps its value
+
+await datrix.update("user", 1, { name: null }); // removes the name
+```
+
+**Breaking: config options without an effect are removed.** `dev` (`logging`, `validateQueries`, `prettyErrors`) and `migration.directory` were documented but did nothing; `getDevConfig()` and the type `DevConfig` are gone too. Delete them from your config; if they stay, they are ignored as before. To log queries, use [`DATRIX_DEBUG=1`](/docs/getting-started/configuration#logging-queries).
+
+**Breaking: the schema options `timestamps` and `softDelete` are removed.** They did nothing either: `createdAt` and `updatedAt` are always added, and `softDelete` never added a field.
+
+**Breaking: the option `schema` of `json` fields is removed.** It promised a validation that never took place. Use a [`beforeCreate` / `beforeUpdate` hook](/docs/core/schema#lifecycle-hooks) to check the content.
+
+**Security: permissions of `file` fields are enforced.** `permission` on a `file` field was ignored: everyone who could read or write the record could read or link the file through the API. If you use it, update soon, and check that it says what you mean.
+
+**Fixed: functions in `permission.read` of a field know their record.** `ctx.record` was never set, and `ctx.id` was the id from the URL: missing in lists, and the id of the outer record for populated ones. Now both belong to the record whose field is read, so that a rule such as "only the own email" works everywhere. See [Field-level permissions](/docs/api/auth#field-level-permissions).
+
+**Breaking on PostgreSQL: `PostgresAdapter` takes the connection settings**, as documented. It took a driver, so that the documented setup failed with "this.config.ping is not a function" and only `createPostgresAdapter` worked. If you pass your own driver to it, use `PostgresCoreAdapter` from [`@datrix/adapter-postgres-core`](/docs/adapters/postgres-core).
+
+**New on PostgreSQL: `connectionString`**, for both `PostgresAdapter` and `createPostgresAdapter`:
+
+```typescript
+new PostgresAdapter({ connectionString: process.env.DATABASE_URL! });
+```
+
+**Breaking: an empty text is no number.** `{ age: "" }`, or `?where[age]=` in the API, found records with the age 0. It is an error now.
+
 **Behavior change: the case of an email no longer matters for accounts.** Someone who registered as "Ann@example.com" could not log in as "ann@example.com", but could open a second account with it. Now emails of accounts are stored in lower case, and register, login and forgot-password accept any case. Existing accounts with capitals open with their exact spelling, as before, until you lower them. In your own code, look up `authentication` records by the lower-case email. See [Emails and case](/docs/api/auth#emails-and-case).
 
 **Fixed: `toWebRequest` and `sendWebResponse` can be imported from `@datrix/api`**, as documented for [Express](/docs/api#express) and plain Node.js servers. A body parser is no longer needed. The types `SessionStore`, `SessionData`, `SessionConfig`, `JwtConfig` and `AuthConfig` are exported too.
@@ -145,6 +202,8 @@ await datrix.update("user", 1, { posts: [999] });
 **MongoDB and JSON: `migrate` can ask about existing rows.** A relation that is new, required or points to another model is now checked there as on SQL databases. In CI, or with `migration.auto`, such a migration stops until it has an answer; see [Existing data that does not fit](/docs/cli#existing-data-that-does-not-fit).
 
 **All databases: `migrate` can ask for a value.** When a field becomes required and rows have no value for it, `migrate` asks for one, unless the field has a fixed `default`. This applies to MySQL / MariaDB as well, where a new required field silently got `''`, `0` or `false`. In CI, answer with `--resolve "items.status=value:draft"`; `migration.auto` stops with an error.
+
+**All databases: `migrate` converts existing values when a field changes its type**, with the same result everywhere. The databases converted values in their own way, or stopped halfway at the first one that did not fit; MongoDB and JSON left them unchanged. Now all values are checked before anything is changed, also when `enum` values are removed or `maxLength` gets shorter. In CI, answer with `--resolve "values:items.price=set_null"`; `migration.auto` stops with an error. See [Existing data that does not fit](/docs/cli#existing-data-that-does-not-fit).
 
 **Deleting a parent can now delete its children.** With a required `belongsTo` and a `hasMany` on the other side, the foreign key could get `onDelete: "setNull"` instead of `"cascade"`, depending on the order of the schemas. Now it is always `"cascade"`, as documented: deleting the parent deletes the children. This applies after the next migration, but **on MongoDB as soon as the new version runs**. Set `onDelete: "restrict"` on the `belongsTo` to prevent it.
 
@@ -163,6 +222,7 @@ await datrix.update("user", 1, { posts: [999] });
 - **Foreign key columns depended on the order of the schemas.** Besides `onDelete`, a required relation could get an optional column, and a `hasOne` could lack its unique constraint.
 - **Schemas that refer to each other in a circle** could not be created or dropped on SQL databases. This includes a schema with both a single and a multiple file field.
 - A new table that refers to a table renamed in the same migration.
+- Changing `tableName` failed with "Table already exists" if both names have an underscore and a part in common, such as `old_items` and `new_items`.
 - Tables that depend on each other are dropped in the right order. A drop that fails is reported instead of ignored.
 - `disconnect` on `hasOne` and `hasMany` also unlinked records of another parent, and `set` failed for required relations.
 - **Writing relations:**
@@ -192,7 +252,14 @@ await datrix.update("user", 1, { posts: [999] });
 - JSON adapter: `{ $eq: null }` and `{ $ne: null }` treated records that never had a value the wrong way round.
 - JSON adapter: a unique index on a relation was not enforced.
 - JSON adapter: after a model was renamed, its relations could not be populated or filtered.
+- MySQL / MariaDB: TypeScript asked for `database`, `user` and `password` next to `connectionString`, which replaces them.
 - PostgreSQL: the process ended when the server closed an idle connection, e.g. because it was restarted.
+- With `migration.auto`, requests that came in during the migration could fail with a missing table. They wait now.
+- Datrix could not be started again after the config function failed once, nor after `shutdown()` in a project with plugins.
+- A failed commit is reported with its own error. The JSON adapter restores files it had already written.
+- PostgreSQL, MySQL / MariaDB: a connection whose transaction could not be ended went back to the pool, possibly with the transaction still open. Now it is closed. A [driver of your own](/docs/adapters/postgres-core) for PostgreSQL gets `release(true)` for this.
+- Field names such as `constructor` and `toString` were accepted without being in the schema.
+- API: changing the email of a user with `noReturning`, or with a `select` without the email, left the old email in the account.
 
 ### cli
 
@@ -201,6 +268,7 @@ await datrix.update("user", 1, { posts: [999] });
 - **Required fields are checked against existing rows.** A required field added to a table with rows made PostgreSQL fail halfway, got values such as `''` or `0` on MySQL / MariaDB, and stayed without a value on MongoDB and JSON. Making an optional field with empty rows required failed on SQL databases. Now you are asked for the value before anything is changed, or the `default` is used. See [Existing data that does not fit](/docs/cli#existing-data-that-does-not-fit).
 - **`datrix migrate` no longer just says "up to date"** when a unique index is missing in the database. It lists the columns and refers to `datrix doctor`, as it does for a unique index that is too strict, also with `--dry-run --json` and in the panel. The exit code stays `0`.
 - **`datrix doctor` finds rows without a value in required fields**, which older versions left behind, mostly on MongoDB and JSON. They have to be corrected by hand; until then it exits with `1`.
+- **`datrix doctor` checks the values of `enum` fields** the database accepts, and replaces outdated constraints with `--fix`.
 - **`datrix doctor` checks unique fields** and creates missing indexes with `--fix`. On MongoDB and JSON it also finds links to missing records, so it can report problems and exit with `1` where it did not before.
 
 - **`datrix doctor` finds tables that ignore case and accents** on MySQL / MariaDB and converts them with `--fix`. `datrix migrate` refers to it when nothing is left to migrate, also as `outdatedText` with `--dry-run --json` and in the panel.
@@ -208,11 +276,15 @@ await datrix.update("user", 1, { posts: [999] });
 
 ### core
 
+- Writing relations needs fewer queries, mostly in `updateMany` with `belongsTo` relations.
 - New operators `$istartsWith` and `$iendsWith`, which ignore case. The API now also accepts `$icontains`.
+- New hook [`beforeCount`](/docs/core/schema#lifecycle-hooks) for `count` and `countMany`, also for the totals of the API. `beforeFind` never ran for them: if yours hides records, add the same filter to `beforeCount`.
+- `noReturning` now works for `create`, `createMany`, `upsert` and `upsertMany`. After hooks get only the ids with it.
+- Validation errors of `pattern` and custom validators no longer contain the value, which can be a password.
 - New schema option [`display`](/docs/core/schema#display): the name and image of a record in the panel. It never causes a migration.
 - New field option [`sensitive`](/docs/core/schema#sensitive-fields) for secret values. The API plugin sets it on its password fields.
 - A migration that fails halfway throws a `MigrationFailedError`; `error.result.operations` tells what happened to each operation.
-- Custom adapters have to declare `migrationLevel: 3` once they enforce `unique` in every migration operation, handle `setUnique` and `fillForeignKey` (also without native foreign keys), and implement `findDuplicates` and `findRows`; without it, core refuses to migrate.
+- Custom adapters have to declare `migrationLevel: 3` once they enforce `unique` in every migration operation, handle `setUnique` and `fillForeignKey` (also without native foreign keys), and implement `findDuplicates`, `findRows` and `readRows`; without it, core refuses to migrate.
 
 ## 0.3.3
 

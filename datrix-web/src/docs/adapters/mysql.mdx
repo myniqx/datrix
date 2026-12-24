@@ -10,7 +10,7 @@ order: 2
 pnpm add @datrix/adapter-mysql
 ```
 
-Requires `mysql2` as a peer dependency.
+The driver `mysql2` is installed with it.
 
 ---
 
@@ -33,7 +33,7 @@ new MySQLAdapter({
   user:     "root",       // login user
   password: "secret",     // login password
 
-  // Alternative: provide a full connection string instead of individual fields
+  // Or, instead of the fields above:
   // connectionString: "mysql://root:secret@localhost:3306/mydb"
 
   // SSL
@@ -64,11 +64,11 @@ new MySQLAdapter({
 
 ## Comparing and sorting text
 
-**Changed (Unreleased):** Datrix creates tables with the collation `utf8mb4_0900_as_cs`, on MariaDB `utf8mb4_uca1400_nopad_as_cs`. "Ann", "ann" and "Änn" are different values in filters (`$eq`, `$ne`, `$in`, `$nin`) and for `unique`, as on the other databases, and so is a space at the end. Sorting follows the Unicode rules: ş comes next to s, not after z.
+**Changed in 0.4.0:** Datrix creates tables with the collation `utf8mb4_0900_as_cs`, on MariaDB `utf8mb4_uca1400_nopad_as_cs`. "Ann", "ann" and "Änn" are different values in filters (`$eq`, `$ne`, `$in`, `$nin`) and for `unique`, as on the other databases, and so is a space at the end. Sorting follows the Unicode rules: ş comes next to s, not after z.
 
 Tables from 0.3.2 or older use `utf8mb4_unicode_ci`, which takes all of these for equal. [`datrix doctor --fix`](/docs/cli#converting-tables-on-mysql-and-mariadb) converts them.
 
-### `collation` (New in Unreleased)
+### `collation` (New in 0.4.0)
 
 Set it to sort by the rules of a language. In Turkish, ş comes after every s and before t, and ı before i:
 

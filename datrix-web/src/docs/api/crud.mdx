@@ -101,7 +101,7 @@ GET /api/products?where[price][$gte]=100&where[isAvailable]=true
 | `$null`  | Is null / is not null      |
 | `$contains`, `$notContains` | Contains / does not contain |
 | `$startsWith`, `$endsWith` | Starts / ends with |
-| `$ilike`, `$icontains`, `$istartsWith`, `$iendsWith` | The same as without `i`, ignoring case (the last three are New in Unreleased) |
+| `$ilike`, `$icontains`, `$istartsWith`, `$iendsWith` | The same as without `i`, ignoring case (the last three are new in 0.4.0) |
 
 `$ne`, `$nin`, `$notContains` and `$not` include records without a value; see [Records without a value](/docs/core/query#records-without-a-value).
 

@@ -41,7 +41,7 @@ export const TYPE_DEFINITIONS: Record<string, TypeDefinition> = {
 		group: "Core",
 		signature: `type DatrixId = DatrixRegister extends { idType: "uuid" }\n  ? string\n  : number`,
 		description:
-			"Type of every record id and relation id. number by default; string when the generated types register idType: \"uuid\" (datrix generate types emits the DatrixRegister augmentation).",
+			'Type of every record id and relation id. number by default; string when the generated types register idType: "uuid" (datrix generate types emits the DatrixRegister augmentation).',
 	},
 	DatrixEntry: {
 		group: "Core",
@@ -68,11 +68,23 @@ export const TYPE_DEFINITIONS: Record<string, TypeDefinition> = {
 			"Main Datrix instance interface. Returned by the function created with defineConfig(). All CRUD methods run through plugin hooks — use .raw for direct database access without hooks.",
 	},
 
+	IRawCrud: {
+		group: "Core",
+		signature: `interface IRawCrud {\n  findOne(model, where, options?):          Promise<T | null>\n  findById(model, id, options?):            Promise<T | null>\n  findMany(model, options?):                Promise<T[]>\n  count(model, where?):                     Promise<number>\n  countMany(model, options):                Promise<GroupCountData[]>\n  create(model, data, options?):            Promise<T>\n  createMany(model, data[], options?):      Promise<T[]>\n  update(model, id, data, options?):        Promise<T>\n  updateMany(model, where, data, options?): Promise<T[]>\n  upsert(model, data, options):             Promise<T>\n  upsertMany(model, data[], options):       Promise<T[]>\n  delete(model, id, options?):              Promise<T>\n  deleteMany(model, where, options?):       Promise<T[]>\n}`,
+		description:
+			"The CRUD methods shared by the Datrix instance, transactions and raw. On raw they skip plugin and schema hooks.",
+	},
 	DatrixTransaction: {
 		group: "Core",
 		signature: `interface DatrixTransaction extends IRawCrud {\n  readonly raw: IRawCrud\n  afterCommit(callback: AfterCommitCallback): void\n  rollback(): never\n}`,
 		description:
 			"Transaction handle passed to the datrix.transaction() callback. Exposes the same CRUD methods with plugin hooks; raw skips hooks but still runs inside the transaction. rollback() throws DatrixTransactionRollbackError.",
+	},
+	DatrixTransactionRollbackError: {
+		group: "Core",
+		signature: `class DatrixTransactionRollbackError extends DatrixError {\n  code:      "TRANSACTION_ROLLBACK"\n  operation: "transaction"\n}`,
+		description:
+			"Thrown by rollback() of a transaction. datrix.transaction() rejects with it.",
 	},
 	TransactionOptions: {
 		group: "Core",
@@ -154,65 +166,71 @@ export const TYPE_DEFINITIONS: Record<string, TypeDefinition> = {
 	// ─── Schema ───────────────────────────────────────────────────────────────────
 	SchemaDefinition: {
 		group: "Schema",
-		signature: `interface SchemaDefinition {\n  name:        string\n  fields:      Record<string, FieldDefinition>\n  indexes?:    IndexDefinition[]\n  hooks?:      LifecycleHooks\n  timestamps?: boolean\n  softDelete?: boolean\n  tableName?:  string\n  permission?: SchemaPermission\n}`,
+		signature: `interface SchemaDefinition {\n  name:        string\n  fields:      Record<string, FieldDefinition>\n  indexes?:    IndexDefinition[]\n  hooks?:      LifecycleHooks\n  tableName?:  string\n  permission?: SchemaPermission\n  display?:    SchemaDisplay\n}`,
 		description:
 			"Defines a database table's structure, constraints, and access rules. Pass the result of defineSchema() to schemas[] in defineConfig().",
+	},
+	SchemaDisplay: {
+		group: "Schema",
+		signature: `interface SchemaDisplay {\n  label?: string  // field ("title") or template ("{first} {last}")\n  image?: string  // field or template with a fixed host\n}`,
+		description:
+			"How the panel shows a record: its name and a small preview. Queries, API responses and migrations are not affected.",
 	},
 	FieldDefinition: {
 		group: "Schema",
 		signature: `type FieldDefinition =\n  | StringField\n  | NumberField\n  | BooleanField\n  | DateField\n  | JsonField\n  | EnumField\n  | ArrayField\n  | RelationField\n  | FileField\n  | UuidField`,
 		description:
-			"Discriminated union of all field type interfaces. The type property on each determines which options are available.",
+			"Discriminated union of all field type interfaces. The type property on each determines which options are available. All of them also accept sensitive: true, which masks the value in tools such as the panel.",
 	},
 	StringField: {
 		group: "Schema",
-		signature: `interface StringField {\n  type:          "string"\n  required?:     boolean\n  default?:      string\n  unique?:       boolean\n  minLength?:    number\n  maxLength?:    number\n  pattern?:      RegExp\n  validator?:    (value: string) => true | string\n  errorMessage?: string\n  description?:  string\n  permission?:   FieldPermission\n}`,
+		signature: `interface StringField {\n  type:          "string"\n  required?:     boolean\n  default?:      string\n  unique?:       boolean\n  minLength?:    number\n  maxLength?:    number\n  pattern?:      RegExp\n  validator?:    (value: string) => true | string\n  errorMessage?: string\n  description?:  string\n  sensitive?:    boolean\n  permission?:   FieldPermission\n}`,
 		description:
 			"String field definition. Use minLength/maxLength for length constraints, pattern for regex validation, validator for custom logic.",
 	},
 	NumberField: {
 		group: "Schema",
-		signature: `interface NumberField {\n  type:           "number"\n  required?:      boolean\n  default?:       number\n  unique?:        boolean\n  min?:           number\n  max?:           number\n  integer?:       boolean\n  autoIncrement?: boolean\n  validator?:     (value: number) => true | string\n  description?:   string\n  permission?:    FieldPermission\n}`,
+		signature: `interface NumberField {\n  type:           "number"\n  required?:      boolean\n  default?:       number\n  unique?:        boolean\n  min?:           number\n  max?:           number\n  integer?:       boolean\n  autoIncrement?: boolean\n  validator?:     (value: number) => true | string\n  description?:   string\n  sensitive?:     boolean\n  permission?:    FieldPermission\n}`,
 		description:
 			"Number field definition. Set integer: true to disallow decimals. autoIncrement is typically only used for the primary key.",
 	},
 	UuidField: {
 		group: "Schema",
-		signature: `interface UuidField {\n  type:         "uuid"\n  required?:    boolean\n  unique?:      boolean\n  description?: string\n  permission?:  FieldPermission\n}`,
+		signature: `interface UuidField {\n  type:         "uuid"\n  required?:    boolean\n  unique?:      boolean\n  description?: string\n  sensitive?:   boolean\n  permission?:  FieldPermission\n}`,
 		description:
-			"Canonical lowercase UUID string. Used automatically for id, foreign key and junction columns with idType: \"uuid\" (Postgres UUID, MySQL CHAR(36), string elsewhere).",
+			'Canonical lowercase UUID string. Used automatically for id, foreign key and junction columns with idType: "uuid" (Postgres UUID, MySQL CHAR(36), string elsewhere).',
 	},
 	BooleanField: {
 		group: "Schema",
-		signature: `interface BooleanField {\n  type:         "boolean"\n  required?:    boolean\n  default?:     boolean\n  description?: string\n  permission?:  FieldPermission\n}`,
+		signature: `interface BooleanField {\n  type:         "boolean"\n  required?:    boolean\n  default?:     boolean\n  description?: string\n  sensitive?:   boolean\n  permission?:  FieldPermission\n}`,
 		description: "Boolean field definition.",
 	},
 	DateField: {
 		group: "Schema",
-		signature: `interface DateField {\n  type:         "date"\n  required?:    boolean\n  default?:     Date\n  min?:         Date\n  max?:         Date\n  description?: string\n  permission?:  FieldPermission\n}`,
+		signature: `interface DateField {\n  type:         "date"\n  required?:    boolean\n  default?:     Date\n  min?:         Date\n  max?:         Date\n  description?: string\n  sensitive?:   boolean\n  permission?:  FieldPermission\n}`,
 		description: "Date field definition.",
 	},
 	JsonField: {
 		group: "Schema",
-		signature: `interface JsonField {\n  type:         "json"\n  required?:    boolean\n  default?:     Record<string, unknown>\n  schema?:      Record<string, unknown>  // JSON schema validation\n  description?: string\n  permission?:  FieldPermission\n}`,
+		signature: `interface JsonField {\n  type:         "json"\n  required?:    boolean\n  default?:     Record<string, unknown>\n  description?: string\n  sensitive?:   boolean\n  permission?:  FieldPermission\n}`,
 		description:
-			"JSON field definition. Stored as a JSON column. Optionally validated against a JSON schema.",
+			"JSON field definition. Stored as a JSON column. The content is not validated.",
 	},
 	EnumField: {
 		group: "Schema",
-		signature: `interface EnumField {\n  type:         "enum"\n  required?:    boolean\n  default?:     string\n  values:       readonly string[]  // allowed values\n  description?: string\n  permission?:  FieldPermission\n}`,
+		signature: `interface EnumField {\n  type:         "enum"\n  required?:    boolean\n  default?:     string\n  values:       readonly string[]  // allowed values\n  description?: string\n  sensitive?:   boolean\n  permission?:  FieldPermission\n}`,
 		description:
 			"Enum field definition. values defines the complete set of allowed string literals.",
 	},
 	ArrayField: {
 		group: "Schema",
-		signature: `interface ArrayField {\n  type:         "array"\n  required?:    boolean\n  items:        FieldDefinition  // type of each element\n  minItems?:    number\n  maxItems?:    number\n  unique?:      boolean          // all items must be unique\n  description?: string\n  permission?:  FieldPermission\n}`,
+		signature: `interface ArrayField {\n  type:         "array"\n  required?:    boolean\n  items:        FieldDefinition  // type of each element\n  minItems?:    number\n  maxItems?:    number\n  unique?:      boolean          // all items must be unique\n  description?: string\n  sensitive?:   boolean\n  permission?:  FieldPermission\n}`,
 		description:
 			"Array field definition. items defines the type of each element — can be any FieldDefinition including nested objects.",
 	},
 	RelationField: {
 		group: "Schema",
-		signature: `interface RelationField {\n  type:        "relation"\n  required?:   boolean\n  model:       string      // target schema name\n  kind:        RelationKind\n  foreignKey?: string      // defaults to fieldName + "Id"\n  through?:    string      // join table for manyToMany\n  onDelete?:   "cascade" | "setNull" | "restrict"\n  onUpdate?:   "cascade" | "restrict"\n  description?: string\n  permission?:  FieldPermission\n}`,
+		signature: `interface RelationField {\n  type:        "relation"\n  required?:   boolean\n  model:       string      // target schema name\n  kind:        RelationKind\n  foreignKey?: string      // defaults to fieldName + "Id"\n  through?:    string      // join table for manyToMany\n  onDelete?:   "cascade" | "setNull" | "restrict"\n  onUpdate?:   "cascade" | "restrict"\n  description?: string\n  sensitive?:   boolean\n  permission?:  FieldPermission\n}`,
 		description:
 			"Relation field definition. kind determines the cardinality. For manyToMany, a junction table is auto-generated if through is omitted.",
 	},
@@ -221,9 +239,32 @@ export const TYPE_DEFINITIONS: Record<string, TypeDefinition> = {
 		signature: `type RelationKind =\n  | "hasOne"     // 1:1  — this model owns the FK on the other side\n  | "hasMany"    // 1:N  — other model holds the FK\n  | "belongsTo"  // N:1  — this model holds the FK\n  | "manyToMany" // N:N  — junction table`,
 		description: "Defines the cardinality of a relation field.",
 	},
+	RelationBelongsTo: {
+		group: "Schema",
+		signature: `type RelationBelongsTo<T extends DatrixEntry> =\n  | DatrixId | { id: DatrixId }  // link this record\n  | null                         // remove the link\n  | {\n      connect?:    DatrixId | { id: DatrixId }\n      set?:        DatrixId | { id: DatrixId }\n      disconnect?: true\n      create?:     Partial<T>\n      update?:     { where: { id: DatrixId }; data: Partial<T> }\n      delete?:     DatrixId | { id: DatrixId } | true\n    }`,
+		description: "Value of a belongsTo field when you write a record.",
+	},
+	RelationHasOne: {
+		group: "Schema",
+		signature: `type RelationHasOne<T extends DatrixEntry> = RelationBelongsTo<T>`,
+		description:
+			"Value of a hasOne field when you write a record. Takes the same as belongsTo.",
+	},
+	RelationHasMany: {
+		group: "Schema",
+		signature: `type RelationHasMany<T extends DatrixEntry> =\n  | RelationIdRefs  // same as { set: ... }\n  | {\n      connect?:    RelationIdRefs\n      disconnect?: RelationIdRefs\n      set?:        RelationIdRefs\n      create?:     Partial<T> | Partial<T>[]\n      update?:     { where: { id: DatrixId }; data: Partial<T> }  // or an array\n      delete?:     RelationIdRefs\n    }\n\n// one record or an array of them\ntype RelationIdRefs =\n  | DatrixId | { id: DatrixId }\n  | (DatrixId | { id: DatrixId })[]`,
+		description:
+			"Value of a hasMany field when you write a record. set replaces all links, connect and disconnect change single ones.",
+	},
+	RelationManyToMany: {
+		group: "Schema",
+		signature: `type RelationManyToMany<T extends DatrixEntry> = RelationHasMany<T>`,
+		description:
+			"Value of a manyToMany field when you write a record. Takes the same as hasMany.",
+	},
 	FileField: {
 		group: "Schema",
-		signature: `interface FileField {\n  type:          "file"\n  required?:     boolean\n  allowedTypes?: string[]  // MIME types, e.g. ["image/png"]\n  maxSize?:      number    // bytes\n  multiple?:     boolean\n  description?:  string\n  permission?:   FieldPermission\n}`,
+		signature: `interface FileField {\n  type:          "file"\n  required?:     boolean\n  allowedTypes?: string[]  // MIME types, e.g. ["image/png"]\n  maxSize?:      number    // bytes\n  multiple?:     boolean\n  description?:  string\n  sensitive?:    boolean\n  permission?:   FieldPermission\n}`,
 		description:
 			"File field definition. Requires the upload plugin to be configured.",
 	},
@@ -235,7 +276,7 @@ export const TYPE_DEFINITIONS: Record<string, TypeDefinition> = {
 	},
 	LifecycleHooks: {
 		group: "Schema",
-		signature: `interface LifecycleHooks<T extends DatrixEntry = DatrixEntry> {\n  beforeCreate?: (\n    query: QueryInsertObject<T>,\n    ctx: QueryContext,\n  ) => Promise<QueryInsertObject<T>> | QueryInsertObject<T>\n\n  afterCreate?: (\n    records: readonly T[],\n    ctx: QueryContext,\n  ) => Promise<readonly T[]> | readonly T[]\n\n  beforeUpdate?: (\n    query: QueryUpdateObject<T>,\n    ctx: QueryContext,\n  ) => Promise<QueryUpdateObject<T>> | QueryUpdateObject<T>\n\n  afterUpdate?: (\n    records: readonly T[],\n    ctx: QueryContext,\n  ) => Promise<readonly T[]> | readonly T[]\n\n  beforeDelete?: (\n    query: QueryDeleteObject<T>,\n    ctx: QueryContext,\n  ) => Promise<QueryDeleteObject<T>> | QueryDeleteObject<T>\n\n  afterDelete?: (\n    records: readonly T[],\n    ctx: QueryContext,\n  ) => Promise<void> | void\n\n  beforeFind?: (\n    query: QuerySelectObject<T>,\n    ctx: QueryContext,\n  ) => Promise<QuerySelectObject<T>> | QuerySelectObject<T>\n\n  beforeUpsert?: (\n    query: QueryUpsertObject<T>,\n    ctx: QueryContext,\n  ) => Promise<QueryUpsertObject<T>> | QueryUpsertObject<T>\n\n  afterUpsert?: (\n    records: T[],\n    ctx: QueryContext,\n    result: UpsertHookResult<T>,\n  ) => Promise<T[]> | T[]\n\n  afterFind?: (\n    records: readonly T[],\n    ctx: QueryContext,\n  ) => Promise<readonly T[]> | readonly T[]\n}`,
+		signature: `interface LifecycleHooks<T extends DatrixEntry = DatrixEntry> {\n  beforeCreate?: (\n    query: QueryInsertObject<T>,\n    ctx: QueryContext,\n  ) => Promise<QueryInsertObject<T>> | QueryInsertObject<T>\n\n  afterCreate?: (\n    records: readonly T[],\n    ctx: QueryContext,\n  ) => Promise<readonly T[]> | readonly T[]\n\n  beforeUpdate?: (\n    query: QueryUpdateObject<T>,\n    ctx: QueryContext,\n  ) => Promise<QueryUpdateObject<T>> | QueryUpdateObject<T>\n\n  afterUpdate?: (\n    records: readonly T[],\n    ctx: QueryContext,\n  ) => Promise<readonly T[]> | readonly T[]\n\n  beforeDelete?: (\n    query: QueryDeleteObject<T>,\n    ctx: QueryContext,\n  ) => Promise<QueryDeleteObject<T>> | QueryDeleteObject<T>\n\n  afterDelete?: (\n    records: readonly T[],\n    ctx: QueryContext,\n  ) => Promise<void> | void\n\n  beforeFind?: (\n    query: QuerySelectObject<T>,\n    ctx: QueryContext,\n  ) => Promise<QuerySelectObject<T>> | QuerySelectObject<T>\n\n  beforeUpsert?: (\n    query: QueryUpsertObject<T>,\n    ctx: QueryContext,\n  ) => Promise<QueryUpsertObject<T>> | QueryUpsertObject<T>\n\n  afterUpsert?: (\n    records: T[],\n    ctx: QueryContext,\n    result: UpsertHookResult<T>,\n  ) => Promise<T[]> | T[]\n\n  afterFind?: (\n    records: readonly T[],\n    ctx: QueryContext,\n  ) => Promise<readonly T[]> | readonly T[]\n\n  beforeCount?: (\n    query: QueryCountObject<T>,\n    ctx: QueryContext,\n  ) => Promise<QueryCountObject<T>> | QueryCountObject<T>\n}`,
 		description:
 			"Schema lifecycle hooks. Defined in the hooks field of SchemaDefinition. Before hooks receive the full query object and must return it. After hooks receive all affected records as an array. ctx.datrix gives access to the Datrix instance for additional queries.",
 	},
@@ -267,7 +308,7 @@ export const TYPE_DEFINITIONS: Record<string, TypeDefinition> = {
 	},
 	PermissionContext: {
 		group: "Permissions",
-		signature: `interface PermissionContext {\n  readonly user:    AuthUser | undefined\n  readonly action:  PermissionAction\n  readonly record?: DatrixEntry        // existing record (update/delete)\n  readonly input?:  Partial<DatrixEntry> // incoming data (create/update)\n  readonly id?:     DatrixId | null\n}`,
+		signature: `interface PermissionContext {\n  readonly user:    AuthUser | undefined\n  readonly action:  PermissionAction\n  readonly record?: DatrixEntry        // the record whose field is read (field permissions only)\n  readonly input?:  Partial<DatrixEntry> // incoming data (create/update)\n  readonly id?:     DatrixId | null\n}`,
 		description:
 			"Context passed to permission functions. user is undefined for unauthenticated requests.",
 	},
@@ -285,12 +326,23 @@ export const TYPE_DEFINITIONS: Record<string, TypeDefinition> = {
 		description:
 			"Wraps a database transaction. Supports query execution and schema operations atomically. Returned by DatabaseAdapter.beginTransaction().",
 	},
+	QueryResult: {
+		group: "Adapter",
+		signature: `interface QueryResult<T = unknown> {\n  readonly rows: readonly T[]\n  readonly metadata: {\n    rowCount?:     number\n    affectedRows?: number\n    insertIds?:    readonly DatrixId[]\n    count?:        number\n    countMany?:    readonly GroupCountData[]  // count with groupBy\n  }\n}`,
+		description: "What an adapter returns for a query.",
+	},
 
 	// ─── Plugin ───────────────────────────────────────────────────────────────────
 	DatrixPlugin: {
 		group: "Plugin",
 		signature: `interface DatrixPlugin<TOptions = Record<string, unknown>> {\n  readonly name:    string\n  readonly version: string\n  readonly options: TOptions\n  init(context: PluginContext):                          Promise<void>\n  destroy():                                            Promise<void>\n  getSchemas?():                                        Promise<SchemaDefinition[]>\n  extendSchemas?(ctx: SchemaExtensionContext):           Promise<SchemaExtension[]>\n  onBeforeQuery?<T>(query: QueryObject<T>, ctx: QueryContext): Promise<QueryObject<T>>\n  onAfterQuery?<T>(result: T, ctx: QueryContext):        Promise<T>\n  onAfterCommitError?(error: unknown):                   Promise<void>\n}`,
 		description: "Interface all Datrix plugins must implement.",
+	},
+	BasePlugin: {
+		group: "Plugin",
+		signature: `abstract class BasePlugin<TOptions> implements DatrixPlugin<TOptions> {\n  abstract readonly name:    string\n  abstract readonly version: string\n  readonly options:          TOptions\n  protected context:         PluginContext | undefined\n\n  constructor(options: TOptions)\n  abstract init(context: PluginContext): Promise<void>\n  abstract destroy():                    Promise<void>\n\n  // override the ones you need\n  getSchemas():                Promise<SchemaDefinition[]>\n  extendSchemas(ctx):          Promise<SchemaExtension[]>\n  onSchemaLoad(schemas):       Promise<void>\n  onCreateQueryContext(ctx):   Promise<QueryContext>\n  onBeforeQuery(query, ctx):   Promise<QueryObject<T>>\n  onAfterQuery(result, ctx):   Promise<T>\n  onAfterCommitError(error):   Promise<void>\n\n  // helpers\n  protected getContext():      PluginContext  // throws before init()\n  protected isInitialized():   boolean\n  protected validateOptions(validator, errorMessage): TOptions\n  protected createError(message, code, details?):     PluginError\n}`,
+		description:
+			"Base class for plugins. Every hook has a default that changes nothing.",
 	},
 	PluginContext: {
 		group: "Plugin",
@@ -317,6 +369,13 @@ export const TYPE_DEFINITIONS: Record<string, TypeDefinition> = {
 			"Describes fields and indexes to add, remove, or modify on an existing schema. Returned from extendSchemas().",
 	},
 
+	QueryObject: {
+		group: "Plugin",
+		signature: `type QueryObject<T> =\n  | QuerySelectObject<T>\n  | QueryCountObject<T>\n  | QueryInsertObject<T>\n  | QueryUpdateObject<T>\n  | QueryDeleteObject<T>\n  | QueryUpsertObject<T>`,
+		description:
+			"Every query Datrix sends to an adapter, passed to onBeforeQuery. Check type to tell them apart.",
+		skipDocs: true,
+	},
 	QueryInsertObject: {
 		group: "Plugin",
 		signature: `interface QueryInsertObject<T> {\n  type:   "insert"\n  table:  string\n  data:   Partial<T>[]\n}`,
@@ -359,6 +418,13 @@ export const TYPE_DEFINITIONS: Record<string, TypeDefinition> = {
 			"Query object passed to beforeFind hooks. Modify where, limit, offset, or orderBy to control which records are returned.",
 		skipDocs: true,
 	},
+	QueryCountObject: {
+		group: "Plugin",
+		signature: `interface QueryCountObject<T> {\n  type:     "count"\n  table:    string\n  where?:   WhereClause<T>\n  groupBy?: readonly string[]\n  having?:  WhereClause<T>\n}`,
+		description:
+			"Query object passed to beforeCount hooks, for count() and countMany(). Modify where to control which records are counted.",
+		skipDocs: true,
+	},
 
 	QueryAction: {
 		group: "Plugin",
@@ -382,6 +448,12 @@ export const TYPE_DEFINITIONS: Record<string, TypeDefinition> = {
 		signature: `class MigrationSession {\n  tablesToCreate:  readonly SchemaDefinition[]\n  ambiguous:       readonly AmbiguousChange[]\n  hasUnresolvedAmbiguous(): boolean\n  resolveAmbiguous(id: string, action: AmbiguousActionType): void\n\n  // existing rows that do not fit the new schema\n  findDataConflicts(): Promise<readonly DataConflict[]>\n  resolveDataConflict(conflict: DataConflict, action: "set_null"): Promise<void>\n  resolveDataConflict(conflict: DataConflict, action: "assign", recordId: IdValue): Promise<void>\n  resolveDataConflict(conflict: DataConflict, action: "fill", value: unknown): Promise<void>\n\n  getPlan():       MigrationPlan\n  apply():         Promise<readonly MigrationExecutionResult[]>\n\n  // idType switch (int ↔ uuid) — set instead of regular changes\n  idTypeChange:    { from: IdType; to: IdType } | null\n  applyIdTypeChange(io: {\n    backup:      ExportWriter\n    openBackup:  () => ImportReader\n  }): Promise<IdTypeMigrationResult>\n}`,
 		description:
 			"Returned by beginMigrate(). Represents a diff session between current schemas and database state.",
+	},
+	DataConflict: {
+		group: "Migration",
+		signature: `type DataConflict = {\n  readonly kind:            "foreign_key" | "duplicate" | "missing_value" | "unfit_value"\n  readonly id:              string\n  readonly tableName:       string\n  readonly message:         string\n  readonly possibleActions: readonly ("set_null" | "assign" | "fill")[]\n  // and the affected columns and rows, depending on kind\n}`,
+		description:
+			"Existing rows that do not fit the new schema. Returned by MigrationSession.findDataConflicts(). Without possible actions, the rows have to be corrected by hand.",
 	},
 	AmbiguousChange: {
 		group: "Migration",
@@ -440,26 +512,20 @@ export const TYPE_DEFINITIONS: Record<string, TypeDefinition> = {
 	// ─── Config ───────────────────────────────────────────────────────────────────
 	DatrixConfig: {
 		group: "Config",
-		signature: `interface DatrixConfig {\n  adapter:    DatabaseAdapter\n  schemas:    SchemaDefinition[]\n  plugins?:   DatrixPlugin[]\n  idType?:    IdType           // "int" (default) | "uuid"\n  migration?: MigrationConfig\n  dev?:       DevConfig\n}`,
+		signature: `interface DatrixConfig {\n  adapter:    DatabaseAdapter\n  schemas:    SchemaDefinition[]\n  plugins?:   DatrixPlugin[]\n  idType?:    IdType           // "int" (default) | "uuid"\n  migration?: MigrationConfig\n}`,
 		description: "Top-level configuration object passed to defineConfig().",
 	},
 	MigrationConfig: {
 		group: "Config",
-		signature: `interface MigrationConfig {\n  auto?:      boolean  // run migrations on startup\n  directory?: string   // default: "./migrations"\n  modelName?: string   // tracking table name\n}`,
+		signature: `interface MigrationConfig {\n  auto?:      boolean  // run migrations on startup\n  modelName?: string   // tracking table name\n}`,
 		description:
 			"Controls migration behavior. auto defaults to false in production.",
-	},
-	DevConfig: {
-		group: "Config",
-		signature: `interface DevConfig {\n  logging?:         boolean  // detailed query logging\n  validateQueries?: boolean  // validate queries before execution\n  prettyErrors?:    boolean  // pretty-print errors with stack traces\n}`,
-		description:
-			"Development mode options. All options default to false in production.",
 	},
 
 	// ─── API ──────────────────────────────────────────────────────────────────────
 	ApiConfig: {
 		group: "API",
-		signature: `interface ApiConfig<TRole extends string = string> {\n  prefix?:           string       // route prefix — default: '/api'\n  defaultPageSize?:  number       // default: 25\n  maxPageSize?:      number       // default: 100\n  maxPopulateDepth?: number       // default: 5\n  autoRoutes?:       boolean      // auto-generate CRUD routes — default: true\n  excludeSchemas?:   string[]     // schemas to exclude from auto-routes\n  auth?:             AuthConfig<TRole>\n  upload?:           IUpload\n}`,
+		signature: `interface ApiConfig<TRole extends string = string> {\n  prefix?:           string       // route prefix — default: '/api'\n  defaultPageSize?:  number       // default: 25\n  maxPageSize?:      number       // default: 100\n  maxPopulateDepth?: number       // default: 5\n  maxPermissionScan?: number      // default: 1000\n  autoRoutes?:       boolean      // auto-generate CRUD routes — default: true\n  excludeSchemas?:   string[]     // schemas to exclude from auto-routes\n  auth?:             AuthConfig<TRole>\n  upload?:           IUpload\n}`,
 		description: "Configuration for ApiPlugin. Pass to new ApiPlugin({ ... }).",
 	},
 	AuthUser: {

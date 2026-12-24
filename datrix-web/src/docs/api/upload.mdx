@@ -184,7 +184,7 @@ For `image/*` types, the declared MIME type is verified against the actual file 
 
 ### Limits of a field
 
-**New (Unreleased).** `allowedTypes` and `maxSize` of a [`file` field](/docs/core/setup#file) are checked when a file is linked to a record:
+**New in 0.4.0.** `allowedTypes` and `maxSize` of a [`file` field](/docs/core/setup#file) are checked when a file is linked to a record:
 
 ```typescript
 cover: { type: "file", allowedTypes: ["image/*"], maxSize: 1024 * 1024 }

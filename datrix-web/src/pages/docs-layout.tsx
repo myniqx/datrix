@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Outlet, Link, useParams } from "react-router";
+import { MenuIcon } from "lucide-react";
 import { siGithub } from "simple-icons";
 import { DocsNavbar } from "@/components/layout/docs-navbar";
 import { DocsFooter } from "@/components/layout/docs-footer";
@@ -7,6 +8,14 @@ import { buildDocNav, getDocModule } from "@/docs/use-doc-nav";
 import { DATRIX_GITHUB_REPO } from "@/data/constants";
 import type { TocItem } from "@/lib/remark-toc-export";
 import { SidebarList, SidebarListItem } from "@/components/docs/sidebar-list";
+import { Button } from "@/components/ui/button";
+import {
+	Sheet,
+	SheetContent,
+	SheetHeader,
+	SheetTitle,
+	SheetTrigger,
+} from "@/components/ui/sheet";
 
 const NAV_SECTIONS = buildDocNav();
 
@@ -56,6 +65,10 @@ export function useCurrentSlug(): string {
 	return resolveSlug(param);
 }
 
+function docPath(slug: string): string {
+	return `/docs/${slug.replace(/\/index$/, "")}/`;
+}
+
 // --- Sidebar ---
 
 function SidebarLink({
@@ -64,18 +77,21 @@ function SidebarLink({
 	currentSlug,
 	isSection = false,
 	hasActiveChild = false,
+	onNavigate,
 }: {
 	slug: string;
 	title: string;
 	currentSlug: string;
 	isSection?: boolean;
 	hasActiveChild?: boolean;
+	onNavigate?: () => void;
 }) {
 	const isActive = currentSlug === slug;
 	const isHighlighted = isActive || (isSection && hasActiveChild);
 	return (
 		<Link
 			to={`/docs/${slug}/`}
+			onClick={onNavigate}
 			className={`group flex items-center gap-2 rounded-md font-heading transition-colors ${isSection ? "text-sm font-medium py-1.5 px-2" : "text-sm py-1 px-2"
 				} ${isHighlighted
 					? "text-foreground"
@@ -93,9 +109,15 @@ function SidebarLink({
 	);
 }
 
-function DocsSidebar({ currentSlug }: { currentSlug: string }) {
+function DocsNav({
+	currentSlug,
+	onNavigate,
+}: {
+	currentSlug: string;
+	onNavigate?: () => void;
+}) {
 	return (
-		<aside className="hidden md:block w-56 shrink-0 sticky top-14 self-start h-[calc(100vh-3.5rem)] overflow-y-auto pt-8 pr-6">
+		<>
 			{NAV_SECTIONS.map((section) => {
 				const isIndexActive =
 					section.slug !== null && currentSlug === `${section.slug}/index`;
@@ -113,6 +135,7 @@ function DocsSidebar({ currentSlug }: { currentSlug: string }) {
 									currentSlug={currentSlug}
 									isSection
 									hasActiveChild={hasActiveChild}
+									onNavigate={onNavigate}
 								/>
 							) : (
 								<p className="text-[11px] font-semibold uppercase tracking-widest text-foreground/30 mb-1.5 px-2">
@@ -130,6 +153,7 @@ function DocsSidebar({ currentSlug }: { currentSlug: string }) {
 										slug={item.slug}
 										title={item.title}
 										currentSlug={currentSlug}
+										onNavigate={onNavigate}
 									/>
 								))}
 							</nav>
@@ -137,7 +161,40 @@ function DocsSidebar({ currentSlug }: { currentSlug: string }) {
 					</div>
 				);
 			})}
+		</>
+	);
+}
+
+function DocsSidebar({ currentSlug }: { currentSlug: string }) {
+	return (
+		<aside className="hidden md:block w-56 shrink-0 sticky top-14 self-start h-[calc(100vh-3.5rem)] overflow-y-auto pt-8 pr-6">
+			<DocsNav currentSlug={currentSlug} />
 		</aside>
+	);
+}
+
+function DocsMobileMenu({ currentSlug }: { currentSlug: string }) {
+	const [open, setOpen] = useState(false);
+	return (
+		<Sheet open={open} onOpenChange={setOpen}>
+			<SheetTrigger asChild>
+				<Button variant="ghost" size="icon-sm" className="md:hidden">
+					<MenuIcon />
+					<span className="sr-only">Documentation menu</span>
+				</Button>
+			</SheetTrigger>
+			<SheetContent side="left" className="w-72" aria-describedby={undefined}>
+				<SheetHeader className="pb-4">
+					<SheetTitle>Documentation</SheetTitle>
+				</SheetHeader>
+				<div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6">
+					<DocsNav
+						currentSlug={currentSlug}
+						onNavigate={() => setOpen(false)}
+					/>
+				</div>
+			</SheetContent>
+		</Sheet>
 	);
 }
 
@@ -168,7 +225,7 @@ function PageNavFooter({ currentSlug }: { currentSlug: string }) {
 				<nav className="mt-6 flex items-stretch justify-between gap-4">
 					{prev ? (
 						<Link
-							to={`/docs/${prev.slug}/`}
+							to={docPath(prev.slug)}
 							className="group flex flex-1 flex-col gap-1 rounded-lg border border-border/50 px-4 py-3 transition-colors hover:border-border hover:bg-muted/40"
 						>
 							<span className="text-xs text-foreground/40">← Previous</span>
@@ -181,7 +238,7 @@ function PageNavFooter({ currentSlug }: { currentSlug: string }) {
 					)}
 					{next ? (
 						<Link
-							to={`/docs/${next.slug}/`}
+							to={docPath(next.slug)}
 							className="group flex flex-1 flex-col items-end gap-1 rounded-lg border border-border/50 px-4 py-3 text-right transition-colors hover:border-border hover:bg-muted/40"
 						>
 							<span className="text-xs text-foreground/40">Next →</span>
@@ -260,7 +317,7 @@ export default function DocsLayout() {
 
 	return (
 		<div className="flex min-h-screen flex-col">
-			<DocsNavbar />
+			<DocsNavbar menu={<DocsMobileMenu currentSlug={currentSlug} />} />
 			<div className="flex flex-1 justify-center px-6 pt-14">
 				<div className="flex w-full max-w-300">
 					<DocsSidebar currentSlug={currentSlug} />
