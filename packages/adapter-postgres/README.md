@@ -8,7 +8,7 @@ PostgreSQL adapter for the Datrix framework. Provides full CRUD, relation popula
 pnpm add @datrix/adapter-postgres
 ```
 
-Requires `pg` (node-postgres) driver as a peer dependency.
+The driver `pg` is installed with it.
 
 ## Configuration
 
@@ -30,6 +30,19 @@ const adapter = new PostgresAdapter({
   ssl: { rejectUnauthorized: false },
 });
 ```
+
+Or with a connection string:
+
+```typescript
+new PostgresAdapter({
+  connectionString: process.env.DATABASE_URL!, // postgres://user:password@host:5432/mydb
+  max: 10,
+})
+```
+
+`connectionString` replaces `host`, `port`, `database`, `user` and `password`; the other options work with both. `createPostgresAdapter(config)` does the same as `new PostgresAdapter(config)`.
+
+To use another driver, see `@datrix/adapter-postgres-core`.
 
 ## Requirements
 

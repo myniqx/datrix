@@ -29,4 +29,4 @@
  */
 
 export { MySQLAdapter, createMySQLAdapter } from "./adapter";
-export type { MySQLConfig } from "./types";
+export type { MySQLConfig, ResolvedMySQLConfig } from "./types";

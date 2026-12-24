@@ -19,9 +19,14 @@ import { MySQLClient, mysqlCodeToAdapterCode } from "./mysql-client";
 import { MySQLExporter } from "./export-import/exporter";
 import { MySQLImporter } from "./export-import/importer";
 import { ExportWriter, ImportReader } from "@datrix/core";
-import type { MySQLConfig, MySQLQueryObject } from "./types";
+import type {
+	MySQLConfig,
+	MySQLQueryObject,
+	ResolvedMySQLConfig,
+} from "./types";
 import { getMySQLTypeWithModifiers, parseConnectionString } from "./types";
 import {
+	QueryDeleteObject,
 	QueryObject,
 	QuerySelectObject,
 	QueryUpsertObject,
@@ -80,7 +85,8 @@ import {
 	getServer,
 	resolveCollation,
 } from "./collation";
-import { buildComparableColumn, findRows } from "./rows";
+import { findEnumChecks } from "./enum-checks";
+import { buildComparableColumn, findRows, readRows } from "./rows";
 import { TextConversion, buildRecollate } from "./text-conversion";
 import {
 	escapeIdentifier,
@@ -109,10 +115,10 @@ function hasTextRules(field: FieldDefinition | undefined): boolean {
 /**
  * MySQL adapter implementation
  */
-export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
+export class MySQLAdapter implements DatabaseAdapter<ResolvedMySQLConfig> {
 	readonly name = "mysql";
 	readonly migrationLevel = 3;
-	readonly config: MySQLConfig;
+	readonly config: ResolvedMySQLConfig;
 
 	private pool: Pool | undefined;
 	private state: ConnectionState = "disconnected";
@@ -121,11 +127,11 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 	private collation: Promise<string> | undefined;
 
 	constructor(config: MySQLConfig) {
-		if (config.connectionString) {
+		if ("connectionString" in config && config.connectionString) {
 			const parsed = parseConnectionString(config.connectionString);
 			this.config = { ...config, ...parsed };
 		} else {
-			this.config = config;
+			this.config = config as ResolvedMySQLConfig;
 		}
 	}
 
@@ -341,8 +347,14 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 			// UPSERT: no RETURNING and insertId is meaningless for mixed batches,
 			// so ids are read back by conflict key before and after the write.
 			const existingIds =
-				query.type === "upsert"
+				query.type === "upsert" && !query.noReturning
 					? await this.selectIdsByConflictKey(query, client)
+					: undefined;
+
+			// MySQL does not count matching rows that a cascade removed first
+			const matchedRows =
+				query.type === "delete" && this.cascadesToItself(query.table)
+					? await this.countRows(query, client)
 					: undefined;
 
 			const mysqlQuery = query as MySQLQueryObject<DatrixEntry>;
@@ -354,7 +366,9 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 			let rows: readonly TResult[] = [];
 
 			if (query.type === "upsert") {
-				const ids = await this.selectIdsByConflictKey(query, client);
+				const ids = query.noReturning
+					? []
+					: await this.selectIdsByConflictKey(query, client);
 				const existing = new Set(existingIds);
 				const metadata: QueryMetadata = {
 					rowCount: ids.length,
@@ -390,7 +404,7 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 				rows = prefetchedIds ?? [];
 			} else if (query.type === "delete") {
 				const resultHeader = result as ResultSetHeader;
-				affectedRows = resultHeader.affectedRows ?? 0;
+				affectedRows = matchedRows ?? resultHeader.affectedRows ?? 0;
 				// MySQL has no RETURNING clause. Executor pre-fetches rows via SELECT
 				// before DELETE when needed (needsReturnSelect). No extra query needed here.
 				rows = [];
@@ -459,6 +473,39 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 			}
 			throw this.mapMySQLError(error, query);
 		}
+	}
+
+	/** Whether deleting a record can delete others of the same table */
+	private cascadesToItself(tableName: string): boolean {
+		const schemas = this._schemas?.getAll() ?? [];
+		const reached = new Set([tableName]);
+		for (const target of reached) {
+			for (const schema of schemas) {
+				const cascades = Object.values(schema.fields).some((field) => {
+					const reference = getFieldReference(field);
+					return (
+						reference?.table === target && reference.onDelete === "cascade"
+					);
+				});
+				if (!cascades) continue;
+				if (schema.tableName === tableName) return true;
+				reached.add(schema.tableName!);
+			}
+		}
+		return false;
+	}
+
+	private async countRows<TResult extends DatrixEntry>(
+		query: QueryDeleteObject<TResult>,
+		client: MySQLClient,
+	): Promise<number> {
+		const { sql, params } = this.getTranslator().translate({
+			type: "count",
+			table: query.table,
+			...(query.where !== undefined && { where: query.where }),
+		} as unknown as MySQLQueryObject<DatrixEntry>);
+		const [rows] = await client.execute(sql, params as unknown[]);
+		return Number((rows as RowDataPacket[])[0]?.["count"] ?? 0);
 	}
 
 	private async selectIdsByConflictKey<TResult extends DatrixEntry>(
@@ -619,9 +666,7 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 			try {
 				await connection.beginTransaction();
 			} catch (error) {
-				// Release the acquired connection before rethrowing — otherwise
-				// every failed BEGIN leaks a pooled connection
-				connection.release();
+				connection.destroy();
 				throw error;
 			}
 
@@ -1008,12 +1053,13 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 							op.newDefinition,
 						);
 						const checkChanged =
+							op.replaceEnumCheck ||
 							enumCheck !==
-							this.buildEnumCheckConstraint(
-								tableName,
-								op.column,
-								stored.fields[op.column],
-							);
+								this.buildEnumCheckConstraint(
+									tableName,
+									op.column,
+									stored.fields[op.column],
+								);
 						if (checkChanged) {
 							await this.dropEnumChecks(tableName, op.column, queryRunner!);
 						}
@@ -1291,6 +1337,18 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 			filter,
 			sampleSize,
 		);
+	}
+
+	async readRows(
+		tableName: string,
+		columns: readonly string[],
+		after: IdValue | undefined,
+		limit: number,
+	): Promise<readonly Readonly<Record<string, unknown>>[]> {
+		if (!this.pool) {
+			throwNotConnected({ adapter: "mysql" });
+		}
+		return readRows(this.pool!, tableName, columns, after, limit);
 	}
 
 	/**
@@ -1882,29 +1940,15 @@ export class MySQLAdapter implements DatabaseAdapter<MySQLConfig> {
 		column: string,
 		queryRunner: Pool | PoolConnection,
 	): Promise<void> {
-		const [rows] = await queryRunner.query<RowDataPacket[]>(
-			`SELECT t.CONSTRAINT_NAME AS name, c.CHECK_CLAUSE AS clause
-			 FROM information_schema.TABLE_CONSTRAINTS t
-			 JOIN information_schema.CHECK_CONSTRAINTS c
-			   ON c.CONSTRAINT_SCHEMA = t.CONSTRAINT_SCHEMA
-			  AND c.CONSTRAINT_NAME = t.CONSTRAINT_NAME
-			 WHERE t.TABLE_SCHEMA = ? AND t.TABLE_NAME = ?
-			   AND t.CONSTRAINT_TYPE = 'CHECK' AND t.CONSTRAINT_NAME LIKE 'chk\\_%'`,
-			[this.config.database, tableName],
+		const checks = await findEnumChecks(
+			queryRunner,
+			this.config.database,
+			tableName,
 		);
-		const name = escapeIdentifier(column).toLowerCase();
 		const names = new Set(
-			rows
-				.filter((row) => {
-					const clause = String(row["clause"])
-						.replace(/^\(+/, "")
-						.toLowerCase();
-					// The server writes an IN with one value as =
-					return (
-						clause.startsWith(`${name} in `) || clause.startsWith(`${name} = `)
-					);
-				})
-				.map((row) => String(row["name"])),
+			checks
+				.filter((check) => check.column === column.toLowerCase())
+				.map(({ name }) => name),
 		);
 		if (names.size === 0) return;
 		// MySQL knows DROP CONSTRAINT since 8.0.19, MariaDB has no DROP CHECK
@@ -1969,15 +2013,10 @@ class MySQLTransaction implements Transaction {
 		this.id = id;
 	}
 
-	/**
-	 * Release the pooled connection exactly once
-	 */
-	private releaseConnection(): void {
-		if (this.released) {
-			return;
-		}
+	private releaseConnection(discard: boolean): void {
 		this.released = true;
-		this.connection.release();
+		if (discard) this.connection.destroy();
+		else this.connection.release();
 	}
 
 	/**
@@ -2068,6 +2107,13 @@ class MySQLTransaction implements Transaction {
 			});
 		}
 
+		if (this.released) {
+			throwTransactionError({
+				adapter: "mysql",
+				message: "Transaction already failed",
+			});
+		}
+
 		try {
 			await this.connection.commit();
 			this.committed = true;
@@ -2080,9 +2126,7 @@ class MySQLTransaction implements Transaction {
 				cause: error instanceof Error ? error : undefined,
 			});
 		} finally {
-			// Release exactly once on both success and failure — a leaked
-			// connection here exhausts the pool
-			this.releaseConnection();
+			this.releaseConnection(!this.committed);
 		}
 	}
 
@@ -2104,6 +2148,9 @@ class MySQLTransaction implements Transaction {
 			});
 		}
 
+		// The server rolls back when a failed commit closes the connection
+		if (this.released) return;
+
 		try {
 			await this.connection.rollback();
 			this.rolledBack = true;
@@ -2116,7 +2163,7 @@ class MySQLTransaction implements Transaction {
 				cause: error instanceof Error ? error : undefined,
 			});
 		} finally {
-			this.releaseConnection();
+			this.releaseConnection(!this.rolledBack);
 		}
 
 		// Honest failure semantics: the ROLLBACK itself succeeded, but DDL
@@ -2205,7 +2252,10 @@ class MySQLTransaction implements Transaction {
 		operations: readonly AlterOperation[],
 	): Promise<void> {
 		this.ddlExecuted = true;
-		return this.adapter.alterTable(tableName, operations, this.connection);
+		await this.adapter.alterTable(tableName, operations, this.connection);
+		// The implicit commit ended the transaction: without a new one, every
+		// following write would be committed on its own
+		await this.connection.beginTransaction();
 	}
 
 	async addIndex(tableName: string, index: IndexDefinition): Promise<void> {

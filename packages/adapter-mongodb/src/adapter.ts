@@ -55,7 +55,7 @@ import {
 	emptyAsValue,
 	uniqueIndexFilter,
 } from "./unique-index";
-import { fillForeignKey, findRows } from "./rows";
+import { fillForeignKey, findRows, readRows } from "./rows";
 import { assertExactCollation } from "./collation";
 import type { QueryObject, QuerySelectObject } from "@datrix/core";
 import type { DatrixEntry } from "@datrix/core";
@@ -563,6 +563,17 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 		const insertedIndexes = new Set(
 			Object.keys(result.upsertedIds).map(Number),
 		);
+		if (op.noReturning) {
+			const insertIds = newIds.filter((_, index) => insertedIndexes.has(index));
+			return {
+				rows: insertIds.map((id) => ({ id })) as TResult[],
+				metadata: {
+					rowCount: insertIds.length,
+					affectedRows: insertIds.length,
+					insertIds,
+				},
+			};
+		}
 		const matchedFilters = filters.filter(
 			(_, index) => !insertedIndexes.has(index),
 		);
@@ -675,7 +686,7 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 			);
 		}
 
-		const result = await client.execute(
+		await client.execute(
 			`deleteMany:${op.collection}`,
 			() => collection.deleteMany(op.filter, sessionOpts),
 			{ filter: op.filter },
@@ -687,8 +698,8 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 		const idRows = docsToDelete.map((doc) => ({ id: doc["id"] })) as TResult[];
 
 		const metadata: QueryMetadata = {
-			rowCount: result.deletedCount,
-			affectedRows: result.deletedCount,
+			rowCount: docsToDelete.length,
+			affectedRows: docsToDelete.length,
 		};
 
 		return { rows: idRows, metadata };
@@ -1296,9 +1307,6 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 						break;
 					}
 					case "modifyColumn": {
-						// MongoDB is schema-less, type changes don't need DDL
-						// If type conversion is needed, it would be done via aggregation pipeline
-						// For now, documents are left alone since the data should already be compatible
 						updateUnique(op.column, fields[op.column], op.newDefinition);
 						break;
 					}
@@ -1451,6 +1459,18 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 			throwNotConnected({ adapter: "mongodb" });
 		}
 		return findRows(this.db!, tableName, filter, sampleSize);
+	}
+
+	async readRows(
+		tableName: string,
+		columns: readonly string[],
+		after: IdValue | undefined,
+		limit: number,
+	): Promise<readonly Readonly<Record<string, unknown>>[]> {
+		if (!this.db) {
+			throwNotConnected({ adapter: "mongodb" });
+		}
+		return readRows(this.db!, tableName, columns, after, limit);
 	}
 
 	/**
@@ -1870,7 +1890,6 @@ class MongoDBTransaction implements Transaction {
 		try {
 			await this.session.commitTransaction();
 			this.committed = true;
-			this.session.endSession();
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			throwTransactionError({
@@ -1878,6 +1897,8 @@ class MongoDBTransaction implements Transaction {
 				message: `Failed to commit transaction: ${message}`,
 				cause: error instanceof Error ? error : undefined,
 			});
+		} finally {
+			await this.session.endSession();
 		}
 
 		// Run queued createIndex/dropIndex now that the transaction session
@@ -1909,7 +1930,6 @@ class MongoDBTransaction implements Transaction {
 		try {
 			await this.session.abortTransaction();
 			this.rolledBack = true;
-			this.session.endSession();
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			throwTransactionError({
@@ -1917,6 +1937,8 @@ class MongoDBTransaction implements Transaction {
 				message: `Failed to rollback transaction: ${message}`,
 				cause: error instanceof Error ? error : undefined,
 			});
+		} finally {
+			await this.session.endSession();
 		}
 	}
 

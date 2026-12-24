@@ -16,6 +16,7 @@ import {
 	applySelectRecursive,
 	checkForeignKeyConstraints,
 	checkUniqueConstraints,
+	storedValue,
 	createPendingUniqueValues,
 	defaultSelectFromSchema,
 	hydrateDatesFromStorage,
@@ -122,7 +123,7 @@ async function groupRows(
 	const groups = new Map<string, GroupCountData>();
 
 	for (const row of rows) {
-		const key = JSON.stringify(groupBy.map((field) => row[field]));
+		const key = JSON.stringify(groupBy.map((field) => storedValue(row, field)));
 		const existing = groups.get(key);
 		if (existing) {
 			existing.count++;
@@ -130,7 +131,7 @@ async function groupRows(
 		}
 		const groupValues: Record<string, unknown> = {};
 		for (const field of groupBy) {
-			groupValues[field] = row[field] ?? null;
+			groupValues[field] = storedValue(row, field);
 		}
 		groups.set(key, { ...groupValues, count: 1 });
 	}

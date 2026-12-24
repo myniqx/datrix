@@ -90,6 +90,7 @@ export interface MongoUpsertResult {
 	readonly documents: readonly Document[];
 	readonly conflictOn: readonly string[];
 	readonly update: readonly string[];
+	readonly noReturning?: true;
 }
 
 export interface MongoUpdateResult {

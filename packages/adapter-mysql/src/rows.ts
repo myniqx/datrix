@@ -35,6 +35,26 @@ export async function findRows(
 	return { count, sampleIds: sample.map((row) => row["id"] as IdValue) };
 }
 
+/** Columns as they are stored, ordered by id */
+export async function readRows(
+	runner: Pool | PoolConnection,
+	tableName: string,
+	columns: readonly string[],
+	after: IdValue | undefined,
+	limit: number,
+): Promise<readonly Record<string, unknown>[]> {
+	const names = [...new Set(["id", ...columns])]
+		.map(escapeIdentifier)
+		.join(", ");
+	const id = escapeIdentifier("id");
+	const [rows] = await runner.execute<RowDataPacket[]>(
+		`SELECT ${names} FROM ${escapeIdentifier(tableName)}
+		 ${after === undefined ? "" : `WHERE ${id} > ?`} ORDER BY ${id} LIMIT ${limit}`,
+		after === undefined ? [] : [after],
+	);
+	return rows;
+}
+
 /**
  * A foreign key column for a comparison with the column it refers to. The
  * server refuses to compare columns with different collations, which only an

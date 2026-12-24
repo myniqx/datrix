@@ -39,6 +39,26 @@ export async function findRows(
 	return { count, sampleIds: sample.map(({ id }) => id) };
 }
 
+/** Fields as they are stored, ordered by id */
+export async function readRows(
+	db: Db,
+	tableName: string,
+	columns: readonly string[],
+	after: IdValue | undefined,
+	limit: number,
+): Promise<readonly Record<string, unknown>[]> {
+	return db
+		.collection(tableName)
+		.find(after === undefined ? {} : { id: { $gt: after } })
+		.project<Record<string, unknown>>({
+			_id: 0,
+			...Object.fromEntries(["id", ...columns].map((name) => [name, 1])),
+		})
+		.sort({ id: 1 })
+		.limit(limit)
+		.toArray();
+}
+
 function toCondition(
 	filter: Exclude<RowFilter, { kind: "orphan" }>,
 ): Filter<Document> {

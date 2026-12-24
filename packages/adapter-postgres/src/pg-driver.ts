@@ -1,5 +1,5 @@
-import { Pool } from "pg";
-import type { PoolClient } from "pg";
+import { Client, Pool } from "pg";
+import type { PoolClient, PoolConfig } from "pg";
 import type {
 	PostgresCoreConfig,
 	PgRunner,
@@ -21,8 +21,8 @@ class PgConnectionWrapper implements PgConnection {
 		return { rows: result.rows as T[], rowCount: result.rowCount };
 	}
 
-	release() {
-		this.client.release();
+	release(discard = false) {
+		this.client.release(discard);
 	}
 }
 
@@ -42,19 +42,18 @@ class PgRunnerWrapper implements PgRunner {
 }
 
 export function createPgDriver(config: PostgresConfig): PostgresCoreConfig {
-	const pool = new Pool({
-		host: config.host,
-		port: config.port,
-		database: config.database,
-		user: config.user,
-		password: config.password,
-		ssl: config.ssl,
+	const { applicationName, ...connection } = config;
+	const options: PoolConfig = {
+		...connection,
 		connectionTimeoutMillis: config.connectionTimeoutMillis ?? 5000,
 		idleTimeoutMillis: config.idleTimeoutMillis ?? 30000,
 		max: config.max ?? 10,
 		min: config.min ?? 2,
-		application_name: config.applicationName ?? "datrix",
-	});
+		application_name: applicationName ?? "datrix",
+	};
+	const pool = new Pool(options);
+	// Not connected: `pg` resolves the connection string in its constructor
+	const { host, port, database } = new Client(options);
 
 	// Without a listener, an idle connection closed by the server (a restart)
 	// ends the process. The pool replaces it, and queries report their own errors.
@@ -63,11 +62,7 @@ export function createPgDriver(config: PostgresConfig): PostgresCoreConfig {
 	const runner = new PgRunnerWrapper(pool);
 
 	return {
-		target: {
-			host: config.host,
-			port: config.port,
-			database: config.database,
-		},
+		target: { host, port, ...(database && { database }) },
 		runner,
 
 		async connect(): Promise<PgConnection> {

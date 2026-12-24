@@ -7,6 +7,8 @@ import type {
 	TextComparisonInspector,
 } from "@datrix/core";
 
+import { findEnumChecks } from "./enum-checks";
+
 const ACTIONS: Record<string, string> = {
 	CASCADE: "cascade",
 	"SET NULL": "setNull",
@@ -77,6 +79,19 @@ export class MySQLInspector implements StructureInspector {
 			[this.database, tableName],
 		);
 		return rows.map((row) => row["name"] as string);
+	}
+
+	async getEnumChecks(
+		tableName: string,
+	): Promise<ReadonlyMap<string, readonly string[]>> {
+		const columns = await this.getColumns(tableName);
+		const checks = await findEnumChecks(this.pool, this.database, tableName);
+		return new Map(
+			columns.flatMap((column) => {
+				const check = checks.find((c) => c.column === column.toLowerCase());
+				return check ? [[column, check.values] as const] : [];
+			}),
+		);
 	}
 
 	readonly foreignKeys = {

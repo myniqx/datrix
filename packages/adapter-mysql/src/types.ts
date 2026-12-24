@@ -7,16 +7,7 @@ import { FieldDefinition, FieldType, DatrixEntry } from "@datrix/core";
 import { QueryPopulate, QuerySelectObject } from "@datrix/core";
 import { PopulateStrategy } from "./populate/types";
 
-/**
- * MySQL connection configuration
- */
-export interface MySQLConfig {
-	/**
-	 * Connection string (mysql://user:pass@host:port/database)
-	 * If provided, individual connection params are ignored
-	 */
-	readonly connectionString?: string;
-
+interface MySQLServer {
 	/**
 	 * Database host
 	 * @default 'localhost'
@@ -43,7 +34,14 @@ export interface MySQLConfig {
 	 * Database password
 	 */
 	readonly password: string;
+}
 
+interface MySQLUrl {
+	/** `mysql://user:password@host:port/database`, wins over single fields */
+	readonly connectionString: string;
+}
+
+interface MySQLOptions {
 	/**
 	 * SSL configuration
 	 */
@@ -114,6 +112,11 @@ export interface MySQLConfig {
 	 */
 	readonly defaultUniqueVarcharLength?: number;
 }
+
+export type MySQLConfig = (MySQLServer | MySQLUrl) & MySQLOptions;
+
+/** The config with the connection string resolved into its fields */
+export type ResolvedMySQLConfig = MySQLServer & MySQLOptions;
 
 /**
  * MySQL data types
@@ -234,10 +237,12 @@ export function getMySQLTypeWithModifiers(
  */
 export function parseConnectionString(
 	connectionString: string,
-): Partial<MySQLConfig> {
+): ResolvedMySQLConfig {
 	const url = new URL(connectionString);
 
-	const config: Record<string, unknown> = {
+	const config: {
+		-readonly [K in keyof ResolvedMySQLConfig]: ResolvedMySQLConfig[K];
+	} = {
 		host: url.hostname || "localhost",
 		port: url.port ? parseInt(url.port, 10) : 3306,
 		user: decodeURIComponent(url.username),
@@ -249,31 +254,31 @@ export function parseConnectionString(
 	const params = url.searchParams;
 
 	if (params.has("charset")) {
-		config["charset"] = params.get("charset");
+		config.charset = params.get("charset")!;
 	}
 
 	if (params.has("collation")) {
-		config["collation"] = params.get("collation");
+		config.collation = params.get("collation")!;
 	}
 
 	if (params.has("timezone")) {
-		config["timezone"] = params.get("timezone");
+		config.timezone = params.get("timezone")!;
 	}
 
 	if (params.has("connectionLimit")) {
-		config["connectionLimit"] = parseInt(params.get("connectionLimit")!, 10);
+		config.connectionLimit = parseInt(params.get("connectionLimit")!, 10);
 	}
 
 	if (params.has("connectTimeout")) {
-		config["connectTimeout"] = parseInt(params.get("connectTimeout")!, 10);
+		config.connectTimeout = parseInt(params.get("connectTimeout")!, 10);
 	}
 
 	if (params.has("ssl")) {
 		const sslValue = params.get("ssl");
-		config["ssl"] = sslValue === "true" || sslValue === "1";
+		config.ssl = sslValue === "true" || sslValue === "1";
 	}
 
-	return config as Partial<MySQLConfig>;
+	return config;
 }
 
 /**

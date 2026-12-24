@@ -8,7 +8,7 @@ MongoDB adapter for the Datrix framework. Provides full CRUD, relation populatio
 pnpm add @datrix/adapter-mongodb
 ```
 
-Requires `mongodb` driver as a peer dependency.
+The driver `mongodb` is installed with it.
 
 ## Configuration
 

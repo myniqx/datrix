@@ -30,6 +30,26 @@ export async function findRows(
 	return { count, sampleIds: sample.rows.map((row) => row.id) };
 }
 
+/** Columns as they are stored, ordered by id */
+export async function readRows(
+	runner: PgRunner,
+	translator: PostgresQueryTranslator,
+	tableName: string,
+	columns: readonly string[],
+	after: IdValue | undefined,
+	limit: number,
+): Promise<readonly Record<string, unknown>[]> {
+	const names = [...new Set(["id", ...columns])]
+		.map((name) => translator.escapeIdentifier(name))
+		.join(", ");
+	const { rows } = await runner.query<Record<string, unknown>>(
+		`SELECT ${names} FROM ${translator.escapeIdentifier(tableName)}
+		 ${after === undefined ? "" : `WHERE "id" > $1`} ORDER BY "id" LIMIT ${limit}`,
+		after === undefined ? [] : [after],
+	);
+	return rows;
+}
+
 /** Condition on the table aliased as `t` */
 function condition(
 	translator: PostgresQueryTranslator,

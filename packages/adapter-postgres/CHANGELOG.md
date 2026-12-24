@@ -4,6 +4,8 @@
 
 ### Patch Changes
 
+- **Breaking:** `PostgresAdapter` takes the same config as `createPostgresAdapter`, as documented. It took a driver and failed with "this.config.ping is not a function" otherwise. With your own driver, use `PostgresCoreAdapter` from `@datrix/adapter-postgres-core`.
+- Added `connectionString` to the config, in place of `host`, `port`, `database`, `user` and `password`.
 - **Breaking:** `orderBy` places records without a value first with `asc` and last with `desc`, as on the other databases; see `@datrix/adapter-postgres-core`.
 - **Fixed:** the package had no type declarations although its `package.json` pointed to them.
 - **Breaking:** `$startsWith` and `$endsWith` are case-sensitive, like on the other databases. Use the new `$istartsWith` and `$iendsWith` to ignore case.
@@ -12,6 +14,7 @@
 - **Fixed:** the process ended when the server closed an idle connection, e.g. because it was restarted.
 - Sets the `target` of its config to the host, port and database.
 - Updated dependencies: `@datrix/adapter-postgres-core` fixes unique fields and relation filters.
+- **Fixed:** a connection whose transaction could not be ended is closed instead of going back to the pool.
 
 ## 0.3.2
 

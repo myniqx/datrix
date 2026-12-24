@@ -60,7 +60,7 @@ import { PostgresExporter } from "./export-import/exporter";
 import { PostgresImporter } from "./export-import/importer";
 import { ExportWriter, ImportReader } from "@datrix/core";
 import { findDuplicates } from "./duplicates";
-import { findRows } from "./rows";
+import { findRows, readRows } from "./rows";
 import { buildForeignKeyClause, buildUnmatchedCondition } from "./foreign-key";
 import { PostgresInspector } from "./inspector";
 import { convertRowTypes, schemaNeedsConversion } from "./type-conversion";
@@ -363,7 +363,7 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 
 			return transaction;
 		} catch (error) {
-			connection.release();
+			connection.release(true);
 			const message = error instanceof Error ? error.message : String(error);
 			throwTransactionError({
 				adapter: "postgres",
@@ -701,6 +701,7 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 								oldDefinition,
 								op.newDefinition,
 								queryRunner,
+								op.replaceEnumCheck,
 							)),
 						);
 						if (referencesChanged && references) {
@@ -1011,6 +1012,22 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 			tableName,
 			filter,
 			sampleSize,
+		);
+	}
+
+	async readRows(
+		tableName: string,
+		columns: readonly string[],
+		after: IdValue | undefined,
+		limit: number,
+	): Promise<readonly Readonly<Record<string, unknown>>[]> {
+		return readRows(
+			this.config.runner,
+			this.getTranslator(),
+			tableName,
+			columns,
+			after,
+			limit,
 		);
 	}
 
@@ -1386,6 +1403,7 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 		oldDefinition: FieldDefinition | undefined,
 		newDefinition: FieldDefinition,
 		queryRunner: PgRunner,
+		replaceEnumCheck = false,
 	): Promise<string[]> {
 		const translator = this.getTranslator();
 		const escapedColumn = translator.escapeIdentifier(column);
@@ -1410,6 +1428,7 @@ export class PostgresCoreAdapter implements DatabaseAdapter<PostgresCoreConfig> 
 		const newValues =
 			newDefinition.type === "enum" ? newDefinition.values : undefined;
 		const enumChanged =
+			replaceEnumCheck ||
 			JSON.stringify(oldValues ?? null) !== JSON.stringify(newValues ?? null);
 
 		// Drop the enum CHECK before a type change or value swap — the old
@@ -1495,11 +1514,17 @@ class PostgresTransaction implements Transaction {
 	private committed = false;
 	private rolledBack = false;
 	private aborted = false;
+	private released = false;
 
 	constructor(client: PgConnection, adapter: PostgresCoreAdapter, id: string) {
 		this.client = client;
 		this.adapter = adapter;
 		this.id = id;
+	}
+
+	private releaseConnection(discard: boolean): void {
+		this.released = true;
+		this.client.release(discard);
 	}
 
 	/**
@@ -1599,10 +1624,18 @@ class PostgresTransaction implements Transaction {
 			});
 		}
 
+		if (this.released) {
+			throwTransactionError({
+				adapter: "postgres",
+				message: "Transaction already failed",
+			});
+		}
+
 		try {
 			await this.client.query("COMMIT");
 			this.committed = true;
 		} catch (error) {
+			this.aborted = true;
 			const message = error instanceof Error ? error.message : String(error);
 			throwTransactionError({
 				adapter: "postgres",
@@ -1610,7 +1643,7 @@ class PostgresTransaction implements Transaction {
 				cause: error instanceof Error ? error : undefined,
 			});
 		} finally {
-			this.client.release();
+			this.releaseConnection(!this.committed);
 		}
 	}
 
@@ -1632,10 +1665,14 @@ class PostgresTransaction implements Transaction {
 			});
 		}
 
+		// The server rolls back when a failed commit closes the connection
+		if (this.released) return;
+
 		try {
 			await this.client.query("ROLLBACK");
 			this.rolledBack = true;
 		} catch (error) {
+			this.aborted = true;
 			const message = error instanceof Error ? error.message : String(error);
 			throwTransactionError({
 				adapter: "postgres",
@@ -1643,7 +1680,7 @@ class PostgresTransaction implements Transaction {
 				cause: error instanceof Error ? error : undefined,
 			});
 		} finally {
-			this.client.release();
+			this.releaseConnection(!this.rolledBack);
 		}
 	}
 

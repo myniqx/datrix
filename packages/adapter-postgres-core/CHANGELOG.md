@@ -21,14 +21,17 @@
 - Filters for records with or without a related `hasOne` record: `{ profile: { $null: true } }`, also in `update`, `delete`, `count` and the `where` of `populate`.
 - Added the optional `target` (host, port and database, without credentials) to `PostgresCoreConfig`, for tools that show the connection.
 - `findRows` moved from `inspector.foreignKeys` to the adapter, next to the new `findDuplicates`.
+- Added `readRows`, with which `datrix migrate` checks and converts existing values when a field changes its type.
+- Added `inspector.getEnumChecks()`, with which `datrix doctor` finds outdated constraints of enum fields.
 - Declares `migrationLevel: 3`; the new `@datrix/core` refuses to migrate with older versions of this package.
 - Added `inspector.getNullableColumns()` for `datrix doctor`.
 - **Fixed:** `json` fields take every JSON value. Strings such as `"text"` were refused, and `"1"` or `"true"` came back as a number or boolean. Drivers must return `json` and `jsonb` columns parsed, as `pg`, `postgres.js` and Neon do.
 - **Fixed:** a default of a `json` or `array` field with an apostrophe in it broke `CREATE TABLE`.
 - **Fixed:** `datrix import` into an empty database failed with `relation "_datrix" does not exist`.
 - **Fixed:** after an enum field or its table was renamed, a changed list of values kept the old constraint, so that new values were refused.
-- **Fixed:** a shorter `maxLength` cut existing values that are longer. The migration fails now, as on MySQL.
+- **Fixed:** a shorter `maxLength` cut existing values that are longer. `datrix migrate` finds them before anything is changed.
 - **Fixed:** indexes and constraints of tables and fields with long names could not be created, because their generated names were longer than 63 characters.
+- **Fixed:** a connection whose `BEGIN`, `COMMIT` or `ROLLBACK` failed went back to the pool, possibly with an open transaction. Now it is closed: `PgConnection.release()` is called with `true`. `rollback()` after a failed `commit()` does nothing instead of running on a connection that may be in use again.
 
 ## 0.3.2
 

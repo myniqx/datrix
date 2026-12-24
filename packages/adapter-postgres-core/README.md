@@ -34,7 +34,7 @@ const config: PostgresCoreConfig = {
         const result = await client.query(sql, params as unknown[]);
         return { rows: result.rows, rowCount: result.rowCount };
       },
-      release: () => client.release(),
+      release: (discard) => client.release(discard),
     };
   },
   ping: async () => {

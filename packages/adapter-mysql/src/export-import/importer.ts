@@ -43,6 +43,7 @@ export class MySQLImporter {
 		// a session variable, and pooled connections must never leak with FK
 		// checks disabled
 		const connection = await this.pool.getConnection();
+		let discard = false;
 
 		try {
 			await connection.query("SET FOREIGN_KEY_CHECKS = 0");
@@ -84,7 +85,9 @@ export class MySQLImporter {
 			} finally {
 				// Always re-enable FK checks on the SAME connection before it
 				// returns to the pool
+				discard = true;
 				await connection.query("SET FOREIGN_KEY_CHECKS = 1");
+				discard = false;
 			}
 
 			// 5. Reset AUTO_INCREMENT for all tables
@@ -96,7 +99,8 @@ export class MySQLImporter {
 				await this.resetAutoIncrement(connection, tableName);
 			}
 		} finally {
-			connection.release();
+			if (discard) connection.destroy();
+			else connection.release();
 		}
 	}
 

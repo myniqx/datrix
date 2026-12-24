@@ -25,7 +25,10 @@
 - Filters for records with or without a related `hasOne` record: `{ profile: { $null: true } }`, also in `update`, `delete`, `count` and the `where` of `populate`.
 - **Fixed:** `$endsWith` also matched text followed by a line break.
 - Added `findDuplicates`, `findRows` and the `fillForeignKey` operation for the data checks of `datrix migrate` and `datrix doctor`.
+- Added `readRows`, with which `datrix migrate` checks and converts existing values when a field changes its type.
 - Declares `migrationLevel: 3`; the new `@datrix/core` refuses to migrate with older versions of this package.
+- **Fixed:** `affectedRows` of a `delete` left out matching records that a cascade of the same statement removed first.
+- **Fixed:** the session stayed open when a commit or rollback failed.
 
 ## 0.3.2
 

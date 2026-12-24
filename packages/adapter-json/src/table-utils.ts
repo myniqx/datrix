@@ -27,6 +27,14 @@ export function normalizeStoredId(value: unknown): IdValue {
 	return value as IdValue;
 }
 
+/** Null for a field the row does not have, also if it is called `toString` */
+export function storedValue(
+	row: Readonly<Record<string, unknown>>,
+	name: string,
+): unknown {
+	return Object.hasOwn(row, name) ? (row[name] ?? null) : null;
+}
+
 /**
  * Fallback projection when `select` is undefined (core issue 2.2, post-write
  * refetch): all non-hidden, non-relation scalar columns per info_core.md §3/§8.
@@ -240,7 +248,7 @@ export function applyDefaultValues(
 	if (!schema?.fields) return;
 
 	for (const [fieldName, fieldDef] of Object.entries(schema.fields)) {
-		if (fieldName in data) continue;
+		if (Object.hasOwn(data, fieldName)) continue;
 
 		const defaultValue = (fieldDef as { default?: unknown }).default;
 		if (defaultValue !== undefined) {

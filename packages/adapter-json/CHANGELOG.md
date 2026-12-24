@@ -22,8 +22,11 @@
 - New operators `$istartsWith` and `$iendsWith`, which ignore case.
 - Filters for records with or without a related `hasOne` record: `{ profile: { $null: true } }`, also in `update`, `delete`, `count` and the `where` of `populate`.
 - Added `findDuplicates`, `findRows` and the `fillForeignKey` operation for the data checks of `datrix migrate` and `datrix doctor`.
+- Added `readRows`, with which `datrix migrate` checks and converts existing values when a field changes its type.
 - Declares `migrationLevel: 3`; the new `@datrix/core` refuses to migrate with older versions of this package.
 - **Fixed:** `date` fields in `groupBy` were returned as text by `findMany` and `countMany`.
+- **Fixed:** a field called `toString` or `constructor` that has no value was not taken for empty.
+- **Fixed:** a transaction that failed while writing its files left some of them changed. They are restored now.
 
 ## 0.3.2
 

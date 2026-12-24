@@ -535,6 +535,9 @@ export class PostgresQueryTranslator implements QueryTranslator {
 		const conflictColumns = query.conflictOn.map((c) =>
 			this.escapeIdentifier(c),
 		);
+		if (query.noReturning && query.update.length === 0) {
+			return `${this.buildInsertValues(query)} ON CONFLICT (${conflictColumns.join(", ")}) DO NOTHING RETURNING id, true AS "__inserted"`;
+		}
 		const updateColumns =
 			query.update.length > 0 ? query.update : [query.conflictOn[0]!];
 		const sets = updateColumns.map((c) => {

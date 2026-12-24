@@ -8,7 +8,7 @@ MySQL adapter for the Datrix framework. Provides full CRUD, relation population,
 pnpm add @datrix/adapter-mysql
 ```
 
-Requires `mysql2` driver as a peer dependency.
+The driver `mysql2` is installed with it.
 
 ## Configuration
 
@@ -26,6 +26,15 @@ const adapter = new MySQLAdapter({
   ssl: {
     rejectUnauthorized: false
   }
+});
+```
+
+Or with a connection string, which replaces `host`, `port`, `database`, `user` and `password`:
+
+```typescript
+new MySQLAdapter({
+  connectionString: process.env.DATABASE_URL!, // mysql://user:password@host:3306/mydb
+  connectionLimit: 10,
 });
 ```
 

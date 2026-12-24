@@ -21,6 +21,7 @@ import {
 	throwQueryError,
 } from "@datrix/core";
 import {
+	storedValue,
 	resolveForeignKey,
 	resolveJunctionForeignKeys,
 	resolveJunctionTableName,
@@ -169,10 +170,10 @@ export class JsonQueryRunner {
 			result = data.map((item) => {
 				const projected: any = {};
 				for (const field of select) {
-					projected[field] = item[field as keyof T];
-					if (projected[field] === undefined) {
-						projected[field] = null;
-					}
+					projected[field] = storedValue(
+						item as Record<string, unknown>,
+						field as string,
+					);
 				}
 				return projected;
 			});
@@ -276,7 +277,7 @@ export class JsonQueryRunner {
 				});
 			}
 
-			const itemValue = item[key];
+			const itemValue = storedValue(item as Record<string, unknown>, key);
 
 			if (value === null) {
 				if (itemValue !== null && itemValue !== undefined) return false;
@@ -801,8 +802,16 @@ export class JsonQueryRunner {
 		orderBy: readonly FallbackOrderByItem[],
 	): number {
 		for (const { field, direction, nulls } of orderBy) {
-			const valA = this.coerceForComparison(a[field], field, this.schema);
-			const valB = this.coerceForComparison(b[field], field, this.schema);
+			const valA = this.coerceForComparison(
+				storedValue(a, field),
+				field,
+				this.schema,
+			);
+			const valB = this.coerceForComparison(
+				storedValue(b, field),
+				field,
+				this.schema,
+			);
 			const emptyA = valA === null || valA === undefined;
 			const emptyB = valB === null || valB === undefined;
 

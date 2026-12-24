@@ -44,6 +44,7 @@ import { applyMetaIndexOperation, pinIndexNames } from "@datrix/core";
 import {
 	createMetaTable,
 	normalizeStoredId,
+	storedValue,
 	validateTableName,
 } from "./table-utils";
 import { JsonExporter } from "./export-import/exporter";
@@ -1089,11 +1090,24 @@ export class JsonAdapter implements DatabaseAdapter<JsonAdapterConfig> {
 			});
 		}
 
+		const tables = new Set([
+			...(this.activeTransactionDeletedTables ?? []),
+			...this.activeTransactionModifiedTables,
+		]);
+		const previous = new Map<string, string | null>();
+		const keepPrevious = async (tableName: string) => {
+			// A single file is replaced atomically, there is nothing to restore
+			if (tables.size > 1) {
+				previous.set(tableName, await this.readTableFile(tableName));
+			}
+		};
+
 		try {
 			// 1. Delete dropped tables from disk
 			if (this.activeTransactionDeletedTables) {
 				for (const tableName of this.activeTransactionDeletedTables) {
 					const filePath = this.getTablePath(tableName);
+					await keepPrevious(tableName);
 					try {
 						await fs.unlink(filePath);
 					} catch {
@@ -1114,6 +1128,7 @@ export class JsonAdapter implements DatabaseAdapter<JsonAdapterConfig> {
 					// Write to disk
 					entry.data.meta.updatedAt = new Date().toISOString();
 					const filePath = this.getTablePath(tableName);
+					await keepPrevious(tableName);
 					await atomicWriteFile(filePath, JSON.stringify(entry.data, null, 2));
 
 					// Update mtime and merge to main cache
@@ -1122,6 +1137,9 @@ export class JsonAdapter implements DatabaseAdapter<JsonAdapterConfig> {
 					this.cache.set(tableName, entry);
 				}
 			}
+		} catch (error) {
+			await this.restoreTableFiles(previous);
+			throw error;
 		} finally {
 			// Clear transaction state and release lock
 			this.activeTransactionCache = null;
@@ -1129,6 +1147,34 @@ export class JsonAdapter implements DatabaseAdapter<JsonAdapterConfig> {
 			this.activeTransactionDeletedTables = null;
 			await this.lock.release();
 			this.notifyTransactionEnded();
+		}
+	}
+
+	/** Content of a table file, null if there is none */
+	private async readTableFile(tableName: string): Promise<string | null> {
+		try {
+			return await fs.readFile(this.getTablePath(tableName), "utf-8");
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+			throw error;
+		}
+	}
+
+	private async restoreTableFiles(
+		contents: ReadonlyMap<string, string | null>,
+	): Promise<void> {
+		for (const [tableName, content] of contents) {
+			const filePath = this.getTablePath(tableName);
+			this.cache.delete(tableName);
+			try {
+				if (content === null) {
+					await fs.rm(filePath, { force: true });
+				} else {
+					await atomicWriteFile(filePath, content);
+				}
+			} catch {
+				// The error of the commit is the one to report
+			}
 		}
 	}
 
@@ -1212,7 +1258,7 @@ export class JsonAdapter implements DatabaseAdapter<JsonAdapterConfig> {
 						references,
 					});
 					for (const row of json.data as Record<string, unknown>[]) {
-						const isEmpty = (row[column] ?? null) === null;
+						const isEmpty = storedValue(row, column) === null;
 						if (isEmpty ? includeEmpty : isOrphan(row)) row[column] = value;
 					}
 					break;
@@ -1288,6 +1334,25 @@ export class JsonAdapter implements DatabaseAdapter<JsonAdapterConfig> {
 		return { count: ids.length, sampleIds: ids.slice(0, sampleSize) };
 	}
 
+	/** Columns as they are stored, ordered by id */
+	async readRows(
+		tableName: string,
+		columns: readonly string[],
+		after: IdValue | undefined,
+		limit: number,
+	): Promise<readonly Readonly<Record<string, unknown>>[]> {
+		const { data } = await this.readTable(tableName);
+		return (data as Record<string, unknown>[])
+			.filter((row) => after === undefined || (row["id"] as IdValue) > after)
+			.sort((a, b) => ((a["id"] as IdValue) < (b["id"] as IdValue) ? -1 : 1))
+			.slice(0, limit)
+			.map((row) =>
+				Object.fromEntries(
+					["id", ...columns].map((name) => [name, storedValue(row, name)]),
+				),
+			);
+	}
+
 	private async createRowMatcher(
 		filter: RowFilter,
 	): Promise<(row: Record<string, unknown>) => boolean> {
@@ -1297,9 +1362,9 @@ export class JsonAdapter implements DatabaseAdapter<JsonAdapterConfig> {
 			case "id":
 				return (row) => row["id"] === filter.id;
 			case "null":
-				return (row) => (row[filter.column] ?? null) === null;
+				return (row) => storedValue(row, filter.column) === null;
 			case "notNull":
-				return (row) => (row[filter.column] ?? null) !== null;
+				return (row) => storedValue(row, filter.column) !== null;
 			case "orphan": {
 				const { table, column = "id" } = filter.references;
 				const target = await this.readTable(table);
@@ -1307,7 +1372,7 @@ export class JsonAdapter implements DatabaseAdapter<JsonAdapterConfig> {
 					target.data.map((row) => normalizeStoredId(row[column])),
 				);
 				return (row) => {
-					const value = row[filter.column] ?? null;
+					const value = storedValue(row, filter.column);
 					return value !== null && !existing.has(normalizeStoredId(value));
 				};
 			}

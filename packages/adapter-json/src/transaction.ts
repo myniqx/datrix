@@ -165,8 +165,14 @@ export class JsonTransaction implements Transaction {
 	 */
 	async commit(): Promise<void> {
 		this.assertActive();
-		await this.commitCallback();
-		this.committed = true;
+		try {
+			await this.commitCallback();
+			this.committed = true;
+		} catch (error) {
+			// The adapter has restored the files and released the lock
+			this.rolledBack = true;
+			throw error;
+		}
 	}
 
 	/**

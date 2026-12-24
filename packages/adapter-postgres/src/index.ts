@@ -13,15 +13,22 @@ export {
 	type PgConnection,
 	type PgQueryResult,
 	type PostgresCoreConfig,
-	PostgresCoreAdapter as PostgresAdapter,
 } from "@datrix/adapter-postgres-core";
 
-export interface PostgresConfig {
+interface PostgresServer {
 	readonly host: string;
 	readonly port: number;
 	readonly database: string;
 	readonly user: string;
 	readonly password: string;
+}
+
+interface PostgresUrl {
+	/** `postgres://user:password@host:port/database`, wins over single fields */
+	readonly connectionString: string;
+}
+
+interface PostgresOptions {
 	readonly ssl?:
 		| boolean
 		| {
@@ -37,8 +44,14 @@ export interface PostgresConfig {
 	readonly applicationName?: string;
 }
 
-export function createPostgresAdapter(
-	config: PostgresConfig,
-): PostgresCoreAdapter {
-	return new PostgresCoreAdapter(createPgDriver(config));
+export type PostgresConfig = (PostgresServer | PostgresUrl) & PostgresOptions;
+
+export class PostgresAdapter extends PostgresCoreAdapter {
+	constructor(config: PostgresConfig) {
+		super(createPgDriver(config));
+	}
+}
+
+export function createPostgresAdapter(config: PostgresConfig): PostgresAdapter {
+	return new PostgresAdapter(config);
 }

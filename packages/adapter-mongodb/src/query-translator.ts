@@ -352,6 +352,7 @@ export class MongoDBQueryTranslator {
 			documents,
 			conflictOn: query.conflictOn,
 			update: query.update,
+			...(query.noReturning && { noReturning: true }),
 		};
 	}
 

@@ -31,5 +31,6 @@ export interface PgRunner {
  * (BEGIN/COMMIT/ROLLBACK/SAVEPOINT must run on the same session).
  */
 export interface PgConnection extends PgRunner {
-	release(): void | Promise<void>;
+	/** With `discard`, close the connection instead of returning it to a pool. */
+	release(discard?: boolean): void | Promise<void>;
 }

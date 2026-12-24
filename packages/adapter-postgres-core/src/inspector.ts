@@ -109,6 +109,32 @@ export class PostgresInspector implements StructureInspector {
 		return result.rows.map((row) => row.name);
 	}
 
+	async getEnumChecks(
+		tableName: string,
+	): Promise<ReadonlyMap<string, readonly string[]>> {
+		const result = await this.runner.query<{
+			column: string;
+			condition: string;
+		}>(
+			`SELECT a.attname AS "column", pg_get_constraintdef(con.oid) AS "condition"
+			 FROM pg_constraint con
+			 JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = con.conkey[1]
+			 WHERE con.contype = 'c'
+			   AND con.conname LIKE 'chk\\_%'
+			   AND con.conrelid = to_regclass($1)
+			   AND array_length(con.conkey, 1) = 1`,
+			[this.translator.escapeIdentifier(tableName)],
+		);
+		return new Map(
+			result.rows.map(({ column, condition }) => [
+				column,
+				[...condition.matchAll(/'((?:[^']|'')*)'/g)].map(([, text]) =>
+					text!.replace(/''/g, "'"),
+				),
+			]),
+		);
+	}
+
 	readonly foreignKeys = {
 		list: async (tableName: string): Promise<readonly PhysicalForeignKey[]> => {
 			const result = await this.runner.query<{

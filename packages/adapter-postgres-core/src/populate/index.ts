@@ -8,8 +8,4 @@ export { PostgresPopulator } from "./populator";
 export { JoinBuilder } from "./join-builder";
 export { AggregationBuilder } from "./aggregation-builder";
 export { ResultProcessor } from "./result-processor";
-export type {
-	PopulateStrategy,
-	JoinClause,
-	AggregationClause,
-} from "./types";
+export type { PopulateStrategy, JoinClause, AggregationClause } from "./types";

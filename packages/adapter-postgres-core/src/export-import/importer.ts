@@ -26,6 +26,7 @@ export class PostgresImporter {
 		// connection wrapped in one transaction, so a failure midway never
 		// leaves the database with tables dropped but not restored.
 		const connection = await this.adapter.config.connect();
+		let discard = false;
 
 		try {
 			await connection.query("BEGIN");
@@ -69,11 +70,11 @@ export class PostgresImporter {
 			await connection.query("COMMIT");
 		} catch (error) {
 			await connection.query("ROLLBACK").catch(() => {
-				// Best-effort rollback; the original error is what matters.
+				discard = true;
 			});
 			throw error;
 		} finally {
-			await connection.release();
+			await connection.release(discard);
 		}
 
 		// 5. Reset sequences for all tables — stays outside the transaction

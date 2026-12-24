@@ -4,6 +4,7 @@
 
 ### Patch Changes
 
+- **Fixed:** TypeScript asked for `database`, `user` and `password` next to `connectionString`. `adapter.config` has the type `ResolvedMySQLConfig`.
 - `nulls` in `orderBy` no longer keeps MySQL from using an index if it asks for the default position or the field is required.
 - **Fixed:** populated records had an additional `_fk` field with a nested `populate`, `where`, `orderBy`, `limit` or `offset`, and a nested `belongsTo` relation was missing instead of `null` if no record had one.
 - **Fixed:** a foreign key that is in `select` was missing if its relation was populated.
@@ -24,13 +25,17 @@
 - New operators `$istartsWith` and `$iendsWith`, which ignore case.
 - Filters for records with or without a related `hasOne` record: `{ profile: { $null: true } }`, also in `update`, `delete`, `count` and the `where` of `populate`.
 - `findRows` moved from `inspector.foreignKeys` to the adapter, next to the new `findDuplicates`.
+- Added `readRows`, with which `datrix migrate` checks and converts existing values when a field changes its type.
+- Added `inspector.getEnumChecks()`, with which `datrix doctor` finds outdated constraints of enum fields.
 - Declares `migrationLevel: 3`; the new `@datrix/core` refuses to migrate with older versions of this package.
 - Added `inspector.getNullableColumns()` for `datrix doctor`.
 - **Fixed:** `json` fields take every JSON value. MySQL refused numbers, booleans and strings, and on MariaDB `"1"` came back as `1` and `true` as `1`.
-- **Fixed:** a changed list of enum values was not applied to the `CHECK` constraint, so that new values were refused by the database. The next change of the field corrects tables where this happened.
+- **Fixed:** a changed list of enum values was not applied to the `CHECK` constraint, so that new values were refused by the database. `datrix doctor --fix` corrects tables where this happened.
 - **Fixed:** renaming an enum field or its table and changing the values afterwards kept the old constraint; on MySQL the rename itself failed.
 - `string` fields without `maxLength` can have a `default`.
 - **Fixed:** indexes and constraints of tables and fields with long names could not be created, because their generated names were longer than 64 characters.
+- **Fixed:** `affectedRows` of a `delete` left out matching records that a cascade of the same statement removed first. Tables that can cascade to themselves are counted before the delete.
+- **Fixed:** a connection whose `BEGIN`, `COMMIT` or `ROLLBACK` failed went back to the pool, possibly with an open transaction. Now it is closed, also if `datrix import` cannot turn foreign key checks on again. `rollback()` after a failed `commit()` does nothing instead of running on a connection that may be in use again.
 
 ## 0.3.2
 
