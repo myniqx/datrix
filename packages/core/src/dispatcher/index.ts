@@ -8,6 +8,7 @@
 import {
 	QueryObject,
 	QuerySelectObject,
+	QueryCountObject,
 	QueryInsertObject,
 	QueryUpdateObject,
 	QueryDeleteObject,
@@ -285,7 +286,7 @@ export class Dispatcher {
 		}
 
 		if (
-			(action === "findOne" || action === "findMany" || action === "count") &&
+			(action === "findOne" || action === "findMany") &&
 			hooks.beforeFind &&
 			query.type === "select"
 		) {
@@ -294,6 +295,15 @@ export class Dispatcher {
 				context,
 			);
 			if (modified == null) throwHookInvalidReturn("beforeFind");
+			return modified as QueryObject<TResult>;
+		}
+
+		if (action === "count" && hooks.beforeCount && query.type === "count") {
+			const modified = await hooks.beforeCount(
+				query as QueryCountObject<TResult>,
+				context,
+			);
+			if (modified == null) throwHookInvalidReturn("beforeCount");
 			return modified as QueryObject<TResult>;
 		}
 

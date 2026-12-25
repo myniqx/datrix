@@ -4,17 +4,15 @@
  * Validates DatrixConfig structure and values
  */
 
-import { DatrixConfig, MigrationConfig, DevConfig } from "../types/core/config";
+import { DatrixConfig, MigrationConfig } from "../types/core/config";
 import { isDatabaseAdapter } from "../types/adapter";
 import { isDatrixPlugin } from "../types/core/plugin";
 import {
 	throwConfigInvalidType,
-	throwConfigEmpty,
 	throwConfigArrayItem,
 	throwConfigMultiple,
 	throwConfigFieldType,
 	throwConfigBooleanField,
-	throwConfigStringField,
 } from "./error-helper";
 
 const isObject = (obj: unknown): boolean =>
@@ -75,15 +73,6 @@ export function validateConfig(config: unknown): DatrixConfig {
 			validateMigrationConfig(config["migration"]);
 		} catch (error) {
 			errors.push(`Config.migration: ${(error as Error).message}`);
-		}
-	}
-
-	// 7. Validate dev config (optional)
-	if ("dev" in config && config["dev"] !== undefined) {
-		try {
-			validateDevConfig(config["dev"]);
-		} catch (error) {
-			errors.push(`Config.dev: ${(error as Error).message}`);
 		}
 	}
 
@@ -168,42 +157,5 @@ function validateMigrationConfig(migration: unknown): MigrationConfig {
 		throwConfigBooleanField("migration.auto", migration["auto"]);
 	}
 
-	// Validate directory
-	if ("directory" in migration) {
-		if (typeof migration["directory"] !== "string") {
-			throwConfigStringField("migration.directory", migration["directory"]);
-		}
-
-		if ((migration["directory"] as string).trim() === "") {
-			throwConfigEmpty("migration.directory");
-		}
-	}
-
 	return migration as unknown as MigrationConfig;
-}
-
-/**
- * Validate dev config
- */
-function validateDevConfig(dev: unknown): DevConfig {
-	if (typeof dev !== "object" || dev === null) {
-		throwConfigFieldType("dev", "object", dev);
-	}
-
-	// Validate logging
-	if ("logging" in dev && typeof dev["logging"] !== "boolean") {
-		throwConfigBooleanField("dev.logging", dev["logging"]);
-	}
-
-	// Validate validateQueries
-	if ("validateQueries" in dev && typeof dev["validateQueries"] !== "boolean") {
-		throwConfigBooleanField("dev.validateQueries", dev["validateQueries"]);
-	}
-
-	// Validate prettyErrors
-	if ("prettyErrors" in dev && typeof dev["prettyErrors"] !== "boolean") {
-		throwConfigBooleanField("dev.prettyErrors", dev["prettyErrors"]);
-	}
-
-	return dev as unknown as DevConfig;
 }

@@ -320,7 +320,9 @@ export function validateSchema(datrix: Datrix, schema: SchemaDefinition): void {
 		).map(({ field, ...problem }) => {
 			// `display.label` is a path already. Other schemas are not in the form.
 			const path =
-				code === "INVALID_DISPLAY" ? field : pathOfField(schema, field);
+				code === "INVALID_DISPLAY" || code === "DUPLICATE_TABLE_NAME"
+					? field
+					: pathOfField(schema, field);
 			return own && path !== undefined ? { field: path, ...problem } : problem;
 		});
 		throw new PanelError(
@@ -332,7 +334,7 @@ export function validateSchema(datrix: Datrix, schema: SchemaDefinition): void {
 		);
 	}
 
-	// Core only finds these when it uses the database
+	// Core compares exact names, but some databases ignore the case
 	const tables = new Map<string, string>();
 	for (const other of registry.getAll()) {
 		const taken = tables.get(tableOf(other));

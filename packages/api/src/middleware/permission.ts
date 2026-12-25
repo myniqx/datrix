@@ -5,7 +5,7 @@
  * - Boolean permissions (true = everyone, false = no one)
  * - Role arrays (['admin', 'editor'])
  * - Permission functions ((ctx) => boolean)
- * - Mixed arrays with OR logic (['admin', (ctx) => ctx.user?.id === ctx.record?.authorId])
+ * - Mixed arrays with OR logic (['admin', (ctx) => ctx.user?.user.id === ctx.id])
  */
 
 import type { DatrixEntry, SchemaDefinition } from "@datrix/core";
@@ -29,12 +29,14 @@ import type { RequestContext } from "./types";
  */
 function buildPermCtx<T extends DatrixEntry>(
 	ctx: RequestContext,
+	record?: DatrixEntry,
 ): PermissionContext<T> {
 	const permCtx: PermissionContext<T> = {
 		user: ctx.user ?? undefined,
-		id: ctx.id,
+		id: record ? record.id : ctx.id,
 		action: ctx.action,
 		datrix: ctx.datrix,
+		...(record && { record: record as T }),
 	};
 
 	// Only add input if body exists (for exactOptionalPropertyTypes)
@@ -50,11 +52,13 @@ function buildPermCtx<T extends DatrixEntry>(
  *
  * @param value - Permission value to evaluate
  * @param ctx - Request context
+ * @param record - Record whose field is read
  * @returns true if allowed, false otherwise
  */
 export async function evaluatePermissionValue<TRoles extends string>(
 	value: PermissionValue<TRoles> | undefined,
 	ctx: RequestContext,
+	record?: DatrixEntry,
 ): Promise<boolean> {
 	// Undefined means no restriction (allow)
 	if (value === undefined) {
@@ -69,7 +73,7 @@ export async function evaluatePermissionValue<TRoles extends string>(
 	// Function: evaluate with context
 	if (isPermissionFn(value)) {
 		// Create minimal context for permission function
-		const permCtx = buildPermCtx(ctx);
+		const permCtx = buildPermCtx(ctx, record);
 		return await (value as PermissionFn)(permCtx);
 	}
 
@@ -80,7 +84,7 @@ export async function evaluatePermissionValue<TRoles extends string>(
 			// But we still need to check if there are functions that might allow
 			for (const item of value) {
 				if (isPermissionFn(item)) {
-					const permCtx = buildPermCtx(ctx);
+					const permCtx = buildPermCtx(ctx, record);
 					const result = await (item as PermissionFn)(permCtx);
 					if (result) return true;
 				}
@@ -97,7 +101,7 @@ export async function evaluatePermissionValue<TRoles extends string>(
 				}
 			} else if (isPermissionFn(item)) {
 				// Function check
-				const permCtx = buildPermCtx(ctx);
+				const permCtx = buildPermCtx(ctx, record);
 				const result = await (item as PermissionFn)(permCtx);
 				if (result) return true;
 			}
@@ -126,8 +130,7 @@ export async function checkSchemaPermission<TRoles extends string>(
 
 	// Get permission value from schema or default
 	const schemaPermission = schema.permission as
-		| SchemaPermission<TRoles>
-		| undefined;
+		SchemaPermission<TRoles> | undefined;
 	let permissionValue: PermissionValue<TRoles> | undefined;
 
 	if (schemaPermission && schemaPermission[action] !== undefined) {
@@ -181,12 +184,15 @@ export async function filterFieldsForRead<
 		}
 
 		const fieldPermission = fieldDef.permission as
-			| FieldPermission<TRoles>
-			| undefined;
+			FieldPermission<TRoles> | undefined;
 
 		// Evaluate permission (no permission defined = allow)
 		if (fieldPermission && fieldPermission.read !== undefined) {
-			const allowed = await evaluatePermissionValue(fieldPermission.read, ctx);
+			const allowed = await evaluatePermissionValue(
+				fieldPermission.read,
+				ctx,
+				record,
+			);
 			if (!allowed) {
 				deniedFields.push(fieldName);
 				continue;

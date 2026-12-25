@@ -17,6 +17,7 @@ import type {
 	RelationField,
 } from "../types/core/schema";
 import type { ValidatorOptions } from "../types/core/validator";
+import { getOwnField } from "../schema/fields";
 import { validateField } from "./field-validator";
 import {
 	createValidationError,
@@ -50,6 +51,13 @@ function isRelationWithForeignKey(
 	);
 }
 
+function getOwnValue(
+	inputData: Record<string, unknown>,
+	name: string,
+): unknown {
+	return Object.hasOwn(inputData, name) ? inputData[name] : undefined;
+}
+
 /**
  * Get value from input data, handling relation foreign key fallback
  */
@@ -58,7 +66,7 @@ function getFieldValue(
 	fieldName: string,
 	fieldDef: FieldDefinition,
 ): unknown {
-	let value = inputData[fieldName];
+	let value = getOwnValue(inputData, fieldName);
 
 	// Fallback to foreign key for belongsTo/hasOne relations
 	// (only when truly absent — 0 is a legitimate relation value)
@@ -67,7 +75,7 @@ function getFieldValue(
 		isRelationWithForeignKey(fieldDef) &&
 		fieldDef.foreignKey
 	) {
-		value = inputData[fieldDef.foreignKey];
+		value = getOwnValue(inputData, fieldDef.foreignKey);
 	}
 
 	return value;
@@ -115,7 +123,7 @@ function handleUnknownFields(
 ): ValidationErrorCollection {
 	if (opts.strict) {
 		for (const key of Object.keys(inputData)) {
-			if (!(key in schemaFields)) {
+			if (!Object.hasOwn(schemaFields, key)) {
 				errors = errors.add(
 					createValidationError(
 						key,
@@ -132,7 +140,7 @@ function handleUnknownFields(
 	} else if (!opts.stripUnknown) {
 		// Include unknown fields in validated data
 		for (const [key, value] of Object.entries(inputData)) {
-			if (!(key in schemaFields)) {
+			if (!Object.hasOwn(schemaFields, key) && key !== "__proto__") {
 				validatedData[key] = value;
 			}
 		}
@@ -257,7 +265,7 @@ export function validatePartial<T extends DatrixEntry>(
 			continue;
 		}
 
-		const fieldDef = schema.fields[fieldName];
+		const fieldDef = getOwnField(schema, fieldName);
 
 		// Check if field exists in schema
 		if (!fieldDef) {
@@ -273,7 +281,7 @@ export function validatePartial<T extends DatrixEntry>(
 				if (opts.abortEarly) {
 					throwValidationMultiple(schema.name, errors.getAll());
 				}
-			} else if (!opts.stripUnknown) {
+			} else if (!opts.stripUnknown && fieldName !== "__proto__") {
 				validatedData[fieldName] = value;
 			}
 			continue;

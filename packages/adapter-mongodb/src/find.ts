@@ -120,7 +120,11 @@ export function projectRecords<T extends DatrixEntry>(
 	return records.map((record) => {
 		const source = record as Record<string, unknown>;
 		const result: Record<string, unknown> = select ? {} : { ...source };
-		for (const field of select ?? []) result[field] = source[field] ?? null;
+		for (const field of select ?? []) {
+			result[field] = Object.hasOwn(source, field)
+				? (source[field] ?? null)
+				: null;
+		}
 		for (const [name, options] of relations) {
 			const related = source[name];
 			if (related === undefined) continue;

@@ -1,9 +1,9 @@
 /** What deleting records does to the records that refer to them */
 
-import type { WhereClause } from "@datrix/core";
+import type { DatrixId } from "@datrix/core";
 import { queryOptions } from "@tanstack/react-query";
 import type { PanelReference, PanelSchema } from "../../../src/shared/protocol";
-import { datrix } from "./client";
+import { callAction } from "./client";
 import { formatCount } from "./format";
 import { recordsKey } from "./records";
 import { findField, findSchema, type RecordId } from "./schema";
@@ -44,10 +44,13 @@ export function effectCountQuery(
 	effect: DeleteEffect,
 	ids: readonly RecordId[],
 ) {
-	const where = { [effect.column]: { $in: [...ids] } } as WhereClause;
+	const { schema, column } = effect;
 	return queryOptions({
-		queryKey: [...recordsKey(effect.schema), "count", where],
-		queryFn: () => datrix.count(effect.schema, where),
+		queryKey: [...recordsKey(schema), "references", column, ids],
+		queryFn: () =>
+			callAction("records.countReferences", schema, column, [
+				...ids,
+			] as DatrixId[]),
 		enabled: effect.countable,
 	});
 }

@@ -406,8 +406,8 @@ async function askAboutConflicts(
 				async (answer) =>
 					void (await answerConflict(session, conflict, `value:${answer}`)),
 			);
-		} else if (action === "set_null") {
-			await session.resolveDataConflict(conflict, action);
+		} else if (conflict.kind === "unfit_value" || action === "set_null") {
+			await session.resolveDataConflict(conflict, "set_null");
 		} else {
 			await askUntilValid(
 				`Id of the '${conflict.targetTable}' record: `,

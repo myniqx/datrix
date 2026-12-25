@@ -23,12 +23,7 @@ export type ScalarValue = string | number | boolean | Date;
  * Query operation types
  */
 export type QueryType =
-	| "select"
-	| "insert"
-	| "update"
-	| "delete"
-	| "count"
-	| "upsert";
+	"select" | "insert" | "update" | "delete" | "count" | "upsert";
 
 /**
  * Type-safe comparison operators
@@ -281,9 +276,7 @@ export type PopulateOptions<T extends DatrixEntry> = {
  */
 type TypedPopulateClause<T extends DatrixEntry> = {
 	readonly [K in RelationFieldKeys<T>]?:
-		| PopulateOptions<RelatedEntity<T[K]>>
-		| "*"
-		| boolean;
+		PopulateOptions<RelatedEntity<T[K]>> | "*" | boolean;
 };
 
 /**
@@ -365,14 +358,12 @@ export type QueryOrderBy<T extends DatrixEntry = DatrixRecord> =
  */
 export type OrderByClause<T extends DatrixEntry = DatrixRecord> =
 	DatrixRecord extends T
-		?
-				| readonly FallbackOrderByItem[]
-				| Record<string, OrderDirection>
-				| readonly string[]
-		:
-				| QueryOrderBy<T>
-				| Partial<Record<ScalarFieldKeys<T>, OrderDirection>>
-				| readonly (ScalarFieldKeys<T> | `-${ScalarFieldKeys<T>}`)[];
+		? | readonly FallbackOrderByItem[]
+			| Record<string, OrderDirection>
+			| readonly string[]
+		: | QueryOrderBy<T>
+			| Partial<Record<ScalarFieldKeys<T>, OrderDirection>>
+			| readonly (ScalarFieldKeys<T> | `-${ScalarFieldKeys<T>}`)[];
 
 /**
  * QuerySelect - Normalized form of SelectClause (always array, never '*')
@@ -507,11 +498,9 @@ export type QueryRelations<T extends DatrixEntry> = {
 	// scalar guard first: see TypedWhereClause
 	readonly [K in keyof T]?: [NonNullable<T[K]>] extends [ScalarValue]
 		? never
-		: T[K] extends RelationInput<
-		infer R extends DatrixEntry
-	>
-		? NormalizedRelationOperations<R>
-		: never;
+		: T[K] extends RelationInput<infer R extends DatrixEntry>
+			? NormalizedRelationOperations<R>
+			: never;
 };
 
 /**
@@ -587,6 +576,8 @@ export interface QueryUpsertObject<T extends DatrixEntry> extends QueryBase {
 	readonly conflictOn: readonly string[];
 	/** Column names present in every row; never contains `id` or `createdAt`. */
 	readonly update: readonly string[];
+	/** The ids are not needed: `rows` and `insertIds` may be incomplete. */
+	readonly noReturning?: true;
 	readonly relations?: QueryRelations<T> | undefined;
 	readonly select?: QuerySelect<T> | undefined;
 	readonly populate?: QueryPopulate<T> | undefined;

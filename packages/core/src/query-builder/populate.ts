@@ -17,6 +17,7 @@ import type {
 	ISchemaRegistry,
 } from "../types/core/schema";
 import { throwInvalidField, throwInvalidValue } from "./error-helper";
+import { getOwnField } from "../schema/fields";
 import { normalizeSelect } from "./select";
 import { normalizeWhere } from "./where";
 import { completeOrderBy, normalizeOrderBy, validateOrderBy } from "./orderby";
@@ -123,7 +124,7 @@ export function normalizePopulate<T extends DatrixEntry>(
 	const result: Record<string, object> = {};
 
 	for (const [relationName, value] of Object.entries(populate)) {
-		const field = schema.fields[relationName];
+		const field = getOwnField(schema, relationName);
 
 		// Field doesn't exist - throw error (typo detection)
 		if (!field) {
@@ -279,7 +280,7 @@ function normalizePopulateDotNotation<T extends DatrixEntry>(
 	const result: Record<string, object> = {};
 
 	for (const [relationName, nested] of nestedPaths) {
-		const field = schema.fields[relationName];
+		const field = getOwnField(schema, relationName);
 
 		// Field doesn't exist
 		if (!field) {

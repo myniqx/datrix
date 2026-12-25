@@ -154,6 +154,7 @@ function validateString(
 		};
 	}
 
+	// PATTERN and CUSTOM leave out the value: it can be a rejected password
 	const errors = [];
 
 	// Min length
@@ -190,7 +191,6 @@ function validateString(
 					fieldName,
 					"PATTERN",
 					formatErrorMessage("PATTERN", fieldName, { pattern: field.pattern }),
-					{ value },
 				),
 			);
 		}
@@ -200,9 +200,7 @@ function validateString(
 	if (field.validator) {
 		const result = field.validator(value);
 		if (result !== true) {
-			errors.push(
-				createValidationError(fieldName, "CUSTOM", result, { value }),
-			);
+			errors.push(createValidationError(fieldName, "CUSTOM", result));
 		}
 	}
 
@@ -279,9 +277,7 @@ function validateNumber(
 	if (field.validator) {
 		const result = field.validator(value);
 		if (result !== true) {
-			errors.push(
-				createValidationError(fieldName, "CUSTOM", result, { value }),
-			);
+			errors.push(createValidationError(fieldName, "CUSTOM", result));
 		}
 	}
 

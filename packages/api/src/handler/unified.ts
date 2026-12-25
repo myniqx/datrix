@@ -17,6 +17,10 @@ import {
 	filterFieldsForRead,
 	filterRecordsForRead,
 } from "../middleware/permission";
+import {
+	findReadableMatches,
+	restrictQuery,
+} from "../middleware/query-permission";
 import { jsonResponse, datrixErrorResponse } from "./utils";
 import { handlerError } from "../errors/api-error";
 import { DatrixError, DatrixValidationError } from "@datrix/core";
@@ -66,16 +70,23 @@ async function handleGet(ctx: RequestContext): Promise<Response> {
 		const limit = pageSize;
 		const offset = (page - 1) * pageSize;
 
-		const result = await datrix.findMany(schema.name, {
-			where: ctx.query?.where,
-			select: ctx.query?.select,
-			populate: ctx.query?.populate,
-			orderBy: ctx.query?.orderBy,
-			limit,
-			offset,
-		});
+		const matches = authEnabled
+			? await findReadableMatches(schema, ctx)
+			: undefined;
 
-		const total = await datrix.count(schema.name, ctx.query?.where);
+		const result =
+			matches?.slice(offset, offset + limit) ??
+			(await datrix.findMany(schema.name, {
+				where: ctx.query?.where,
+				select: ctx.query?.select,
+				populate: ctx.query?.populate,
+				orderBy: ctx.query?.orderBy,
+				limit,
+				offset,
+			}));
+
+		const total =
+			matches?.length ?? (await datrix.count(schema.name, ctx.query?.where));
 		const totalPages = Math.ceil(total / pageSize);
 
 		if (authEnabled) {
@@ -252,7 +263,7 @@ export async function handleCrudRequest<TRole extends string = string>(
 	options?: ContextBuilderOptions,
 ): Promise<Response> {
 	try {
-		const ctx = await buildRequestContext(request, datrix, api, options);
+		let ctx = await buildRequestContext(request, datrix, api, options);
 
 		if (!ctx.schema) {
 			throw handlerError.modelNotSpecified();
@@ -278,6 +289,10 @@ export async function handleCrudRequest<TRole extends string = string>(
 				throw ctx.user
 					? handlerError.permissionDenied("Schema scope permission denied")
 					: handlerError.unauthorized();
+			}
+
+			if (ctx.query) {
+				ctx = { ...ctx, query: restrictQuery(ctx.query, ctx.schema, ctx) };
 			}
 		}
 

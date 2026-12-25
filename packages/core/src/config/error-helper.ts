@@ -43,24 +43,6 @@ export function throwConfigInvalidType(
 }
 
 /**
- * Throw config empty value error
- *
- * @param field - Config field name
- *
- * @example
- * ```ts
- * throwConfigEmpty('schemas');
- * ```
- */
-export function throwConfigEmpty(field: string): never {
-	throw new DatrixConfigError(`Config.${field} cannot be empty`, {
-		code: "CONFIG_EMPTY_VALUE",
-		field,
-		suggestion: `Provide at least one item in Config.${field}`,
-	});
-}
-
-/**
  * Throw config array item error
  *
  * @param field - Config field name (e.g., "schemas")
@@ -160,22 +142,4 @@ export function throwConfigBooleanField(
 	received: unknown,
 ): never {
 	throwConfigFieldType(field, "boolean", received);
-}
-
-/**
- * Throw config string field error
- *
- * @param field - Config field name (e.g., "migration.directory")
- * @param received - Received value
- *
- * @example
- * ```ts
- * throwConfigStringField('migration.directory', 123);
- * ```
- */
-export function throwConfigStringField(
-	field: string,
-	received: unknown,
-): never {
-	throwConfigFieldType(field, "string", received);
 }

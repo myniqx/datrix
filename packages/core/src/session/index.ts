@@ -54,14 +54,20 @@ export class AdapterSession implements Session {
 
 	async write<T>(unit: (runner: QueryRunner) => Promise<T>): Promise<T> {
 		const tx = await this.getAdapter().beginTransaction();
+		let result: T;
 		try {
-			const result = await unit(tx);
-			await tx.commit();
-			return result;
+			result = await unit(tx);
 		} catch (error) {
-			await tx.rollback();
+			try {
+				await tx.rollback();
+			} catch {
+				// Rollback failure must not mask the original error
+			}
 			throw error;
 		}
+		// Not rolled back on failure: the connection is released by then
+		await tx.commit();
+		return result;
 	}
 
 	afterCommit(callbacks: readonly AfterCommitCallback[]): Promise<void> {

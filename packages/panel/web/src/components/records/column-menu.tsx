@@ -7,7 +7,6 @@ import {
 	DropdownMenuCheckboxItem,
 	DropdownMenuContent,
 	DropdownMenuItem,
-	DropdownMenuLabel,
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
@@ -24,7 +23,9 @@ export function ColumnMenu({
 	onChange: (columns: readonly string[] | undefined) => void;
 }) {
 	const names = columns.map((field) => field.name);
-	const fields = schema.fields.filter((field) => field.name !== "id");
+	const fields = schema.fields.filter(
+		(field) => field.name !== "id" && !field.hidden,
+	);
 	const item = (field: PanelField) => {
 		const checked = names.includes(field.name);
 		return (
@@ -49,7 +50,6 @@ export function ColumnMenu({
 			</DropdownMenuCheckboxItem>
 		);
 	};
-	const hidden = fields.filter((field) => field.hidden);
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger asChild>
@@ -63,14 +63,7 @@ export function ColumnMenu({
 				collisionPadding={16}
 				className="max-h-(--radix-dropdown-menu-content-available-height) w-72 overflow-y-auto"
 			>
-				{fields.filter((field) => !field.hidden).map(item)}
-				{hidden.length > 0 && (
-					<>
-						<DropdownMenuSeparator />
-						<DropdownMenuLabel>Generated columns</DropdownMenuLabel>
-						{hidden.map(item)}
-					</>
-				)}
+				{fields.map(item)}
 				<DropdownMenuSeparator />
 				<DropdownMenuItem
 					onSelect={(event) => {

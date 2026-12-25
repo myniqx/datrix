@@ -37,7 +37,7 @@ packages/core/tests/end-to-end/
 ├── update/
 │   ├── single-update.test.ts         # Tekli update
 │   ├── multi-update.test.ts          # Where ile çoklu update
-│   ├── (relations/relation-write-matrix.test.ts: connect, set, disconnect, ...)
+│   ├── (relations/relation-write-*.test.ts: connect, set, disconnect, ...)
 │   └── update-validation.test.ts     # Validation edge cases
 │
 ├── delete/
@@ -372,7 +372,7 @@ describe("Multi Update", () => {
   // Örnek: Update all posts where author.organization.name = "Acme"
 });
 
-// relations/relation-write-matrix.test.ts
+// relations/relation-write-*.test.ts
 describe("Update Relations", () => {
   describe("connect", () => {
     it("should connect existing record to relation");

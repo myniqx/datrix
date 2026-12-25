@@ -7,7 +7,7 @@
  * - Nested creates in nested creates
  * - Several kinds of relation in one record
  *
- * For each operation on each relation see relation-write-matrix.test.ts.
+ * For each operation on each relation see relation-write-matrix.ts.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";

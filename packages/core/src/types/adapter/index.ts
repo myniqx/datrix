@@ -66,6 +66,11 @@ export type GroupCountData = Record<string, unknown> & { count: number };
  */
 export interface QueryMetadata {
 	readonly rowCount?: number;
+	/**
+	 * For a `delete`: the number of records that matched `where`, including those
+	 * a cascade of the same statement removed first. Records that only a cascade
+	 * removed are not counted.
+	 */
 	readonly affectedRows?: number;
 	readonly insertIds?: readonly IdValue[];
 	readonly count?: number;
@@ -147,6 +152,11 @@ export type AlterOperation =
 			readonly type: "modifyColumn";
 			readonly column: string;
 			readonly newDefinition: FieldDefinition;
+			/**
+			 * Create the constraint for the values of an enum again, although
+			 * `_datrix` records no change: the real one is outdated.
+			 */
+			readonly replaceEnumCheck?: true;
 	  }
 	| {
 			readonly type: "renameColumn";
@@ -329,6 +339,14 @@ export interface StructureInspector {
 	 */
 	getNullableColumns?(tableName: string): Promise<readonly string[]>;
 
+	/**
+	 * Values the database accepts in enum columns, by column. A column without
+	 * a constraint is left out. Absent when the database has no constraints.
+	 */
+	getEnumChecks?(
+		tableName: string,
+	): Promise<ReadonlyMap<string, readonly string[]>>;
+
 	/** Absent when all tables compare text in the same way */
 	readonly textComparison?: TextComparisonInspector;
 
@@ -361,7 +379,7 @@ export interface DatabaseAdapter<TConfig = object>
 	 *   changes, `addMetaIndex` / `dropMetaIndex` / `setForeignKey` are handled
 	 * - 3: `unique` fields are enforced by every operation that adds, changes,
 	 *   renames or drops a column, `setUnique` and `fillForeignKey` are handled
-	 *   on every database, `findDuplicates()` and `findRows()` exist
+	 *   on every database, `findDuplicates()`, `findRows()` and `readRows()` exist
 	 */
 	readonly migrationLevel?: number;
 
@@ -406,6 +424,21 @@ export interface DatabaseAdapter<TConfig = object>
 		filter: RowFilter,
 		sampleSize: number,
 	): Promise<RowSummary>;
+	/**
+	 * Read columns as they are stored. Queries convert values to the types in
+	 * the config, which the columns do not have yet before a migration.
+	 *
+	 * Required from migration level 3 on.
+	 *
+	 * @param after - Return rows with a higher id only
+	 * @returns Rows with `id` and the columns, ordered by id
+	 */
+	readRows?(
+		tableName: string,
+		columns: readonly string[],
+		after: IdValue | undefined,
+		limit: number,
+	): Promise<readonly Readonly<Record<string, unknown>>[]>;
 
 	// Export / Import
 	exportData(writer: ExportWriter): Promise<void>;

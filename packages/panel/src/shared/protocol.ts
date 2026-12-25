@@ -3,6 +3,7 @@
  */
 
 import type {
+	DatrixId,
 	DisplayTemplate,
 	FieldType,
 	IdType,
@@ -49,6 +50,12 @@ export interface MetaResults {
 
 /** Methods of the migrate and doctor screens, by signature */
 export interface ActionMethods {
+	/** How many records refer to one of `ids` through this foreign key */
+	"records.countReferences": (
+		schema: string,
+		column: string,
+		ids: readonly DatrixId[],
+	) => number;
 	/** Read-only and quick: whether the database matches the config */
 	"migrate.status": () => MigrationStatus;
 	/** Starts a new plan. Only the latest plan can be answered and applied. */
@@ -210,7 +217,7 @@ export interface PanelField extends PanelFieldType {
 	readonly unique: boolean;
 	/** Set by Datrix (id, timestamps), cannot be written */
 	readonly generated: boolean;
-	/** Generated column such as a foreign key, not shown by default */
+	/** Foreign key of a relation: queries refuse it, use the relation */
 	readonly hidden: boolean;
 	/** Masked; filtering and sorting by it is refused */
 	readonly sensitive: boolean;

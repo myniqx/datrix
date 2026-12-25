@@ -75,7 +75,7 @@ ${bold("COMMANDS")}
       --output <path>             Output file path (default: ./types/generated.ts)
 
   ${cyan("generate config <db>")}          Generate a datrix.config.ts template
-                                  db: postgres | mysql | json | mongodb
+                                  db: postgres | postgres-core | mysql | json | mongodb
     ${bold("Options:")}
       --output <path>             Output file path (default: ./datrix.config.ts)
       --force                     Overwrite an existing file

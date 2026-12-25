@@ -5,7 +5,11 @@
  * malformed input is reported by the query builder.
  */
 
-import type { RelationField, SchemaDefinition } from "@datrix/core";
+import type {
+	RelationField,
+	SchemaDefinition,
+	WhereClause,
+} from "@datrix/core";
 import type { SchemaAccess } from "./access";
 import { PanelError } from "./errors";
 import type { MediaFiles } from "./media";
@@ -190,6 +194,31 @@ export class Guard {
 	}
 
 	/** An object here would be merged into the WHERE as operators */
+	/** Core has no name for this column in queries, so the adapter is asked */
+	checkReferences(
+		name: unknown,
+		column: unknown,
+		ids: unknown,
+	): { table: string; where: WhereClause } {
+		const schema = this.access.get(name);
+		const field =
+			typeof column === "string" && Object.hasOwn(schema.fields, column)
+				? schema.fields[column]
+				: undefined;
+		if (!field || !("references" in field) || !Array.isArray(ids)) {
+			throw new PanelError(
+				"Expected a schema, a foreign key and a list of ids",
+				"PANEL_INVALID_REQUEST",
+			);
+		}
+		this.refuseSensitive(schema, column, "filtering by it");
+		for (const id of ids) this.checkId(id);
+		return {
+			table: schema.tableName ?? schema.name,
+			where: { [column as string]: { $in: ids } } as WhereClause,
+		};
+	}
+
 	private checkId(id: unknown): void {
 		if (typeof id !== "string" && typeof id !== "number") {
 			throw new PanelError(

@@ -18,6 +18,7 @@ export type {
 	DuplicateConflict,
 	ForeignKeyConflict,
 	MissingValueConflict,
+	UnfitValueConflict,
 } from "./data-conflicts";
 export type { IdTypeChange, IdMapping, IdTypeMigrationResult } from "./id-type";
 export type {

@@ -8,9 +8,7 @@
 import {
 	DatrixConfig,
 	MigrationConfig,
-	DevConfig,
 	DEFAULT_MIGRATION_CONFIG,
-	DEFAULT_DEV_CONFIG,
 } from "./types/core/config";
 import { DatabaseAdapter, GroupCountData } from "./types/adapter";
 import {
@@ -262,15 +260,15 @@ export class Datrix implements IDatrix {
 		}
 
 		try {
-			await this.pluginRegistry.destroyAll();
-
-			if (this.adapter) {
-				await this.adapter.disconnect();
+			try {
+				await this.pluginRegistry.destroyAll();
+			} finally {
+				if (this.adapter) {
+					await this.adapter.disconnect();
+				}
+				this._schemas.clear();
+				this.reset();
 			}
-
-			this._schemas.clear();
-			this.dispatcher = null;
-			this.initialized = false;
 		} catch (error) {
 			throw new DatrixError(
 				`Shutdown failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -321,12 +319,6 @@ export class Datrix implements IDatrix {
 		this.ensureInitialized();
 		const userConfig = this.config!.migration ?? {};
 		return { ...DEFAULT_MIGRATION_CONFIG, ...userConfig };
-	}
-
-	getDevConfig(): Required<DevConfig> {
-		this.ensureInitialized();
-		const userConfig = this.config!.dev ?? {};
-		return { ...DEFAULT_DEV_CONFIG, ...userConfig };
 	}
 
 	isInitialized(): boolean {
@@ -436,7 +428,11 @@ export class Datrix implements IDatrix {
 	async create<
 		T extends DatrixEntry = DatrixRecord,
 		TInput extends FallbackInput = FallbackInput,
-	>(model: string, data: TInput, options?: NoInfer<RawCrudOptions<T>>): Promise<T> {
+	>(
+		model: string,
+		data: TInput,
+		options?: NoInfer<RawCrudOptions<T>>,
+	): Promise<T> {
 		this.ensureInitialized();
 		return this._crud.create<T, TInput>(model, data, options);
 	}
@@ -444,7 +440,11 @@ export class Datrix implements IDatrix {
 	async createMany<
 		T extends DatrixEntry = DatrixRecord,
 		TInput extends FallbackInput = FallbackInput,
-	>(model: string, data: TInput[], options?: NoInfer<RawCrudOptions<T>>): Promise<T[]> {
+	>(
+		model: string,
+		data: TInput[],
+		options?: NoInfer<RawCrudOptions<T>>,
+	): Promise<T[]> {
 		this.ensureInitialized();
 		return this._crud.createMany<T, TInput>(model, data, options);
 	}
@@ -478,7 +478,11 @@ export class Datrix implements IDatrix {
 	async upsert<
 		T extends DatrixEntry = DatrixRecord,
 		TInput extends FallbackInput = FallbackInput,
-	>(model: string, data: TInput, options: NoInfer<RawUpsertOptions<T>>): Promise<T> {
+	>(
+		model: string,
+		data: TInput,
+		options: NoInfer<RawUpsertOptions<T>>,
+	): Promise<T> {
 		this.ensureInitialized();
 		return this._crud.upsert<T, TInput>(model, data, options);
 	}
@@ -486,7 +490,11 @@ export class Datrix implements IDatrix {
 	async upsertMany<
 		T extends DatrixEntry = DatrixRecord,
 		TInput extends FallbackInput = FallbackInput,
-	>(model: string, data: TInput[], options: NoInfer<RawUpsertOptions<T>>): Promise<T[]> {
+	>(
+		model: string,
+		data: TInput[],
+		options: NoInfer<RawUpsertOptions<T>>,
+	): Promise<T[]> {
 		this.ensureInitialized();
 		return this._crud.upsertMany<T, TInput>(model, data, options);
 	}
@@ -553,8 +561,6 @@ export class Datrix implements IDatrix {
 				new TransactionCrud(this._schemas, session, () => this.dispatcher!),
 			);
 			session.throwIfFailed();
-			session.close();
-			await tx.commit();
 		} catch (error) {
 			session.close();
 			try {
@@ -565,6 +571,8 @@ export class Datrix implements IDatrix {
 			throw error;
 		}
 
+		session.close();
+		await tx.commit();
 		await session.flushAfterCommit();
 		return result;
 	}
@@ -711,6 +719,12 @@ export function defineConfig(
 	return async function getDatrixInstance(
 		options?: DatrixInitOptions,
 	): Promise<Datrix> {
+		// Checked first: the instance counts as initialized during auto-migration,
+		// when tables can still be missing
+		if (initPromise) {
+			return initPromise;
+		}
+
 		// Already initialized - return immediately.
 		// Caveat: the instance is memoized, so init options only apply to the
 		// FIRST call — a skipConnection init leaves the singleton without a
@@ -720,23 +734,15 @@ export function defineConfig(
 			return instance;
 		}
 
-		// Initialization in progress - wait for it
-		if (initPromise) {
-			return initPromise;
-		}
-
 		// Start initialization
-		initPromise = (async () => {
-			const config = factory();
-
-			try {
-				await instance.initializeWithConfig(config, options ?? {});
-			} finally {
-				initPromise = null;
-			}
-
+		const initialize = async (): Promise<Datrix> => {
+			await instance.initializeWithConfig(factory(), options ?? {});
 			return instance;
-		})();
+		};
+		// A `finally` inside would run before the assignment if factory() throws
+		initPromise = initialize().finally(() => {
+			initPromise = null;
+		});
 
 		return initPromise;
 	};

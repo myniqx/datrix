@@ -144,6 +144,22 @@ export const handlerError = {
 		});
 	},
 
+	permissionScanExceeded(
+		fields: readonly string[],
+		max: number,
+	): DatrixApiError {
+		const names = fields.join(", ");
+		return new DatrixApiError(
+			`Too many records to filter or sort by: ${names}`,
+			{
+				code: "PERMISSION_SCAN_EXCEEDED",
+				status: 400,
+				context: { fields, max },
+				suggestion: `The permission of ${names} is checked for every record. Add a filter on other fields that leaves at most ${max} records, or raise maxPermissionScan.`,
+			},
+		);
+	},
+
 	unauthorized(reason?: string): DatrixApiError {
 		return new DatrixApiError("Unauthorized access", {
 			code: "UNAUTHORIZED",

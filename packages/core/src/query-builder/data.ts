@@ -27,6 +27,7 @@ import type {
 } from "../types/core/query-builder";
 import { throwInvalidField, throwInvalidValue } from "./error-helper";
 import { normalizeWhere } from "./where";
+import { getQueryField, getQueryFieldNames } from "../schema/fields";
 import type { IdValue } from "../types/core/entry";
 import { type IdKind, getSchemaIdKind, normalizeIdValue } from "../schema/id";
 
@@ -225,13 +226,14 @@ export function processData<T extends DatrixEntry>(
 
 	// STEP 1: Single-pass separation (scalars vs relations) + collect invalid fields
 	for (const [key, value] of Object.entries(data)) {
-		const field = schema.fields[key];
+		const field = getQueryField(schema, key);
 
 		// Unknown field
 		if (!field) {
 			invalidFields.push(key);
 			continue;
 		}
+		if (value === undefined) continue;
 
 		// Relation field
 		if (field.type === "relation") {
@@ -248,8 +250,7 @@ export function processData<T extends DatrixEntry>(
 
 	// STEP 2: Throw if any invalid fields found
 	if (invalidFields.length > 0) {
-		const availableFields = Object.keys(schema.fields);
-		throwInvalidField("data", invalidFields[0]!, availableFields);
+		throwInvalidField("data", invalidFields[0]!, getQueryFieldNames(schema));
 	}
 
 	// STEP 3: Normalize relations and inline foreign keys

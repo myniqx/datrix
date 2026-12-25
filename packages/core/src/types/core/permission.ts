@@ -26,13 +26,17 @@ export type FieldPermissionAction = "read" | "write";
 export interface PermissionContext<TRecord extends DatrixEntry = DatrixEntry> {
 	/** Current authenticated user (undefined if not authenticated) */
 	readonly user: AuthUser | undefined;
-	/** Current record (for update/delete operations) */
+	/**
+	 * The record whose field is read. Only set for `permission.read` of a field,
+	 * and without the fields the request did not select.
+	 */
 	readonly record?: TRecord;
 	/** Input data (for create/update operations) */
 	readonly input?: Partial<TRecord>;
 	/** Current action being performed */
 	readonly action: PermissionAction;
 
+	/** Id from the URL, or of `record` */
 	readonly id?: number | string | null;
 	/**
 	 * Datrix instance for custom queries
@@ -57,7 +61,7 @@ export type PermissionFn<TRecord extends DatrixEntry = DatrixEntry> = (
  * - `false` = no one allowed
  * - `['admin', 'editor']` = only these roles
  * - `(ctx) => boolean` = custom function
- * - `['admin', (ctx) => ctx.user?.id === ctx.record?.authorId]` = role OR function (OR logic)
+ * - `['admin', (ctx) => ctx.user?.user.id === ctx.id]` = role OR function (OR logic)
  *
  * @template TRoles - Union type of valid role names
  * @template TRecord - The record type for the schema
@@ -82,7 +86,7 @@ export type PermissionValue<
  * const permission: SchemaPermission<'admin' | 'editor' | 'user'> = {
  *   create: ['admin', 'editor'],
  *   read: true,
- *   update: ['admin', (ctx) => ctx.user?.id === ctx.record?.authorId],
+ *   update: ['admin', (ctx) => ctx.user?.user.id === ctx.id],
  *   delete: ['admin'],
  * };
  * ```

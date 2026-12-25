@@ -157,9 +157,15 @@ export class PluginRegistry {
 	}
 
 	async destroyAll(): Promise<void> {
+		const errors: unknown[] = [];
 		for (const plugin of this.plugins.values()) {
-			await plugin.destroy();
+			try {
+				await plugin.destroy();
+			} catch (error) {
+				errors.push(error);
+			}
 		}
+		if (errors.length > 0) throw errors[0];
 	}
 }
 

@@ -96,6 +96,19 @@ export function conflictQuestion(conflict: DataConflict): MigrationQuestion {
 			})),
 		};
 	}
+	if (conflict.kind === "unfit_value") {
+		const { column, rows } = conflict;
+		return {
+			id,
+			kind: "data_conflict",
+			message,
+			rows,
+			options: conflict.possibleActions.map((action) => ({
+				answer: action,
+				description: `Set '${column}' to NULL on these ${rows.count} row(s)`,
+			})),
+		};
+	}
 	const { column, targetTable, emptyRows, orphanedRows } = conflict;
 	const count = emptyRows.count + orphanedRows.count;
 	return {

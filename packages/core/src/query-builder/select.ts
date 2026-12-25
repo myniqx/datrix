@@ -12,6 +12,7 @@ import type {
 	ISchemaRegistry,
 } from "../types/core/schema";
 import { throwInvalidFields, throwRelationInSelect } from "./error-helper";
+import { getQueryColumnNames, getQueryField } from "../schema/fields";
 
 /**
  * Normalize and validate SELECT arrays
@@ -85,7 +86,7 @@ export function normalizeSelect<T extends DatrixEntry>(
 	const relationFields: string[] = [];
 
 	for (const fieldName of fieldArray) {
-		const field = schema.fields[fieldName as string];
+		const field = getQueryField(schema, fieldName as string);
 
 		// Field doesn't exist in schema
 		if (!field) {
@@ -101,10 +102,7 @@ export function normalizeSelect<T extends DatrixEntry>(
 
 	// Throw if validation failed
 	if (invalidFields.length > 0) {
-		const availableFields = Object.keys(schema.fields).filter(
-			(name) => schema.fields[name]?.type !== "relation",
-		);
-		throwInvalidFields("select", invalidFields, availableFields);
+		throwInvalidFields("select", invalidFields, getQueryColumnNames(schema));
 	}
 
 	if (relationFields.length > 0) {

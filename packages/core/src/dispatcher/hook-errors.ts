@@ -5,14 +5,11 @@ type BeforeHookName =
 	| "beforeUpdate"
 	| "beforeDelete"
 	| "beforeFind"
+	| "beforeCount"
 	| "beforeUpsert";
 
 type AfterHookName =
-	| "afterCreate"
-	| "afterUpdate"
-	| "afterDelete"
-	| "afterFind"
-	| "afterUpsert";
+	"afterCreate" | "afterUpdate" | "afterDelete" | "afterFind" | "afterUpsert";
 
 /**
  * Thrown when a before hook returns undefined or null instead of data.

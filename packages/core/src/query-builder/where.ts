@@ -25,6 +25,7 @@ import {
 	throwCoercionFailed,
 	throwOutdatedAdapter,
 } from "./error-helper";
+import { getQueryField, getQueryFieldNames } from "../schema/fields";
 import { isCanonicalUuid, normalizeUuid } from "../schema/id";
 
 /**
@@ -174,7 +175,7 @@ function coerceString(
 
 		case "number": {
 			const num = Number(value);
-			if (Number.isNaN(num)) {
+			if (value.trim() === "" || Number.isNaN(num)) {
 				throwCoercionFailed(fieldName, value, "number");
 			}
 			return num;
@@ -388,8 +389,6 @@ export function validateWhereClause<T extends DatrixEntry>(
 		throwMaxDepthExceeded("where", depth, MAX_WHERE_DEPTH);
 	}
 
-	const availableFields = Object.keys(schema.fields);
-
 	for (const [key, value] of Object.entries(where)) {
 		// Handle logical operators
 		if (isLogicalOperator(key)) {
@@ -417,11 +416,10 @@ export function validateWhereClause<T extends DatrixEntry>(
 		}
 
 		// Check field exists in schema
-		if (!availableFields.includes(key)) {
-			throwInvalidField("where", key, availableFields);
+		const fieldDef = getQueryField(schema, key);
+		if (!fieldDef) {
+			throwInvalidField("where", key, getQueryFieldNames(schema));
 		}
-
-		const fieldDef = schema.fields[key]!;
 
 		// Handle relation fields
 		if (fieldDef.type === "relation") {
@@ -540,7 +538,7 @@ export function validateWhereClause<T extends DatrixEntry>(
 				value !== null &&
 				!(value instanceof Date)
 			) {
-				const operator = Object.keys(value as object).find((name) =>
+				const operator = Object.keys(value ?? {}).find((name) =>
 					name.startsWith("$"),
 				);
 				if (operator) {
@@ -669,7 +667,8 @@ function normalizeWhereClause<T extends DatrixEntry>(
 	/** `{ team: 5, teamId: { $ne: 3 } }` sets the same column twice */
 	const sameColumn: Record<string, unknown>[] = [];
 	const setForeignKey = (foreignKey: string, condition: unknown): void => {
-		if (foreignKey in where) sameColumn.push({ [foreignKey]: condition });
+		if (Object.hasOwn(where, foreignKey))
+			sameColumn.push({ [foreignKey]: condition });
 		else normalized[foreignKey] = condition;
 	};
 
@@ -692,7 +691,7 @@ function normalizeWhereClause<T extends DatrixEntry>(
 		}
 
 		// Get field definition
-		const fieldDef = schema.fields[key];
+		const fieldDef = getQueryField(schema, key);
 		if (!fieldDef) {
 			// Unknown field - keep as-is (validation will catch this)
 			normalized[key] = value;

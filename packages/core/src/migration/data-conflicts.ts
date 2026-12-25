@@ -16,6 +16,7 @@ import type { IdValue } from "../types/core/entry";
 import type { MigrationOperation } from "../types/core/migration";
 import type { FieldDefinition, SchemaDefinition } from "../types/core/schema";
 import {
+	describeFieldValue,
 	findFilledDuplicates,
 	MASK,
 	type UniqueColumn,
@@ -25,18 +26,22 @@ import {
 	isSameReference,
 	isUniqueColumn,
 } from "./structure";
+import type { TypeChange } from "./type-changes";
 
 export const ROW_SAMPLE_SIZE = 5;
 
 /**
- * - `set_null`: clear the values that point at a missing record
+ * - `set_null`: clear the values that point at a missing record, or do not fit
  * - `assign`: write one existing record's id into every affected row
  * - `fill`: write one value into every row without one
  */
 export type DataConflictAction = "set_null" | "assign" | "fill";
 
 export type DataConflict =
-	ForeignKeyConflict | DuplicateConflict | MissingValueConflict;
+	| ForeignKeyConflict
+	| DuplicateConflict
+	| MissingValueConflict
+	| UnfitValueConflict;
 
 /**
  * A foreign key column whose rows do not satisfy its new definition.
@@ -91,6 +96,21 @@ export interface MissingValueConflict {
 	readonly emptyRows: RowSummary;
 	readonly message: string;
 	/** Empty if the field is unique and several rows need a value */
+	readonly possibleActions: readonly DataConflictAction[];
+}
+
+/** Values that cannot be converted to the new type of their field */
+export interface UnfitValueConflict {
+	readonly kind: "unfit_value";
+	/** `values:<table>.<column>` */
+	readonly id: string;
+	readonly tableName: string;
+	readonly column: string;
+	readonly rows: RowSummary;
+	/** Of the rows in `rows.sampleIds`, masked for `sensitive` fields */
+	readonly values: readonly unknown[];
+	readonly message: string;
+	/** Empty if the field is required */
 	readonly possibleActions: readonly DataConflictAction[];
 }
 
@@ -213,6 +233,63 @@ export function missingValueConflict(
 	};
 }
 
+/** Describe the rows with a value the new definition has no place for */
+export function unfitValueConflict(
+	{ tableName, column, oldDefinition, newDefinition }: TypeChange,
+	rows: RowSummary,
+	found: readonly unknown[],
+): UnfitValueConflict {
+	const isSensitive = oldDefinition.sensitive || newDefinition.sensitive;
+	const values = isSensitive ? found.map(() => MASK) : found;
+	const shown = values.map(describeStoredValue).join(", ");
+	const more = rows.count > values.length ? ", ..." : "";
+	return {
+		kind: "unfit_value",
+		id: `values:${tableName}.${column}`,
+		tableName,
+		column,
+		rows,
+		values,
+		message:
+			`'${column}' has to be ${describeFieldValue(newDefinition)}` +
+			(newDefinition.type === "string" && newDefinition.maxLength !== undefined
+				? ` with at most ${newDefinition.maxLength} characters`
+				: "") +
+			`, but the value of ${describeRows(rows)} does not fit: ${shown}${more}`,
+		possibleActions: newDefinition.required ? [] : ["set_null"],
+	};
+}
+
+const MAX_SHOWN_LENGTH = 60;
+
+function describeStoredValue(value: unknown): string {
+	const text = JSON.stringify(value) ?? String(value);
+	return text.length > MAX_SHOWN_LENGTH
+		? `${text.slice(0, MAX_SHOWN_LENGTH)}...`
+		: text;
+}
+
+/** Describe rows that become equal once their values are converted */
+export function convertedConflict(
+	tableName: string,
+	columns: readonly string[],
+	schema: SchemaDefinition | undefined,
+	removed: boolean,
+	found: DuplicateSummary,
+): DuplicateConflict {
+	const duplicates = maskDuplicates(found, columns, schema);
+	return duplicateConflict(
+		tableName,
+		columns,
+		duplicates,
+		`${quoteColumns(columns)} must be unique, but ${found.count} value(s) would occur more than once after the change of type: ${describeDuplicates(duplicates)}` +
+			(removed ? REMOVED_LATER : ""),
+	);
+}
+
+const REMOVED_LATER =
+	". This constraint is removed, but only after the values are written: remove it in a migration of its own first";
+
 /**
  * Check a unique constraint on columns that get values in this migration.
  */
@@ -245,9 +322,7 @@ export async function findFilledConflict(
 		columns,
 		duplicates,
 		`${quoteColumns(columns)} must be unique, but with the value for the empty rows of ${quoteColumns(written)}, ${found.count} value(s) would occur more than once: ${describeDuplicates(duplicates)}` +
-			(change.removed
-				? ". This constraint is removed, but only after the values are written: remove it in a migration of its own first"
-				: ""),
+			(change.removed ? REMOVED_LATER : ""),
 	);
 	return { ...conflict, filled: written };
 }

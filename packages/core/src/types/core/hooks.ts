@@ -8,6 +8,7 @@ import type {
 	QueryUpdateObject,
 	QueryDeleteObject,
 	QuerySelectObject,
+	QueryCountObject,
 	QueryUpsertObject,
 } from "./query-builder";
 import type { QueryContext } from "./query-context";
@@ -71,4 +72,10 @@ export interface LifecycleHooks<T extends DatrixEntry = DatrixEntry> {
 		ctx: QueryContext,
 	) => Promise<QuerySelectObject<T>> | QuerySelectObject<T>;
 	readonly afterFind?: (records: T[], ctx: QueryContext) => Promise<T[]> | T[];
+
+	/** Runs for `count` and `countMany`, which have no after hook. */
+	readonly beforeCount?: (
+		query: QueryCountObject<T>,
+		ctx: QueryContext,
+	) => Promise<QueryCountObject<T>> | QueryCountObject<T>;
 }

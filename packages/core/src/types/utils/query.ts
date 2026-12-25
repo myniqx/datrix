@@ -29,6 +29,7 @@ const VALID_QUERY_KEYS = new Set([
 	"__meta__",
 	"relations",
 	"conflictOn",
+	"noReturning",
 	"update",
 ]);
 

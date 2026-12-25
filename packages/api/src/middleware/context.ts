@@ -130,6 +130,7 @@ export async function buildRequestContext<TRole extends string = string>(
 		defaultPageSize: options.defaultPageSize ?? 25,
 		maxPageSize: options.maxPageSize ?? 100,
 		maxPopulateDepth: options.maxPopulateDepth ?? 5,
+		maxPermissionScan: options.maxPermissionScan ?? 1000,
 	};
 
 	// 1. RESOLVE SCHEMA from URL

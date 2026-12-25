@@ -93,6 +93,9 @@ function conflictTitle(conflict: DataConflict): string {
 	if (conflict.kind === "missing_value") {
 		return `Which ${conflict.column} do existing rows of ${conflict.tableName} get?`;
 	}
+	if (conflict.kind === "unfit_value") {
+		return `Values of ${conflict.tableName} do not fit the new ${conflict.column}`;
+	}
 	return conflict.kind === "duplicate"
 		? `${conflict.tableName} ${conflict.filled ? "would have" : "has"} duplicate values in ${conflict.columns.join(" + ")}`
 		: `Rows of ${conflict.tableName} do not fit the new ${conflict.column}`;

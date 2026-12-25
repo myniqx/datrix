@@ -126,7 +126,8 @@ function parseColumns(
 	const fields = [...new Set(names?.split(",") ?? [])]
 		.filter((name) => name !== "id")
 		.map((name) => findField(schema, name))
-		.filter((field) => field !== undefined);
+		.filter((field) => field !== undefined)
+		.filter((field) => !field.hidden);
 	return fields.length > 0 ? fields : undefined;
 }
 

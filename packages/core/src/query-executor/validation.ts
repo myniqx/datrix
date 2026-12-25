@@ -153,6 +153,14 @@ function resolveDefault(defaultValue: unknown): unknown {
 		: defaultValue;
 }
 
+function withoutUndefined<T extends object>(data: T): T {
+	return Object.values(data).includes(undefined)
+		? (Object.fromEntries(
+				Object.entries(data).filter(([, value]) => value !== undefined),
+			) as T)
+		: data;
+}
+
 /**
  * Fill schema defaults for fields the caller did not provide (creates only)
  *
@@ -175,8 +183,10 @@ function applyDefaults<T extends DatrixEntry>(
 		}
 		const defaultValue = field.default;
 		if (defaultValue === undefined) continue;
-		const current = (result ?? data) as Record<string, unknown> | undefined;
-		if (current?.[fieldName] !== undefined) continue;
+		const current = (result ?? data ?? {}) as Record<string, unknown>;
+		if (Object.hasOwn(current, fieldName) && current[fieldName] !== undefined) {
+			continue;
+		}
 		result ??= { ...(data ?? {}) };
 		result[fieldName] = resolveDefault(defaultValue);
 	}
@@ -228,13 +238,16 @@ export function validateData<
 ): P extends true ? Partial<T> : T {
 	const { partial, isCreate, isRawMode } = options;
 
+	// Hooks can add them. Adapters would write null
+	const given = data && withoutUndefined(data);
+
 	// 1. Check for reserved fields (only in normal mode)
-	checkReservedFields(data, isRawMode);
+	checkReservedFields(given, isRawMode);
 
 	// 2. Add timestamps BEFORE validation (so required fields like createdAt pass)
 	const withTimestamps = schema._isJunctionTable
-		? data
-		: addTimestamps(data, { isCreate, isRawMode });
+		? given
+		: addTimestamps(given, { isCreate, isRawMode });
 
 	// 2b. Fill schema defaults BEFORE validation (creates only — an update
 	// must never reset fields the caller left out)

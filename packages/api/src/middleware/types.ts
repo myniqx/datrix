@@ -112,6 +112,7 @@ export interface RequestLimits {
 	readonly defaultPageSize: number;
 	readonly maxPageSize: number;
 	readonly maxPopulateDepth: number;
+	readonly maxPermissionScan: number;
 }
 
 /**
@@ -122,4 +123,5 @@ export interface ContextBuilderOptions {
 	readonly defaultPageSize?: number | undefined;
 	readonly maxPageSize?: number | undefined;
 	readonly maxPopulateDepth?: number | undefined;
+	readonly maxPermissionScan?: number | undefined;
 }

@@ -27,7 +27,7 @@ import {
 import { QueryAction } from "../types/core/query-context";
 import { Dispatcher } from "../dispatcher";
 import { validateData } from "./validation";
-import { createParents, writeRelations } from "./relations";
+import { createParents, updateRecords, writeRelations } from "./relations";
 import {
 	throwSchemaNotFoundError,
 	throwUnsupportedQueryType,
@@ -216,6 +216,8 @@ export class QueryExecutor {
 						});
 						prefetchedRows = selectResult.rows;
 					}
+					if (prefetchedRows?.length === 0) return prefetchedRows;
+
 					// 2. Execute DELETE (junction cleanup handled by DB via ON DELETE CASCADE)
 					// The prefetch above runs inside the transaction by design: all
 					// returning-reads (INSERT/UPDATE refetch, DELETE prefetch) share
@@ -281,13 +283,15 @@ export class QueryExecutor {
 
 					// 3. Process relations (if any) (once), then link per record
 					if (relations) {
+						const ids = insertedIds.map((record) => record.id);
 						await writeRelations(
 							relations,
-							insertedIds.map((record) => record.id),
+							ids,
 							schema,
 							runner,
 							this.schemas,
 							noDispatcher,
+							{ inserted: new Set(ids) },
 						);
 					}
 
@@ -351,36 +355,18 @@ export class QueryExecutor {
 				);
 
 				return this.session.write(async (runner) => {
-					// 2. Execute UPDATE query (scalars only)
-					const queryWithValidatedData: QueryUpdateObject<T> = {
-						type: "update",
-						table: updateQuery.table,
-						data: validatedData,
-						...(updateQuery.where !== undefined && {
-							where: updateQuery.where,
-						}),
-					};
-
-					const updateResult = await runner.executeQuery<T>(
-						queryWithValidatedData,
+					// 2. Execute UPDATE query and process relations (if any)
+					const recordIds = await updateRecords<T>(
+						{ ...updateQuery, data: validatedData },
+						schema,
+						runner,
+						this.schemas,
+						noDispatcher,
 					);
-					const recordIds = updateResult.rows;
 
-					// 3. Process relations (if any) (once), then link per parent
-					if (updateQuery.relations) {
-						await writeRelations(
-							updateQuery.relations,
-							recordIds.map((record) => record.id),
-							schema,
-							runner,
-							this.schemas,
-							noDispatcher,
-						);
-					}
-
-					// 4. Fetch full records inside the transaction (if returning enabled)
+					// 3. Fetch full records inside the transaction (if returning enabled)
 					// Use updated record IDs for select (not original where, which may no longer match)
-					if (options.noReturning) {
+					if (options.noReturning || recordIds.length === 0) {
 						return recordIds;
 					}
 					const selectQuery: QuerySelectObject<T> = {
@@ -435,12 +421,19 @@ export class QueryExecutor {
 				);
 				const tracksUpdatedAt =
 					validatedItems[0] !== undefined && "updatedAt" in validatedItems[0];
+				// A hook can remove the value of a column by setting it to undefined
+				const given = upsertQuery.update.filter(
+					(column) =>
+						!upsertQuery.data.some(
+							(item) =>
+								Object.hasOwn(item, column) &&
+								(item as Record<string, unknown>)[column] === undefined,
+						),
+				);
 				const update =
-					upsertQuery.update.length > 0 &&
-					tracksUpdatedAt &&
-					!upsertQuery.update.includes("updatedAt")
-						? [...upsertQuery.update, "updatedAt"]
-						: upsertQuery.update;
+					given.length > 0 && tracksUpdatedAt && !given.includes("updatedAt")
+						? [...given, "updatedAt"]
+						: given;
 
 				return this.session.write(async (runner) => {
 					// 2. Execute UPSERT query (bulk)
@@ -480,11 +473,12 @@ export class QueryExecutor {
 							runner,
 							this.schemas,
 							noDispatcher,
+							{ inserted: createdIds, foreignKeys },
 						);
 					}
 
 					// 4. Fetch full records inside the transaction (if returning enabled)
-					if (options.noReturning) {
+					if (options.noReturning || recordIds.length === 0) {
 						return recordIds;
 					}
 					const selectQuery: QuerySelectObject<T> = {

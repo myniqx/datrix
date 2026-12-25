@@ -9,7 +9,7 @@
  * - Return deleted record
  * - Non-existent record handling
  *
- * For links and foreign keys see relation-write-matrix.test.ts.
+ * For links and foreign keys see relation-write-rules.test.ts.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest";

@@ -165,7 +165,6 @@ export interface JsonField<
 	TRoles extends string = string,
 > extends BaseFieldDefinition<TRoles> {
 	readonly type: "json";
-	readonly schema?: Record<string, unknown>; // JSON schema validation
 }
 
 /**
@@ -559,6 +558,11 @@ type DisplayOf<TFields> = {
  * const roles = ['admin', 'editor', 'user'] as const;
  * type Roles = typeof roles[number];
  *
+ * const isAuthor: PermissionFn = async ({ user, id, datrix }) => {
+ *   const post = await (datrix as IDatrix).raw.findById('post', id!);
+ *   return user !== undefined && post?.authorId === user.user.id;
+ * };
+ *
  * const postSchema = defineSchema<Roles>()({
  *   name: 'post',
  *   fields: {
@@ -568,7 +572,7 @@ type DisplayOf<TFields> = {
  *   permission: {
  *     create: ['admin', 'editor'],
  *     read: true,
- *     update: ['admin', (ctx) => ctx.user?.id === ctx.record?.authorId],
+ *     update: ['admin', isAuthor],
  *     delete: ['admin'],
  *   }
  * });
@@ -585,8 +589,6 @@ export interface SchemaDefinition<
 	readonly fields: TFields;
 	readonly indexes?: readonly IndexDefinition[];
 	readonly hooks?: LifecycleHooks;
-	readonly timestamps?: boolean; // Auto-add createdAt, updatedAt
-	readonly softDelete?: boolean; // Add deletedAt field
 	readonly tableName?: string; // Custom table name (defaults to pluralized name)
 	/**
 	 * Schema-level permission configuration

@@ -16,7 +16,7 @@ import type { IdType, SchemaDefinition } from "./schema";
  * @example
  * ```ts
  * // datrix.config.ts
- * import { PostgresAdapter } from 'datrix/adapters';
+ * import { PostgresAdapter } from '@datrix/adapter-postgres';
  * import { AuthPlugin } from 'datrix/plugins';
  *
  * export default {
@@ -75,12 +75,6 @@ export interface DatrixConfig<
 	 * Controls database migration behavior
 	 */
 	readonly migration?: MigrationConfig;
-
-	/**
-	 * Development mode options (optional)
-	 * Enables additional debugging and validation features
-	 */
-	readonly dev?: DevConfig;
 }
 
 /**
@@ -94,39 +88,10 @@ export interface MigrationConfig {
 	readonly auto?: boolean;
 
 	/**
-	 * Directory to store migration files
-	 * @default './migrations'
-	 */
-	readonly directory?: string;
-
-	/**
-	 * Table name for storing migration history
-	 * @default '_datrix_migrations'
+	 * Model name of the migration history; the table gets its plural
+	 * @default '_datrix_migration'
 	 */
 	readonly modelName?: string;
-}
-
-/**
- * Development Configuration
- */
-export interface DevConfig {
-	/**
-	 * Enable detailed query logging
-	 * @default false (true in development)
-	 */
-	readonly logging?: boolean;
-
-	/**
-	 * Validate all queries before execution
-	 * @default false (true in development)
-	 */
-	readonly validateQueries?: boolean;
-
-	/**
-	 * Pretty-print errors with stack traces
-	 * @default false (true in development)
-	 */
-	readonly prettyErrors?: boolean;
 }
 
 /**
@@ -192,15 +157,5 @@ export function hasDefaultExport<T>(value: unknown): value is { default: T } {
  */
 export const DEFAULT_MIGRATION_CONFIG: Required<MigrationConfig> = {
 	auto: false,
-	directory: "./migrations",
 	modelName: "_datrix_migration",
-} as const;
-
-/**
- * Default dev configuration values
- */
-export const DEFAULT_DEV_CONFIG: Required<DevConfig> = {
-	logging: false,
-	validateQueries: false,
-	prettyErrors: false,
 } as const;

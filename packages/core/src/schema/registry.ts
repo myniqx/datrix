@@ -74,6 +74,13 @@ interface RegistryCache {
 	tableNames: Map<string, string>;
 }
 
+/** A manyToMany relation that uses a junction table */
+interface JunctionClaim {
+	readonly schemaName: string;
+	readonly fieldName: string;
+	readonly model: string;
+}
+
 /**
  * Schema registry implementation
  */
@@ -337,6 +344,7 @@ export class SchemaRegistry implements ISchemaRegistry {
 	 */
 	finalizeRegistry(): void {
 		this.processRelations();
+		this.validateTableNames();
 
 		if (this.config.validateRelations) {
 			this.validateRelations();
@@ -589,6 +597,39 @@ export class SchemaRegistry implements ISchemaRegistry {
 		}
 	}
 
+	/** Queries find the schema of a table by its name */
+	private validateTableNames(): void {
+		const owners = new Map<string, SchemaDefinition>();
+		for (const schema of this.schemas.values()) {
+			const tableName = schema.tableName!;
+			const owner = owners.get(tableName);
+			if (!owner) {
+				owners.set(tableName, schema);
+				continue;
+			}
+			const [declared, other] = schema._isJunctionTable
+				? [owner, schema]
+				: [schema, owner];
+			throw new SchemaRegistryError(
+				`Duplicate table name: schemas '${owner.name}' and '${schema.name}' ` +
+					`both use the table '${tableName}'. ` +
+					(other._isJunctionTable
+						? `'${other.name}' is the junction table of a manyToMany ` +
+							`relation, set a different 'through' on it.`
+						: `Set a different 'tableName' on one of them.`),
+				{
+					code: "DUPLICATE_TABLE_NAME",
+					schemaName: declared.name,
+					details: {
+						field: "tableName",
+						tableName,
+						conflictsWith: other.name,
+					},
+				},
+			);
+		}
+	}
+
 	/** Check the `display` options, which can refer to other schemas */
 	private validateDisplay(): void {
 		for (const schema of this.schemas.values()) {
@@ -697,6 +738,15 @@ export class SchemaRegistry implements ISchemaRegistry {
 				...(fileField.required !== undefined && {
 					required: fileField.required,
 				}),
+				...(fileField.description !== undefined && {
+					description: fileField.description,
+				}),
+				...(fileField.sensitive !== undefined && {
+					sensitive: fileField.sensitive,
+				}),
+				...(fileField.permission !== undefined && {
+					permission: fileField.permission,
+				}),
 				...(hasFileOptions && { fileOptions }),
 			};
 
@@ -759,6 +809,7 @@ export class SchemaRegistry implements ISchemaRegistry {
 		// same target model (e.g. `reviewer: hasOne User` + `editor: hasOne User`
 		// both defaulting to `PostId`) — they would be indistinguishable.
 		const claimedForeignKeys = new Map<string, string>();
+		const claimedJunctions = new Map<string, JunctionClaim[]>();
 
 		for (const [schemaName, schema] of this.schemas.entries()) {
 			const enhancedFields = { ...schema.fields };
@@ -831,6 +882,14 @@ export class SchemaRegistry implements ISchemaRegistry {
 
 					this.createJunctionTable(schemaName, relation, junctionTableName);
 
+					const claims = claimedJunctions.get(junctionTableName) ?? [];
+					this.checkJunctionClaims(claims, junctionTableName, {
+						schemaName,
+						fieldName,
+						model: relation.model,
+					});
+					claimedJunctions.set(junctionTableName, claims);
+
 					enhancedFields[fieldName] = {
 						...relation,
 						through: junctionTableName,
@@ -879,6 +938,47 @@ export class SchemaRegistry implements ISchemaRegistry {
 				onUpdate: owner?.onUpdate ?? inverse?.onUpdate,
 			},
 		};
+	}
+
+	/**
+	 * Only the two sides of one relation (`post.tags` and `tag.posts`) can share
+	 * a junction table. A schema the user declared as junction can have columns
+	 * for more models, but not for two relations of the same one.
+	 */
+	private checkJunctionClaims(
+		claims: JunctionClaim[],
+		junctionTableName: string,
+		claim: JunctionClaim,
+	): void {
+		const { schemaName, fieldName, model } = claim;
+		const isGenerated =
+			this.schemas.get(junctionTableName)?._isJunctionTable === true;
+		const conflict = claims.find(
+			(other) =>
+				other.schemaName === schemaName ||
+				(isGenerated &&
+					(other.schemaName !== model || other.model !== schemaName)),
+		);
+		if (conflict) {
+			const conflictsWith = `${conflict.schemaName}.${conflict.fieldName}`;
+			throw new SchemaRegistryError(
+				`Junction table collision: relations '${conflictsWith}' and ` +
+					`'${schemaName}.${fieldName}' both use the junction table ` +
+					`'${junctionTableName}'. ` +
+					`Set a different 'through' on at least one of them.`,
+				{
+					code: "JUNCTION_TABLE_COLLISION",
+					schemaName,
+					details: {
+						field: fieldName,
+						target: model,
+						through: junctionTableName,
+						conflictsWith,
+					},
+				},
+			);
+		}
+		claims.push(claim);
 	}
 
 	/**

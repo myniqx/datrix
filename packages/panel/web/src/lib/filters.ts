@@ -47,7 +47,7 @@ export function operatorsFor(
 	field: PanelField,
 	schemas: readonly PanelSchema[],
 ): readonly Operator[] {
-	if (field.sensitive) return [];
+	if (field.sensitive || field.hidden) return [];
 	switch (field.type) {
 		case "string":
 			return ["contains", "is", "not", "starts", "ends", "null", "notNull"];
@@ -284,6 +284,7 @@ export function toWhere(
 export function isSortable(field: PanelField): boolean {
 	return (
 		!field.sensitive &&
+		!field.hidden &&
 		!isToMany(field) &&
 		!["relation", "json", "array"].includes(field.type)
 	);

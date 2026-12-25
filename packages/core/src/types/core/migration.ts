@@ -4,7 +4,7 @@
  * Types for database schema migrations, diffing, and history tracking.
  */
 
-import { AlterOperation, QueryRunner } from "../adapter";
+import { AlterOperation, QueryRunner, SchemaOperations } from "../adapter";
 
 import { FieldDefinition, IndexDefinition, SchemaDefinition } from "./schema";
 
@@ -127,7 +127,7 @@ export interface DataTransferOperation extends BaseMigrationOperation {
 		/** Masked for `sensitive` fields */
 		readonly value: unknown;
 	};
-	readonly execute: (runner: QueryRunner) => Promise<void>;
+	readonly execute: (runner: QueryRunner & SchemaOperations) => Promise<void>;
 }
 
 /**

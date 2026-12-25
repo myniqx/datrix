@@ -874,7 +874,7 @@ export class MongoDBAdapter implements DatabaseAdapter<MongoDBConfig> {
 		const mutableDocs = documents as Document[];
 		for (const doc of mutableDocs) {
 			for (const [fieldName, defaultValue] of Object.entries(fieldDefaults)) {
-				if (!(fieldName in doc)) {
+				if (!Object.hasOwn(doc, fieldName)) {
 					doc[fieldName] = defaultValue;
 				}
 			}

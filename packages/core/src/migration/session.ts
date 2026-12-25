@@ -22,6 +22,7 @@ import {
 import {
 	SchemaDefinition,
 	FieldDefinition,
+	IndexDefinition,
 	DatrixRecord,
 } from "../types/core/schema";
 import {
@@ -52,11 +53,13 @@ import {
 	DataConflict,
 	DataConflictAction,
 	applyConflictResolutions,
+	convertedConflict,
 	findDataConflict,
 	findDefaultConflict,
 	findDuplicateConflict,
 	findFilledConflict,
 	missingValueConflict,
+	unfitValueConflict,
 	ROW_SAMPLE_SIZE,
 } from "./data-conflicts";
 import {
@@ -72,10 +75,19 @@ import {
 	getColumnName,
 	getFieldReference,
 	getIndexName,
+	getIndexSignature,
 	isSameReference,
 	isUniqueColumn,
 	uniqueColumns,
 } from "./structure";
+import {
+	applyTypeChanges,
+	type CheckedConstraint,
+	checkTypeChanges,
+	isTypeChange,
+	type TypeChange,
+	typeChangeId,
+} from "./type-changes";
 import {
 	findForeignKeyRenames,
 	matchJunctionTables,
@@ -189,6 +201,8 @@ export class MigrationSession {
 	private conflictResolutions: Map<string, IdValue | null> = new Map();
 	/** Values for fields that become required, by `<table>.<column>` */
 	private readonly fillValues = new Map<string, unknown>();
+	/** Columns whose values that do not fit are cleared */
+	private readonly clearedColumns = new Set<string>();
 	/** What to write into which rows, as of the last look at the data */
 	private fills = new Map<string, ColumnFill>();
 	private initialized = false;
@@ -358,7 +372,7 @@ export class MigrationSession {
 		this.detectJunctionTableRenames(removedTables, addedTables, handledDiffs);
 
 		// 3. Detect junction table drops (manyToMany removal)
-		this.detectJunctionTableDrops(removedTables, handledDiffs);
+		this.detectJunctionTableDrops(removedTables, possibleRenames, handledDiffs);
 
 		// 4. Detect relation direction flips (FK moves from one table to another) - before FK drop detection
 		this.detectRelationDirectionFlips(removedFields, addedFields, handledDiffs);
@@ -703,6 +717,7 @@ export class MigrationSession {
 	 */
 	private detectJunctionTableDrops(
 		removedTables: SchemaDiff[],
+		possibleRenames: readonly TableRename[],
 		handledDiffs: Set<string>,
 	): void {
 		for (const removedTable of removedTables) {
@@ -713,6 +728,7 @@ export class MigrationSession {
 
 			// Skip if already handled by relation type change detection
 			if (handledDiffs.has(diffKey)) continue;
+			if (possibleRenames.some(({ from }) => from === tableName)) continue;
 
 			// Check if this looks like a junction table
 			if (this.looksLikeJunctionTable(tableName)) {
@@ -752,7 +768,7 @@ export class MigrationSession {
 			const oldDiffKey = `table:${oldName}`;
 
 			if (handledDiffs.has(oldDiffKey)) continue;
-			if (!this.looksLikeJunctionTable(oldName)) continue;
+			if (!this.isJunctionTable(oldName)) continue;
 
 			for (const addedTable of addedTables) {
 				if (addedTable.type !== "tableAdded") continue;
@@ -761,7 +777,7 @@ export class MigrationSession {
 				const newDiffKey = `table:${newName}`;
 
 				if (handledDiffs.has(newDiffKey)) continue;
-				if (!this.looksLikeJunctionTable(newName)) continue;
+				if (!addedTable.schema._isJunctionTable) continue;
 
 				// Check if they have similar structure (both junction tables for same models)
 				if (this.couldBeJunctionRename(oldName, newName)) {
@@ -769,6 +785,7 @@ export class MigrationSession {
 					handledDiffs.add(newDiffKey);
 
 					this.addJunctionRename(oldName, newName);
+					break;
 				}
 			}
 		}
@@ -1471,8 +1488,12 @@ export class MigrationSession {
 		}
 
 		const conflicts: DataConflict[] = [...(await this.findMissingValues())];
+		const unanswered = new Set(conflicts.map(({ id }) => id));
+		const converted = await this.findTypeConflicts(unanswered);
+		conflicts.push(...converted.conflicts);
 		const filled = await this.findFilledConflicts(
-			new Set(conflicts.map(({ id }) => id)),
+			unanswered,
+			converted.checked,
 		);
 		conflicts.push(...filled.conflicts);
 		for (const diff of this.differences) {
@@ -1565,57 +1586,24 @@ export class MigrationSession {
 	 * @param unanswered - Columns whose value is not known yet
 	 * @returns ids of all constraints that were checked, besides the conflicts
 	 */
-	private async findFilledConflicts(unanswered: ReadonlySet<string>): Promise<{
+	private async findFilledConflicts(
+		unanswered: ReadonlySet<string>,
+		converted: ReadonlySet<string>,
+	): Promise<{
 		readonly conflicts: readonly DataConflict[];
 		readonly checked: ReadonlySet<string>;
 	}> {
-		const written = new Map<string, NonNullable<UniqueColumn["fill"]>>(
-			this.fills,
-		);
-		for (const diff of this.differences) {
-			if (diff.type !== "fieldAdded" || diff.definition.type === "relation") {
-				continue;
-			}
-			const id = `${diff.tableName}.${diff.fieldName}`;
-			const value =
-				this.conflictResolutions.get(id) ?? getRowDefault(diff.definition);
-			if (value !== undefined && !written.has(id)) {
-				written.set(id, { value, all: true });
-			}
-		}
-
+		const written = this.writtenValues();
 		const conflicts: DataConflict[] = [];
-		const checked = new Set<string>();
+		const checked = new Set(converted);
 		if (written.size === 0) return { conflicts, checked };
 		for (const schema of this.currentSchemas.values()) {
 			const tableName = schema.tableName ?? schema.name;
 			const currentTable = this.currentTableName(tableName);
-			const names = Object.keys(schema.fields);
-			const columnOf = (name: string) => ({
-				name,
-				current: this.currentColumnName(tableName, name),
-				fill: written.get(`${tableName}.${name}`),
-			});
-			const stored = this.databaseSchemas.get(currentTable);
-			const constraints = [
-				...uniqueColumns(schema).map((columns) => ({
-					columns: columns.map(columnOf),
-					removed: false,
-				})),
-				// Still there while the values are written. MongoDB cannot drop an
-				// index in between.
-				...(stored ? uniqueColumns(stored) : []).map((columns) => ({
-					columns: columns.map((current) =>
-						columnOf(
-							names.find(
-								(name) => this.currentColumnName(tableName, name) === current,
-							) ?? current,
-						),
-					),
-					removed: true,
-				})),
-			];
-			for (const { columns, removed } of constraints) {
+			for (const { columns, removed } of this.uniqueConstraints(
+				schema,
+				written,
+			)) {
 				const id = `unique:${tableName}.${columns.map(({ name }) => name).join("+")}`;
 				if (
 					checked.has(id) ||
@@ -1638,6 +1626,193 @@ export class MigrationSession {
 			}
 		}
 		return { conflicts, checked };
+	}
+
+	/** Values this migration writes into rows, by `<table>.<column>` */
+	private writtenValues(): ReadonlyMap<
+		string,
+		NonNullable<UniqueColumn["fill"]>
+	> {
+		const written = new Map<string, NonNullable<UniqueColumn["fill"]>>(
+			this.fills,
+		);
+		for (const diff of this.differences) {
+			if (diff.type !== "fieldAdded" || diff.definition.type === "relation") {
+				continue;
+			}
+			const id = `${diff.tableName}.${diff.fieldName}`;
+			const value =
+				this.conflictResolutions.get(id) ?? getRowDefault(diff.definition);
+			if (value !== undefined && !written.has(id)) {
+				written.set(id, { value, all: true });
+			}
+		}
+		return written;
+	}
+
+	/** Unique fields and indexes of a table, before and after the migration */
+	private uniqueConstraints(
+		schema: SchemaDefinition,
+		written: ReadonlyMap<string, NonNullable<UniqueColumn["fill"]>>,
+	): readonly {
+		readonly columns: readonly (UniqueColumn & { readonly name: string })[];
+		readonly removed: boolean;
+	}[] {
+		const tableName = schema.tableName ?? schema.name;
+		const names = Object.keys(schema.fields);
+		const columnOf = (name: string) => ({
+			name,
+			current: this.currentColumnName(tableName, name),
+			fill: written.get(`${tableName}.${name}`),
+		});
+		const stored = this.databaseSchemas.get(this.currentTableName(tableName));
+		return [
+			...uniqueColumns(schema).map((columns) => ({
+				columns: columns.map(columnOf),
+				removed: false,
+			})),
+			// Still there while the values are written. MongoDB cannot drop an
+			// index in between.
+			...(stored ? uniqueColumns(stored) : []).map((columns) => ({
+				columns: columns.map((current) =>
+					columnOf(
+						names.find(
+							(name) => this.currentColumnName(tableName, name) === current,
+						) ?? current,
+					),
+				),
+				removed: true,
+			})),
+		];
+	}
+
+	/** Columns whose values may not fit, by `<table>.<column>` */
+	private typeChanges(): ReadonlyMap<string, TypeChange> {
+		const changes = new Map<string, TypeChange>();
+		for (const diff of this.differences) {
+			if (
+				diff.type !== "fieldModified" ||
+				!isTypeChange(diff.fieldName, diff.oldDefinition, diff.newDefinition)
+			) {
+				continue;
+			}
+			const { tableName, oldDefinition, newDefinition } = diff;
+			const change = {
+				tableName,
+				column: diff.fieldName,
+				oldDefinition,
+				newDefinition,
+			};
+			changes.set(typeChangeId(change), change);
+		}
+		return changes;
+	}
+
+	/** SQL databases have a type for every column */
+	private get hasFixedColumns(): boolean {
+		return this.adapter.inspector?.getColumns !== undefined;
+	}
+
+	/**
+	 * Values that do not fit the new type of their field, or are equal once they
+	 * are converted although they have to be unique.
+	 *
+	 * @param unanswered - Columns whose empty rows have no value yet
+	 * @returns also the ids of all unique constraints that were checked
+	 */
+	private async findTypeConflicts(unanswered: ReadonlySet<string>): Promise<{
+		readonly conflicts: readonly DataConflict[];
+		readonly checked: ReadonlySet<string>;
+	}> {
+		const conflicts: DataConflict[] = [];
+		const checked = new Set<string>();
+		const changes = this.typeChanges();
+		if (changes.size === 0) return { conflicts, checked };
+		const written = this.writtenValues();
+
+		for (const tableName of new Set(
+			[...changes.values()].map((change) => change.tableName),
+		)) {
+			const schema = this.findSchemaByTable(tableName);
+			const columns = [...changes.values()]
+				.filter((change) => change.tableName === tableName)
+				.map((change) => ({
+					name: change.column,
+					current:
+						this.currentColumnName(tableName, change.column) ?? change.column,
+					change,
+				}));
+
+			const constraints: CheckedConstraint[] = [];
+			for (const constraint of schema
+				? this.uniqueConstraints(schema, written)
+				: []) {
+				const names = constraint.columns.map(({ name }) => name);
+				const id = `unique:${tableName}.${names.join("+")}`;
+				if (
+					checked.has(id) ||
+					!names.some((name) => changes.has(`${tableName}.${name}`))
+				) {
+					continue;
+				}
+				// The old constraint goes away together with the old column
+				if (constraint.removed && this.hasFixedColumns) continue;
+				checked.add(id);
+				if (names.some((name) => unanswered.has(`${tableName}.${name}`))) {
+					continue;
+				}
+				constraints.push({
+					removed: constraint.removed,
+					columns: constraint.columns.map((column) => ({
+						...column,
+						change: changes.get(`${tableName}.${column.name}`),
+					})),
+				});
+			}
+
+			const { unfit, duplicates } = await checkTypeChanges(
+				this.adapter,
+				this.currentTableName(tableName),
+				columns,
+				constraints,
+				ROW_SAMPLE_SIZE,
+			);
+			for (const { name, change } of columns) {
+				const found = unfit.get(name);
+				if (!found || this.clearedColumns.has(typeChangeId(change))) continue;
+				conflicts.push(unfitValueConflict(change, found.rows, found.values));
+			}
+			constraints.forEach((constraint, i) => {
+				const found = duplicates[i]!;
+				if (found.count === 0) return;
+				conflicts.push(
+					convertedConflict(
+						tableName,
+						constraint.columns.map(({ name }) => name),
+						schema,
+						constraint.removed,
+						found,
+					),
+				);
+			});
+		}
+		return { conflicts, checked };
+	}
+
+	private indexesOf({ tableName, column }: TypeChange): {
+		readonly current: readonly string[];
+		readonly kept: readonly IndexDefinition[];
+	} {
+		const withColumn = (schema: SchemaDefinition | undefined) =>
+			(schema?.indexes ?? []).filter(({ fields }) => fields.includes(column));
+		const stored = withColumn(this.databaseSchemas.get(tableName));
+		const signatures = new Set(stored.map(getIndexSignature));
+		return {
+			current: stored.map((index) => getIndexName(tableName, index)),
+			kept: withColumn(this.findSchemaByTable(tableName)).filter((index) =>
+				signatures.has(getIndexSignature(index)),
+			),
+		};
 	}
 
 	/**
@@ -1818,6 +1993,10 @@ export class MigrationSession {
 				`Invalid action '${action}' for data conflict '${conflict.id}'`,
 				"MIGRATION_ERROR",
 			);
+		}
+		if (conflict.kind === "unfit_value") {
+			this.clearedColumns.add(typeChangeId(conflict));
+			return;
 		}
 		if (conflict.kind === "missing_value") {
 			const { id, definition, column } = conflict;
@@ -2209,7 +2388,15 @@ export class MigrationSession {
 		const operations = this.injectDataTransferOperations(
 			applyFills(
 				applyConflictResolutions(
-					this.generator.generateOperations(this.differences),
+					applyTypeChanges(
+						this.generator.generateOperations(this.differences),
+						this.typeChanges(),
+						{
+							fixedColumns: this.hasFixedColumns,
+							cleared: this.clearedColumns,
+							indexesOf: (change) => this.indexesOf(change),
+						},
+					),
 					this.conflictResolutions,
 				),
 				this.fills,

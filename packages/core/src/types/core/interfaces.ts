@@ -1,5 +1,5 @@
 import { DatabaseAdapter, GroupCountData } from "../adapter";
-import { DevConfig, DatrixConfig, MigrationConfig } from "./config";
+import { DatrixConfig, MigrationConfig } from "./config";
 import {
 	PopulateClause,
 	SelectClause,
@@ -203,7 +203,6 @@ export interface IDatrix extends IRawCrud {
 	getSchemas(): ISchemaRegistry;
 	getSchema(name: string): SchemaDefinition | undefined;
 	getMigrationConfig(): Required<MigrationConfig>;
-	getDevConfig(): Required<DevConfig>;
 	isInitialized(): boolean;
 
 	/**

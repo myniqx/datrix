@@ -735,7 +735,7 @@ export function throwInvalidRelationWhereSyntax(params: {
 			},
 			suggestion:
 				`Use nested WHERE syntax: { ${params.relationName}: { <field>: { $eq: <value> } } }\n` +
-				`Or filter by foreign key directly: { ${params.foreignKey}: { $eq: <value> } }`,
+				`Or filter by the id of the related record: { ${params.relationName}: <id> }`,
 			expected:
 				"nested WHERE object with field names (e.g., { id: { $eq: 1 } })",
 			received: "comparison operators (e.g., { $eq: 1 })",

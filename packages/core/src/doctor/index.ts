@@ -10,6 +10,7 @@ import { assertMigrationSupport } from "../migration/compatibility";
 import type { IDatrix } from "../types/core";
 import { DATRIX_META_MODEL } from "../types/core/constants";
 import { columnRecordsCheck } from "./column-records";
+import { enumValuesCheck } from "./enum-values";
 import { foreignKeysCheck } from "./foreign-keys";
 import { indexRecordsCheck } from "./index-records";
 import { requiredFieldsCheck } from "./required-fields";
@@ -37,6 +38,7 @@ const DOCTOR_CHECKS: readonly DoctorCheck[] = [
 	// First: foreign keys can only be repaired between converted tables
 	textComparisonCheck,
 	columnRecordsCheck,
+	enumValuesCheck,
 	indexRecordsCheck,
 	uniqueFieldsCheck,
 	foreignKeysCheck,

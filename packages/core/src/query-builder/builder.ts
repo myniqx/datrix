@@ -22,6 +22,11 @@ import { normalizeWhere, isLogicalOperator } from "./where";
 import { normalizePopulateArray } from "./populate";
 import { normalizeSelect } from "./select";
 import { processData } from "./data";
+import {
+	getOwnField,
+	getQueryColumnNames,
+	getQueryField,
+} from "../schema/fields";
 import { completeOrderBy, normalizeOrderBy, validateOrderBy } from "./orderby";
 import {
 	throwSchemaNotFound,
@@ -378,7 +383,7 @@ export class DatrixQueryBuilder<
 		// groupBy fields are SQL identifiers — whitelist them against the schema
 		if (this.query.groupBy !== undefined) {
 			for (const field of this.query.groupBy) {
-				const fieldDef = this._schema.fields[field];
+				const fieldDef = getOwnField(this._schema, field);
 				if (!fieldDef) {
 					const availableFields = Object.keys(this._schema.fields).filter(
 						(name) => this._schema.fields[name]?.type !== "relation",
@@ -719,15 +724,12 @@ export class DatrixQueryBuilder<
 		component: "conflictOn" | "update",
 		field: string,
 	): string {
-		const fieldDef = this._schema.fields[field];
+		const fieldDef = getQueryField(this._schema, field);
 		if (fieldDef?.type === "relation" && fieldDef.kind === "belongsTo") {
 			return fieldDef.foreignKey!;
 		}
 		if (!fieldDef || fieldDef.type === "relation") {
-			const availableFields = Object.keys(this._schema.fields).filter(
-				(name) => this._schema.fields[name]?.type !== "relation",
-			);
-			throwInvalidField(component, field, availableFields);
+			throwInvalidField(component, field, getQueryColumnNames(this._schema));
 		}
 		return field;
 	}

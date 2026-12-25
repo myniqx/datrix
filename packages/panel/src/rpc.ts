@@ -62,6 +62,13 @@ export function createRpcHandler(
 			...args: Unchecked<Parameters<ActionMethods[K]>>
 		) => Promise<ReturnType<ActionMethods[K]>>;
 	} = {
+		"records.countReferences": async (name, column, ids) => {
+			const { table, where } = guard.checkReferences(name, column, ids);
+			const { metadata } = await datrix
+				.getAdapter()
+				.executeQuery({ type: "count", table, where });
+			return metadata.count ?? 0;
+		},
 		"migrate.status": () => migrations.status(),
 		"migrate.plan": () => migrations.plan(),
 		"migrate.resolve": (id, answers) => migrations.resolve(id, answers),

@@ -19,6 +19,7 @@ import type {
 } from "../types/core/query-builder";
 import type { DatrixEntry, SchemaDefinition } from "../types/core/schema";
 import { throwInvalidField, throwInvalidValue } from "./error-helper";
+import { getQueryColumnNames, getQueryField } from "../schema/fields";
 
 /**
  * Check if input is already normalized (array of OrderByItem)
@@ -168,13 +169,10 @@ export function validateOrderBy<T extends DatrixEntry>(
 		}
 
 		const { field, direction, nulls } = item as FallbackOrderByItem;
-		const fieldDef = schema.fields[field];
+		const fieldDef = getQueryField(schema, field);
 
 		if (!fieldDef) {
-			const availableFields = Object.keys(schema.fields).filter(
-				(name) => schema.fields[name]?.type !== "relation",
-			);
-			throwInvalidField("orderBy", field, availableFields);
+			throwInvalidField("orderBy", field, getQueryColumnNames(schema));
 		}
 
 		if (fieldDef.type === "relation") {

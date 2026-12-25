@@ -65,6 +65,13 @@ export interface ApiConfig<TRole extends string = string> extends Record<
 	readonly maxPopulateDepth?: number;
 
 	/**
+	 * Most records whose `permission.read` function is called for a list that is
+	 * filtered or sorted by such a field. Above it, the request is refused.
+	 * @default 1000
+	 */
+	readonly maxPermissionScan?: number;
+
+	/**
 	 * Authentication configuration
 	 *
 	 * When defined, authentication is enabled.

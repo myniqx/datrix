@@ -363,17 +363,22 @@ export class ApiPlugin<TRole extends string = string>
 
 		// User email updated → sync authentication email for every non-inserted row
 		if (context.metadata["api:syncEmail"]) {
-			for (const row of rows) {
-				const userId = row?.["id"];
-				const email = row?.[emailField];
-				if (
-					userId == null ||
-					createdIds.has(userId as DatrixId) ||
-					typeof email !== "string"
-				) {
-					continue;
-				}
-				await this.syncAuthenticationEmail(userId as DatrixId, email);
+			let updatedRows = rows.filter(
+				(row) => row?.["id"] != null && !createdIds.has(row["id"] as DatrixId),
+			);
+
+			if (updatedRows.some((row) => !(emailField in row))) {
+				const ids = updatedRows.map((row) => row["id"] as DatrixId);
+				updatedRows = (await this.datrix.raw.findMany(this.userSchemaName, {
+					where: { id: { $in: ids } },
+					select: ["id", emailField],
+				})) as unknown as Record<string, unknown>[];
+			}
+
+			for (const row of updatedRows) {
+				const email = row[emailField];
+				if (typeof email !== "string") continue;
+				await this.syncAuthenticationEmail(row["id"] as DatrixId, email);
 			}
 		}
 
@@ -562,6 +567,7 @@ export class ApiPlugin<TRole extends string = string>
 				defaultPageSize: this.apiConfig.defaultPageSize,
 				maxPageSize: this.apiConfig.maxPageSize,
 				maxPopulateDepth: this.apiConfig.maxPopulateDepth,
+				maxPermissionScan: this.apiConfig.maxPermissionScan,
 			});
 		});
 	}

@@ -308,7 +308,11 @@ export class CrudOperations implements IRawCrud {
 	async create<
 		T extends DatrixEntry = DatrixRecord,
 		TInput extends FallbackInput = FallbackInput,
-	>(model: string, data: TInput, options?: NoInfer<RawCrudOptions<T>>): Promise<T> {
+	>(
+		model: string,
+		data: TInput,
+		options?: NoInfer<RawCrudOptions<T>>,
+	): Promise<T> {
 		const result = await this.createMany<T, TInput>(model, [data], {
 			...options,
 			action: "create", // pass this to avoid "createMany" action in dispatcher for single record creation
@@ -335,7 +339,11 @@ export class CrudOperations implements IRawCrud {
 	async createMany<
 		T extends DatrixEntry = DatrixRecord,
 		TInput extends FallbackInput = FallbackInput,
-	>(model: string, data: TInput[], options?: NoInfer<RawCrudOptions<T>>): Promise<T[]> {
+	>(
+		model: string,
+		data: TInput[],
+		options?: NoInfer<RawCrudOptions<T>>,
+	): Promise<T[]> {
 		const builder = insertInto<T>(
 			model,
 			data as unknown as Partial<T>[],
@@ -353,6 +361,7 @@ export class CrudOperations implements IRawCrud {
 
 		const result = await this.executor.execute<T, T[]>(query, {
 			noDispatcher: this.getDispatcher === null,
+			noReturning: options?.noReturning ?? false,
 			action: options?.action ?? "createMany",
 		});
 
@@ -473,7 +482,11 @@ export class CrudOperations implements IRawCrud {
 	async upsert<
 		T extends DatrixEntry = DatrixRecord,
 		TInput extends FallbackInput = FallbackInput,
-	>(model: string, data: TInput, options: NoInfer<RawUpsertOptions<T>>): Promise<T> {
+	>(
+		model: string,
+		data: TInput,
+		options: NoInfer<RawUpsertOptions<T>>,
+	): Promise<T> {
 		const result = await this.upsertMany<T, TInput>(model, [data], {
 			...options,
 			action: "upsert",
@@ -520,6 +533,7 @@ export class CrudOperations implements IRawCrud {
 
 		return this.executor.execute<T, T[]>(query, {
 			noDispatcher: this.getDispatcher === null,
+			noReturning: options.noReturning ?? false,
 			action: options.action ?? "upsertMany",
 		});
 	}
