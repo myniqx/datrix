@@ -57,25 +57,6 @@ New tables get `utf8mb4_0900_as_cs`, on MariaDB `utf8mb4_uca1400_nopad_as_cs`: e
 - Tables from 0.3.2 or older (`utf8mb4_unicode_ci`) are converted by `datrix doctor --fix`. They work next to new tables: foreign key columns take the collation of the column they refer to.
 - Composed and decomposed characters ("é"), and texts that differ only in invisible characters, are equal. The other databases tell them apart.
 
-## Architecture
-
-```text
-src/
-├── adapter.ts                 # Main adapter logic & database connection handling
-├── query-translator.ts        # Translates Datrix QueryObjects into raw SQL statements
-├── collation.ts               # Collation of new tables
-├── text-conversion.ts         # Converts tables from the old collation
-├── helpers.ts                 # SQL identifier escaping, syntax builders
-├── types.ts                   # Type mappings between TypeScript and MySQL
-├── index.ts                   # Public package exports
-└── populate/
-    ├── index.ts
-    ├── populator.ts           # Strategy selection and batched recursive fetching
-    ├── aggregation-builder.ts # Generates LATERAL JSON subqueries for high performance
-    ├── join-builder.ts        # Dynamic JOIN string constructor
-    └── result-processor.ts    # Stringified JSON parsing and final data formatting
-```
-
 ## Migration
 
 Migration operations map strictly to native SQL DDL commands (`CREATE TABLE`, `ALTER TABLE`, `CREATE INDEX`, vs.).

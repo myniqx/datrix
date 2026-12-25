@@ -70,6 +70,7 @@ Datrix uses a layered validation architecture. Each layer has specific responsib
 | `where.ts` | Primitive/`$null` shortcuts only on belongsTo/hasOne | `throwInvalidValue()` |
 | `orderby.ts` | orderBy fields exist and have a single value (no relation, json, array), direction is `asc\|desc` | `throwInvalidField()` / `throwInvalidValue()` |
 | `select.ts` | Field exists in schema | `throwInvalidFields()` |
+| `where.ts`, `orderby.ts`, `select.ts`, `data.ts`, upsert lists | A generated foreign key (`authorId`) counts as unknown, the relation is its name (`getQueryField`). A column the schema declares itself is a field | `throwInvalidField()` |
 | `select.ts` | Relation fields not in SELECT | `throwRelationInSelect()` |
 | `populate.ts` | Field is a relation | `throwInvalidValue()` |
 | `populate.ts` | Populate options (`where`/`orderBy`/`limit`/`offset`) validated against target schema; unknown option keys rejected | `throwInvalidField()` / `throwInvalidValue()` |
@@ -100,7 +101,8 @@ need per-item relations should call single `create` in their own loop.
 
 The same contract applies to **nested relations in `update`**: when an update
 matches N rows, nested create/update/delete operations are resolved **once**
-(`resolveRelationCUD`), then only ID-based linking runs per matched row. One
+(`resolveRelationCUD`), then only ID-based linking runs per matched row, or in
+one update for all rows where the foreign key is on the row (belongsTo). One
 shared nested-relation set applies to all matched rows — no N-query loops in
 core. Users who need per-row behavior loop single-record `update` themselves.
 
@@ -161,8 +163,11 @@ never a nested-processing default.
 - **Read consistency:** All returning-reads run **inside** the write
   transaction — DELETE prefetches rows before deleting, INSERT/UPDATE refetch
   full records (with select/populate) before COMMIT.
-- **count and hooks:** `count` skips after-hooks (result-transform hooks are
-  typed for entry rows, count resolves to a scalar). Before-hooks still run.
+- **count and hooks:** `count` and `countMany` run `beforeCount`, never
+  `beforeFind` (its query has another type), and no after-hook (count resolves
+  to a scalar).
+- **Commit:** a failed `commit()` is never followed by `rollback()`. Adapters
+  clean up (connection, session, files) themselves when a commit fails.
 - **Context construction fails closed:** a plugin throwing in
   `onCreateQueryContext` aborts the query (`HOOK_PLUGIN_ERROR`) instead of
   proceeding with an unenriched context.
@@ -173,6 +178,10 @@ never a nested-processing default.
   `schemas` array is valid (plugin-only / internal-only setups).
 - `adapter.connect()` runs **after** `finalizeRegistry()` — adapters receive a
   complete registry at connect time.
+- `finalizeRegistry()` refuses two schemas with one table
+  (`DUPLICATE_TABLE_NAME`) and junction tables shared by relations that are not
+  two sides of one (`JUNCTION_TABLE_COLLISION`). `linkManyToMany` relies on the
+  latter: it deletes no links of records inserted by the same write.
 - A failed init disconnects the adapter and resets the instance, so a retry
   starts clean (no `DUPLICATE_SCHEMA` masking the real error).
 - Plugin schema extensions go through the internal `registry.replace()` (not
@@ -272,6 +281,12 @@ with a newer core. Level 3 requires:
   `datrix doctor`.
 - `findDuplicates` finds the rows a unique constraint would reject. Core calls it
   before a migration makes something unique and stops if there are any.
+- `readRows` returns columns as they are stored, in pages ordered by id. Core
+  converts values when a field changes its type (`migration/type-changes.ts`) and
+  writes them itself; adapters must not convert values in `modifyColumn`.
+
+`inspector.getEnumChecks` is optional. Adapters that have it recreate the
+constraint of an enum when `modifyColumn` has `replaceEnumCheck`.
 
 The order of table operations is core's job (`migration/table-order.ts`).
 References that close a circle, or that point at the new name of a table renamed

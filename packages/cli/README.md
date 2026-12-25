@@ -105,7 +105,23 @@ datrix generate schema Post --output ./src/schemas
 
 | Option | Description |
 |---|---|
-| `--output <path>` | Custom output directory (default: current directory) |
+| `--output <path>` | Output directory (default: `./schemas`) |
+| `--force` | Overwrite an existing file |
+
+---
+
+### `generate config <db>`
+
+Generates a `datrix.config.ts` template for `postgres`, `mysql`, `mongodb`, `json` or `postgres-core`.
+
+```bash
+datrix generate config postgres
+```
+
+| Option | Description |
+|---|---|
+| `--output <path>` | Output file path (default: `./datrix.config.ts`) |
+| `--force` | Overwrite an existing file |
 
 ---
 
@@ -120,7 +136,7 @@ datrix generate types --output ./src/types/datrix.ts
 
 | Option | Description |
 |---|---|
-| `--output <path>` | Output file path (default: `./types/datrix.ts`) |
+| `--output <path>` | Output file path (default: `./types/generated.ts`) |
 
 With `idType: "uuid"` the file also contains a `declare module "@datrix/core" { interface DatrixRegister { idType: "uuid" } }` block, so `DatrixId` and every id in the generated types become `string`.
 
@@ -142,7 +158,7 @@ datrix export --resume ./export_2024-01-01   # Resume an interrupted file export
 |---|---|
 | `--output <path>` | Output file path (default: `./export_<timestamp>.zip`) |
 | `--include-files` | Also export media files (requires `@datrix/api-upload` plugin) |
-| `--pack-files [bytes]` | Pack downloaded files into zip chunks (default chunk size: 1GB) |
+| `--pack-files [size]` | Pack downloaded files into zip chunks, e.g. `500mb` (default: `1gb`) |
 | `--resume <dir>` | Resume an interrupted file export from a previous run |
 
 ---
@@ -161,7 +177,7 @@ datrix import ./export_dir --resume <dir>    # Resume an interrupted file import
 
 | Option | Description |
 |---|---|
-| `--agree` | Skip the "drop all data" confirmation prompt |
+| `--agree [scope]` | Skip all confirmation prompts, or only one: `drop-db` or `missing-files` |
 | `--with-files` | Import database and media files from an export directory |
 | `--only-files` | Import media files only, skip database import |
 | `--resume <dir>` | Resume an interrupted file import |
@@ -174,7 +190,8 @@ datrix import ./export_dir --resume <dir>    # Resume an interrupted file import
 |---|---|
 | `--config <path>` | Config file path (default: `./datrix.config.ts`) |
 | `--verbose` | Enable verbose output |
-| `--help` | Show help message |
+| `--help`, `-h` | Show help message |
+| `--version`, `-v` | Print the version |
 
 ## Configuration
 
@@ -184,12 +201,12 @@ The CLI looks for a `datrix.config.ts` file in the current directory by default.
 import { defineConfig } from "@datrix/core";
 import { createPostgresAdapter } from "@datrix/adapter-postgres";
 
-export default defineConfig({
+export default defineConfig(() => ({
   adapter: createPostgresAdapter({
-    connectionString: process.env.DATABASE_URL,
+    connectionString: process.env.DATABASE_URL!,
   }),
-  schemas: [UserSchema, PostSchema],
-});
+  schemas: [userSchema, postSchema],
+}));
 ```
 
 ## License

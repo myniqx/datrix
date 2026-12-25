@@ -260,7 +260,7 @@ Fixed outside the panel, because system tables and relation filters failed:
   replaced conditions of a field with several patterns.
 - `{ team: { id: null } }` found nothing on json, and on `hasOne` nowhere.
 - `where-matrix.test.ts` compares every operator on every field type.
-- Relation writes: see the release notes. `relation-write-matrix.test.ts` compares
+- Relation writes: see the release notes. `relation-write-matrix.ts` compares
   all links after every operation on every kind of relation.
 - `populate`: `_fk` in the result on MySQL, empty `hasOne` / `hasMany` on MongoDB,
   lost dot paths. `populate-matrix.test.ts` compares complete results.
@@ -518,7 +518,7 @@ Known limits:
 - (done) `panel` in `PACKAGES` of `.github/workflows/publish.yml`, before `cli`.
 - (done) README, CHANGELOG, a datrix-web docs page and release notes.
 - (done) The packed package contains the built web files.
-- Set the version in every `package.json`, in `DATRIX_VERSION`
+- (done) Set the version in every `package.json`, in `DATRIX_VERSION`
   (`datrix-web/src/data/constants.ts`) and wherever the docs and changelogs say
   "Unreleased". A push to `main` publishes.
 

@@ -23,6 +23,7 @@ export default defineConfig(() => ({
       defaultPageSize:  25,      // default: 25
       maxPageSize:      100,     // default: 100
       maxPopulateDepth: 5,       // default: 5
+      maxPermissionScan: 1000,   // default: 1000, see "Field permissions" in the docs
       excludeSchemas:   [],      // always excludes _datrix, _datrix_migrations and the authentication schema
     }),
   ],
@@ -87,7 +88,7 @@ For every registered schema:
 | `QUERY`  | `/api/:schema`       | List records with a JSON body query (see below) |
 | `POST`   | `/api/:schema/query` | Portable alias for `QUERY`               |
 | `POST`   | `/api/:schema`       | Create a record                          |
-| `PATCH`  | `/api/:schema/:id`   | Update a record                          |
+| `PATCH`  | `/api/:schema/:id`   | Update a record (`PUT` does the same)    |
 | `DELETE` | `/api/:schema/:id`   | Delete a record                          |
 
 The `:schema` segment matches the schema's table name (e.g. schema `"product"` → `/api/products`).
@@ -184,6 +185,8 @@ A `user` schema with an `email` field must exist before enabling auth. The plugi
 | `POST` | `/api/auth/login`     | Login — returns token and/or sets cookie |
 | `POST` | `/api/auth/logout`    | Invalidate session                       |
 | `GET`  | `/api/auth/me`        | Get the currently authenticated user     |
+| `POST` | `/api/auth/forgot-password` | Create a reset token, passed to `auth.passwordReset.onForgotPassword` |
+| `POST` | `/api/auth/reset-password`  | Set a new password with the token  |
 
 Endpoint paths are configurable via `auth.endpoints`. Registration can be disabled with `auth.endpoints.disableRegister: true`.
 
@@ -221,8 +224,8 @@ an action, the built-in default applies: `read` is allowed for everyone, while
 always win.
 
 `ctx.user.id` in permission functions is the authentication record's id; the
-populated user record is available as `ctx.user.user`. FK comparisons against
-user-table columns (e.g. `record.authorId`) must use `ctx.user.user.id`.
+populated user record is available as `ctx.user.user`. Compare relations to the
+user (e.g. `{ author: ctx.user.user.id }`) with `ctx.user.user.id`.
 
 ## File uploads
 
@@ -245,33 +248,4 @@ new ApiPlugin({
     },
   }),
 })
-```
-
-## Architecture
-
-```text
-src/
-├── api.ts                   # ApiPlugin class — plugin lifecycle, schema injection, request routing
-├── interface.ts             # IApiPlugin interface — used internally to avoid circular deps
-├── types.ts                 # ApiConfig type
-├── index.ts                 # Public exports
-├── helper/
-│   └── index.ts             # handleRequest, toWebRequest, sendWebResponse, queryToParams
-├── handler/
-│   ├── unified.ts           # CRUD request handler (GET / POST / PATCH / DELETE)
-│   ├── auth-handler.ts      # Auth endpoint handlers (register, login, logout, me)
-│   └── utils.ts             # jsonResponse, datrixErrorResponse helpers
-├── auth/
-│   ├── manager.ts           # AuthManager — coordinates JWT, session, and password
-│   ├── jwt.ts               # JwtStrategy — signing/verification (no external deps)
-│   ├── session.ts           # SessionStrategy + MemorySessionStore
-│   ├── password.ts          # PasswordManager — PBKDF2 hashing
-│   └── types.ts             # AuthConfig, SessionConfig, JwtConfig, SessionData, etc.
-├── middleware/
-│   ├── context.ts           # RequestContext builder
-│   ├── permission.ts        # Schema and field permission evaluation
-│   └── types.ts             # RequestContext type
-└── errors/
-    ├── api-error.ts         # DatrixApiError and handlerError factory
-    └── auth-error.ts        # DatrixAuthError and authError factory
 ```

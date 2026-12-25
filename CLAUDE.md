@@ -67,7 +67,7 @@ Three layers with strict separation of responsibilities:
 - **`@datrix/core`** — Schema registry, query builder, executor, validator, migration engine, plugin base class.
 - **`@datrix/adapter-*`** — Database-specific SQL generation. Postgres supports three populate strategies: JSON aggregation, LATERAL joins, batched IN queries.
 - **`@datrix/api`** — Auto-generated REST CRUD routes. JWT/session auth, RBAC, adapters for Next.js/Express/Fastify/Koa.
-- **`@datrix/cli`** — `datrix migrate`, `datrix generate types`, `datrix dev` commands. Export/import via zip-based data transfer.
+- **`@datrix/cli`** — `datrix migrate`, `datrix doctor`, `datrix generate`, `datrix panel` commands. Export/import via zip-based data transfer.
 - **`@datrix/panel`** — Local web panel behind `datrix panel`: RPC server in `src/`, React app in `web/`. Design and phases in `PANEL_PLAN.md`.
 
 ### Schema System
@@ -78,7 +78,7 @@ Three layers with strict separation of responsibilities:
 
 ### Plugin System
 
-Plugins extend `BasePlugin` and hook into schema lifecycles: `beforeCreate`, `afterCreate`, `beforeFind`, `afterFind`, `beforeDelete`, `afterDelete`. Query-level hooks: `onBeforeQuery`, `onAfterQuery`.
+Plugins extend `BasePlugin` and hook into schema lifecycles: `beforeCreate`, `afterCreate`, `beforeFind`, `afterFind`, `beforeCount`, `beforeDelete`, `afterDelete`. Query-level hooks: `onBeforeQuery`, `onAfterQuery`.
 
 Queries a plugin runs internally from its hooks must use `datrix.raw`, never `context.crud` (which re-runs plugin and schema hooks). See "Critical Rules for Plugin Development" in `packages/core/CLAUDE.md`.
 

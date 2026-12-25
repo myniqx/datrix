@@ -47,17 +47,13 @@ const getDatrix = defineConfig(() => ({
     port:     5432,
     database: "mydb",
     user:     "postgres",
-    password: process.env.DB_PASSWORD,
+    password: process.env.DB_PASSWORD!,
   }),
   schemas: [userSchema, postSchema],
   plugins: [],
   idType: "int", // primary keys: "int" (default) or "uuid"
   migration: {
-    auto:      false,
-    directory: "./migrations",
-  },
-  dev: {
-    logging: false,
+    auto: false,
   },
 }))
 
@@ -175,6 +171,8 @@ Inside the callback, use only `tx` (and `ctx.crud` in hooks). Writes through the
 | `file`     | `allowedTypes`, `maxSize`, `multiple`                                 |
 | `relation` | `kind`, `model`, `foreignKey`, `through`, `onDelete`, `onUpdate`      |
 
+Every field also takes `description` and [`permission`](#permissions), and `sensitive: true` for secrets such as API keys: `datrix panel` masks them. It does not remove them from API responses, `permission.read` does.
+
 ## IDs
 
 `idType` in `defineConfig` picks the primary key strategy for every user schema:
@@ -214,7 +212,7 @@ Datrix manages foreign keys and junction tables automatically — you never defi
 | `belongsTo`   | Current schema    | This record owns the FK (N:1)        |
 | `hasOne`      | Target schema     | Target owns the FK (1:1)             |
 | `hasMany`     | Target schema     | Target owns the FK (1:N)             |
-| `manyToMany`  | Junction table    | Junction auto-created unless `through` is set |
+| `manyToMany`  | Junction table    | Junction auto-created, `through` sets its name |
 
 ```typescript
 // belongsTo — adds `authorId` to posts table
@@ -309,12 +307,14 @@ defineSchema({
   name: "post",
   fields: { ... },
   hooks: {
-    beforeCreate: async (data, ctx) => {
-      return { ...data, slug: data.title?.toLowerCase().replace(/ /g, "-") }
-    },
-    afterCreate: async (record, ctx) => {
-      return record
-    },
+    beforeCreate: async (query, ctx) => ({
+      ...query,
+      data: query.data.map((item) => ({
+        ...item,
+        slug: item.title?.toLowerCase().replace(/ /g, "-"),
+      })),
+    }),
+    afterCreate: async (records, ctx) => records,
     beforeUpsert: async (query, ctx) => query,
     afterUpsert: async (records, ctx, { created, updated }) => records,
     beforeFind: async (query, ctx) => {
@@ -323,8 +323,12 @@ defineSchema({
     afterFind: async (results, ctx) => {
       return results
     },
-    beforeDelete: async (id, ctx) => id,
-    afterDelete:  async (id, ctx) => {},
+    // count and countMany do not run beforeFind
+    beforeCount: async (query, ctx) => {
+      return { ...query, where: { ...query.where, status: "published" } }
+    },
+    beforeDelete: async (query, ctx) => query,
+    afterDelete: async (records, ctx) => {},
   },
 })
 ```
@@ -339,7 +343,11 @@ defineSchema({
   permission: {
     create: ["admin", "editor"],
     read:   true,
-    update: (ctx) => ctx.user?.id === ctx.record?.authorId,
+    update: async ({ user, id, datrix }) => {
+      if (user === undefined) return false
+      const own = { id: id!, author: user.user.id }
+      return (await (datrix as IDatrix).raw.count("post", own)) > 0
+    },
     delete: ["admin"],
   },
   fields: {
@@ -407,25 +415,3 @@ database is exported to `backup`, read back with ids, foreign keys and junction
 rows rewritten in creation order, then re-imported. It is refused when other
 schema changes are pending at the same time. `datrix migrate` wraps this with a
 zip backup and an old → new id mapping file.
-
-## Architecture
-
-```text
-src/
-├── index.ts              # Public exports (defineSchema, defineConfig)
-├── datrix.ts              # Datrix class — instance factory, CRUD dispatcher
-├── schema-registry.ts    # SchemaRegistry — schema storage and lookup
-├── initializer.ts        # Startup sequence — schema finalization, plugin init
-├── mixins/
-│   └── crud.ts           # CRUD method implementations
-├── query/
-│   ├── builder.ts        # QueryBuilder — constructs QueryObject from options
-│   └── executor.ts       # QueryExecutor — routes QueryObject to the adapter
-├── validation/
-│   └── validator.ts      # Field-level validation before writes
-├── migration/
-│   ├── migrator.ts       # MigrationSession — diff and apply logic
-│   └── planner.ts        # Change detection and plan generation
-└── plugin/
-    └── plugin.ts         # BasePlugin — base class for all Datrix plugins
-```

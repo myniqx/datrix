@@ -186,18 +186,3 @@ Use `modelName` in `UploadOptions` to change the schema/table name from the defa
 | `allowedMimeTypes` | `string[]`                        | —          | Allowed MIME types. Supports wildcards.          |
 | `resolutions`      | `Record<string, ResolutionConfig>` | —         | Named resolution variants to generate.           |
 | `permission`       | `SchemaPermission`                | —          | Permission config for the injected media schema. |
-
-## Architecture
-
-```text
-src/
-├── upload.ts      # Upload class — implements IUpload, owns injectUrls traversal
-├── handler.ts     # POST /upload and DELETE /upload/:id request handlers
-├── processor.ts   # sharp-based format conversion and variant generation
-├── schema.ts      # Media schema factory
-├── types.ts       # UploadOptions, ResolutionConfig, ImageFormat, ResizeFit
-├── index.ts       # Public exports
-└── providers/
-    ├── local.ts   # LocalStorageProvider — filesystem storage
-    └── s3.ts      # S3StorageProvider — AWS S3 / R2 / MinIO (no SDK)
-```
