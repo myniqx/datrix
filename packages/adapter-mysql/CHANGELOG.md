@@ -1,8 +1,8 @@
 # @datrix/adapter-mysql
 
-## Unreleased
+## 0.4.0
 
-### Patch Changes
+### Minor Changes
 
 - **Fixed:** TypeScript asked for `database`, `user` and `password` next to `connectionString`. `adapter.config` has the type `ResolvedMySQLConfig`.
 - `nulls` in `orderBy` no longer keeps MySQL from using an index if it asks for the default position or the field is required.

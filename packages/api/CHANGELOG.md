@@ -1,9 +1,13 @@
 # @datrix/api
 
-## Unreleased
+## 0.4.0
 
-### Patch Changes
+### Minor Changes
 
+- **Fixed:** functions in `permission.read` of a field did not get the `record`, and `id` was the one from the URL: missing in lists, and the id of the outer record for populated ones. Both now belong to the record whose field is read.
+- **Fixed:** permissions of `file` fields were not enforced, see `@datrix/core`.
+- **Fixed:** lists could be filtered and sorted by fields the caller may not read, which reveals their values, also through relations and in `populate`. They are empty now (**breaking**); with a function in `permission.read`, only records it allows are found and counted, up to the new option `maxPermissionScan` (1000 records).
+- **Fixed:** the foreign key of a relation or file (`documentId` for `document`) could be read and written without the permission of the field. Requests that name it are answered with 400 (**breaking**), see `@datrix/core`.
 - Query strings accept `$istartsWith`, `$iendsWith` and `$icontains`. `$startsWith` and `$endsWith` are case-sensitive on every database now (**breaking** on PostgreSQL and MongoDB).
 - Calls the new `checkLinks` of `upload` before every write, which checks linked files against `allowedTypes` and `maxSize` of the field.
 - The `password`, `passwordSalt` and `resetToken` fields of the authentication schema are marked `sensitive`, so tools such as `datrix panel` mask them. No migration is needed.
@@ -16,6 +20,7 @@
 - **Fixed:** the auth endpoints answered 500 instead of 400 to a body that is not a JSON object.
 - **Fixed:** some invalid filters were answered with 500 instead of 400: two values for the same field, an index such as `[00]`, a logical operator without conditions, and very deep nesting.
 - `page` and `pageSize` have to be whole numbers. `page=2abc` was read as `2` and is a 400 now.
+- **Fixed:** changing the email of a user with `noReturning`, or with a `select` without the email, left the old email in the authentication record.
 
 ## 0.3.3
 

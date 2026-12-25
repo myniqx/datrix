@@ -1,8 +1,8 @@
 # @datrix/adapter-json
 
-## Unreleased
+## 0.4.0
 
-### Patch Changes
+### Minor Changes
 
 - **Breaking:** `orderBy` places records without a value first with `asc`, as on the other databases.
 - New option `locale` sorts text by the rules of a language, e.g. `"tr"`.

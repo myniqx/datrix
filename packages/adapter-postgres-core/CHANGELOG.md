@@ -1,8 +1,8 @@
 # @datrix/adapter-postgres
 
-## Unreleased
+## 0.4.0
 
-### Patch Changes
+### Minor Changes
 
 - Added `inspector.getSortIndexes()`, with which `datrix migrate` finds indexes that `datrix doctor --fix` should replace.
 - **Breaking:** `orderBy` places records without a value first with `asc` and last with `desc`, as on the other databases. New indexes have this order as well; `datrix doctor --fix` replaces existing ones.

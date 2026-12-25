@@ -1,8 +1,8 @@
 # @datrix/api-upload
 
-## Unreleased
+## 0.4.0
 
-### Patch Changes
+### Minor Changes
 
 - **Fixed:** the package had no type declarations although its `package.json` pointed to them.
 - **Breaking:** `allowedTypes` and `maxSize` of a `file` field are enforced when a file is linked to a record, with a `DatrixValidationError` that names the field. They were accepted in schemas but never checked. Takes one extra query, and none if no such field is written.

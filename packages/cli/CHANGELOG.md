@@ -1,8 +1,8 @@
 # @datrix/cli
 
-## Unreleased
+## 0.4.0
 
-### Patch Changes
+### Minor Changes
 
 - Added `datrix panel`, which starts the local web panel of `@datrix/panel`. It runs in a process of its own, so that it can load a changed config again while the link stays the same. Loading it again does not apply migrations, also with `migration.auto`.
 - `datrix doctor` finds tables on MySQL / MariaDB that ignore case and accents, and `--fix` converts them. `datrix migrate` points to it when nothing is left to migrate, also as `outdatedText` with `--dry-run --json`.
@@ -11,6 +11,8 @@
 - `datrix migrate` stops before changing anything when a field or index becomes unique and rows share a value; the values and their rows are listed, also with `--dry-run --json`.
 - `datrix migrate` asks about empty required relations and links to missing records on MongoDB and json too, and `datrix doctor` finds such links there.
 - `datrix migrate` asks for a value when a field becomes required and rows have none, on every database: `--resolve "items.status=value:draft"`. A fixed `default` is used without asking.
+- `datrix migrate` checks existing values when a field changes its type, loses enum values or gets a shorter `maxLength`, and converts them the same way on every database. Values that do not fit stop it before anything is changed; in optional fields they can be cleared: `--resolve "values:items.price=set_null"`.
+- `datrix doctor` finds enum fields whose constraint in the database is outdated or missing, and replaces it with `--fix`.
 - `datrix migrate` points to `datrix doctor` when nothing is left to migrate but a unique index is missing in the database, also with `--status` and as `unenforcedUnique` with `--dry-run --json`. The exit code stays `0`.
 - `datrix migrate` needs only one answer for a renamed model. The plan lists what is renamed.
 - `datrix doctor` finds unique indexes on MongoDB that allow only one document without a value, and `--fix` creates them again. `datrix migrate` points to it; in `unenforcedUnique` they have `refusesEmpty: true`.

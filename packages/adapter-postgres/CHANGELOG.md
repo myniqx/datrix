@@ -1,8 +1,8 @@
 # @datrix/adapter-postgres
 
-## Unreleased
+## 0.4.0
 
-### Patch Changes
+### Minor Changes
 
 - **Breaking:** `PostgresAdapter` takes the same config as `createPostgresAdapter`, as documented. It took a driver and failed with "this.config.ping is not a function" otherwise. With your own driver, use `PostgresCoreAdapter` from `@datrix/adapter-postgres-core`.
 - Added `connectionString` to the config, in place of `host`, `port`, `database`, `user` and `password`.

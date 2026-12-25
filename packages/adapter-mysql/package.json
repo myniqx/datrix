@@ -1,6 +1,6 @@
 {
 	"name": "@datrix/adapter-mysql",
-	"version": "0.3.2",
+	"version": "0.4.0",
 	"description": "MySQL and MariaDB adapter for Datrix framework",
 	"author": "Datrix Contributors",
 	"license": "MIT",

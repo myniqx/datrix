@@ -1,8 +1,8 @@
 # @datrix/adapter-mongodb
 
-## Unreleased
+## 0.4.0
 
-### Patch Changes
+### Minor Changes
 
 - Added `inspector.getSortIndexes()`, with which `datrix migrate` finds indexes that `datrix doctor --fix` should replace.
 - New option `collation` for the collections Datrix creates, to sort text by the rules of a language, e.g. `{ locale: "tr" }`. Options that make different texts equal are refused.
@@ -29,6 +29,7 @@
 - Declares `migrationLevel: 3`; the new `@datrix/core` refuses to migrate with older versions of this package.
 - **Fixed:** `affectedRows` of a `delete` left out matching records that a cascade of the same statement removed first.
 - **Fixed:** the session stayed open when a commit or rollback failed.
+- **Fixed:** a field called `toString` or `constructor` that has no value was not taken for empty.
 
 ## 0.3.2
 

@@ -1,9 +1,14 @@
 # @datrix/core
 
-## Unreleased
+## 0.4.0
 
-### Patch Changes
+### Minor Changes
 
+- **Breaking:** queries refuse the generated foreign key of a relation (`authorId` for `author`) with `INVALID_FIELD`, in `where`, `orderBy`, `select`, data, `conflictOn` and `update`. Use the relation: `{ author: 5 }`. `indexes` and `groupBy` still take the column, and one the schema declares itself stays a field.
+- **Breaking:** removed the config options `dev` and `migration.directory`, `getDevConfig()` and the type `DevConfig`. They had no effect. Set `DATRIX_DEBUG=1` to log queries.
+- **Fixed:** `permission`, `sensitive` and `description` of a `file` field were lost, so that `@datrix/api` did not enforce its permissions.
+- **Breaking:** removed the option `schema` of `json` fields. It had no effect; the content is not validated.
+- **Breaking:** removed the schema options `timestamps` and `softDelete` from `SchemaDefinition`. They had no effect: `createdAt` and `updatedAt` are always added, and a soft delete needs a plugin.
 - **Breaking:** `orderBy` takes records without a value for the lowest value on every database: first with `asc`, last with `desc`. This changes PostgreSQL and json; `nulls` still sets another position.
 - **Breaking:** `orderBy` on `json` and `array` fields is refused.
 - Records with equal sort values are ordered by id, in the direction of the last field, so that pages do not repeat or skip records.
@@ -36,6 +41,8 @@
 - `findDataConflicts()` finds rows that do not fit a new or changed relation on MongoDB and json too. Before, a relation could become required there while rows had no value, and `apply()` and `migration.auto` went through; now they throw until the conflict is resolved.
 - `findDataConflicts()` finds rows without a value for a field that becomes required (kind `"missing_value"`), resolved with one value for all of them: `resolveDataConflict(conflict, "fill", value)`. Before, PostgreSQL failed halfway, MySQL wrote values such as `''` and `0` into new columns, and MongoDB and json left the rows without one. `apply()` and `migration.auto` throw until it is resolved. A fixed `default` is written without asking, now also when an optional field becomes required.
 - The value for empty rows is checked against unique fields and indexes, including those over several fields. **Fixed:** a new field with a `default` in a unique index over several fields was not checked.
+- `findDataConflicts()` finds values that do not fit when a field changes its type, loses enum values or gets a shorter `maxLength` (kind `"unfit_value"`, id `values:<table>.<column>`), resolved with `"set_null"` for optional fields. Values that fit are converted by core, with the same result on every database. Before, SQL databases converted them in their own way or failed halfway, MongoDB and json left them as they were.
+- `diagnose()` finds enum columns whose constraint does not match the recorded values (check `enum-values`), and `fixIssues()` replaces it. Adapters support it with `inspector.getEnumChecks` and `replaceEnumCheck` of `modifyColumn`.
 - New init option `skipAutoMigration`: connects without applying migrations in spite of `migration.auto`. `datrix panel` uses it when it loads the config again.
 - `SchemaRegistry`, `SchemaRegistryError` and `validateField` are exported.
 - Added `maskAnswer`, and the operation description `fillColumn`.
@@ -49,7 +56,7 @@
 - Added `ambiguousQuestion`, `conflictQuestion`, `answerAmbiguous`, `answerConflict`, `describeOperation` and `suggestsStructureMismatch` for tools that run migrations.
 - Added the optional `checkLinks` to `IUpload`.
 - Added `buildRelationExists` and `buildFieldCondition` for SQL adapters: the condition of a filter on a relation, and of an operator on a column including records without a value.
-- Adapter contract: `migrationLevel` 3. Adapters enforce `unique` in every operation that creates or changes a column, handle `setUnique` and `fillForeignKey`, and implement `findDuplicates` and `findRows` (moved from `inspector.foreignKeys`). `beginMigrate()` and `diagnose()` refuse older adapters; queries still work.
+- Adapter contract: `migrationLevel` 3. Adapters enforce `unique` in every operation that creates or changes a column, handle `setUnique` and `fillForeignKey`, and implement `findDuplicates`, `findRows` (moved from `inspector.foreignKeys`) and `readRows`. `beginMigrate()` and `diagnose()` refuse older adapters; queries still work.
 - `diagnose()` finds rows without a value in required fields and relations. They have to be corrected by hand; `emptyField` of the issue names the field.
 - Adapters can offer `inspector.getNullableColumns()`, so that columns with NOT NULL are not searched for empty rows.
 - **Fixed:** `$and`, `$or` and `$not` with something else than condition objects, e.g. `{ $not: null }`, fail with `INVALID_VALUE` instead of a `TypeError`.
@@ -57,6 +64,22 @@
 - **Fixed:** `populate` with 6 levels was refused by the database adapters only, not by json; the limit of 5 now applies everywhere.
 - A missing filter in `findOne`, `updateMany` and `deleteMany` is refused with an error that says so.
 - `orderBy` with `groupBy` or `distinct` takes only fields that are grouped or selected, on every database. MariaDB, MongoDB and json accepted others in some queries and sorted by an arbitrary record.
+- Fewer queries for relation writes: `update` and `updateMany` write the foreign keys of `belongsTo` relations with the record or in one update for all records, instead of one per record. `hasOne` / `hasMany` records that are created with a required foreign key are not linked a second time. `connect` on `manyToMany` is one `upsert` instead of a query and an insert.
+- Added `noReturning` to `QueryUpsertObject`: adapters need not read the ids back.
+- **Fixed:** changing the `tableName` of a schema was taken for a renamed junction table if both names have an underscore and a part in common, e.g. `old_items` and `new_items`, and the migration failed with "Table already exists".
+- **Breaking:** Datrix refuses to start when two schemas use the same table (`DUPLICATE_TABLE_NAME`), or when two `manyToMany` relations that are not the two sides of one share a junction table (`JUNCTION_TABLE_COLLISION`), e.g. `tags` and `featuredTags` to the same model without `through`. Their links were mixed.
+- **Breaking:** an empty string for a number or an id in `where` fails with `COERCION_FAILED`. It was taken for 0.
+- **Breaking:** fields that are `undefined` in the data of `update`, `updateMany`, `upsert` and `upsertMany`, or that a hook sets to `undefined`, keep their value. They were overwritten with null. Use `null` to remove a value.
+- Added the schema hook `beforeCount` for `count` and `countMany`. `beforeFind` does not run for them.
+- **Fixed:** `noReturning` had no effect on `create`, `createMany`, `upsert` and `upsertMany`. After hooks get only the ids with it.
+- **Fixed:** calls that came in while `migration.auto` was running could query tables that did not exist yet. They wait now.
+- **Fixed:** after the config function threw once, every later call failed with the same error. After `shutdown()`, a project with plugins could not be started again, and a plugin that failed to shut down left the connection open.
+- **Fixed:** a commit that failed was followed by a rollback on a connection that was already released, and a failed rollback hid the original error.
+- **Fixed:** field names such as `constructor` and `toString` were accepted in data and queries without being in the schema.
+- **Fixed:** `{ id: undefined }` in `where` fails with `INVALID_VALUE` instead of a `TypeError`.
+- Validation errors of `pattern` and custom validators no longer contain the value, which can be a password.
+- Fewer queries for `manyToMany`: the links of all records are written together, and nothing is deleted for new records. Writes that match nothing do not read or delete anything afterwards.
+- For a `delete`, adapters return the number of records that matched in `metadata.affectedRows`, including those a cascade of the same statement removed first.
 
 ## 0.3.2
 
